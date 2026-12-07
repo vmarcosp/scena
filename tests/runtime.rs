@@ -1034,6 +1034,100 @@ async fn agent_watch_waits_for_scoped_requests_until_explicit_acknowledgement() 
     assert!(cli(&["ack", &second_ref]).status.success());
 }
 
+#[tokio::test]
+async fn follow_waits_for_ack_and_delivers_new_comments_on_the_same_process() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let author = review_headers(&p, &source);
+    let review = path.strip_prefix("/reviews/").unwrap();
+    let revision = snapshot(&host, &path)["revision"].clone();
+    let send = || {
+        let thread = post_json(
+            &host,
+            &format!("/api{path}/threads"),
+            &author,
+            &json!({
+                "attempt": uuid::Uuid::new_v4().to_string(), "revision": revision,
+                "body": "Check the cutover.", "send_to_agent": true,
+                "target": {"anchor": "cutover", "label": "Cut over", "quote": "Cut over",
+                    "before": "", "after": "", "truncated": false}
+            }),
+            200,
+        );
+        format!("{review}/{}", thread["thread"].as_str().unwrap())
+    };
+    let ack = |reference: &str| {
+        assert!(
+            p.cmd()
+                .args(["threads", "ack", reference])
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+
+    let mut child = tokio::process::Command::from(p.cmd())
+        .args(["threads", "watch", review, "--follow"])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = send();
+    let second = send();
+    for reference in [first, second] {
+        let line = tokio::time::timeout(Duration::from_secs(3), lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .expect("watch ended");
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).unwrap(),
+            json!({"schema_version": 1, "thread": reference})
+        );
+        // The open stream prints neither duplicates nor the next pending item
+        // until this request has been acknowledged.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), lines.next_line())
+                .await
+                .is_err()
+        );
+        ack(&reference);
+    }
+
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), lines.next_line())
+            .await
+            .is_err()
+    );
+    let third = send();
+    let line = tokio::time::timeout(Duration::from_secs(3), lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .expect("watch ended while idle");
+    assert_eq!(
+        serde_json::from_str::<Value>(&line).unwrap()["thread"],
+        third
+    );
+    child.kill().await.unwrap();
+    // Cancelling the watcher does not acknowledge its last delivery.
+    assert_eq!(
+        serde_json::from_slice::<Value>(
+            &p.cmd()
+                .args(["threads", "watch", review])
+                .output()
+                .unwrap()
+                .stdout
+        )
+        .unwrap()["thread"],
+        third
+    );
+}
+
 fn connect_events(host: &str, review_path: &str) -> BufReader<TcpStream> {
     let mut socket = TcpStream::connect(host).unwrap();
     socket

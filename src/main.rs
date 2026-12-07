@@ -55,7 +55,12 @@ enum ThreadCommand {
         json: bool,
     },
     /// Wait for one comment sent to an agent and print its thread reference as JSON.
-    Watch { review: Uuid },
+    Watch {
+        review: Uuid,
+        /// Keep waiting for the next comment after each acknowledgement.
+        #[arg(long)]
+        follow: bool,
+    },
     /// Acknowledge a comment sent to an agent.
     Ack { reference: String },
     /// Post an agent comment on an authored anchor.
@@ -110,14 +115,32 @@ async fn main() -> Result<()> {
                         .operation(&format!("threads/{review}/{thread}"), b"")
                         .await?
                 }
-                ThreadCommand::Watch { review } => {
+                ThreadCommand::Watch { review, follow } => {
                     let owner = owner::start(&profile).await?;
-                    let operation = format!("reviews/{review}/threads/watch");
+                    let watch = format!("reviews/{review}/threads/watch");
+                    let mut operation = watch.clone();
                     loop {
                         let result = owner.operation(&operation, b"").await?;
-                        if !result.is_empty() {
+                        if result.is_empty() {
+                            continue;
+                        }
+                        if !follow {
                             break result;
                         }
+                        #[derive(serde::Deserialize)]
+                        struct Delivery {
+                            thread: String,
+                        }
+                        let delivery: Delivery = serde_json::from_str(&result)?;
+                        let (_, thread) = thread_reference(&delivery.thread)?;
+                        let next = format!("{watch}?waiting_for_ack={thread}");
+                        anyhow::ensure!(
+                            next != operation,
+                            "owner does not support --follow; run scena stop and retry"
+                        );
+                        writeln!(std::io::stdout(), "{result}")?;
+                        std::io::stdout().flush()?;
+                        operation = next;
                     }
                 }
                 ThreadCommand::Ack { reference } => {

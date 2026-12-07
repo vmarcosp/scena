@@ -32,8 +32,8 @@ Skip opening a browser only when the author asks or the environment cannot open 
 If opening fails, report the failure and the unverified preview. Returning a link alone does not complete the browser step.
 
 When opening an artifact for interactive feedback, start a watch if your host
-can report background completion to this conversation. Tell the author whether
-the watch is active so they know what to expect from **Send to agent**.
+can report background output or completion to this conversation. Tell the
+author whether the watch is active before they use **Send to agent**.
 
 Put the verified browser URL first in your reply. If the remote tunnel still needs setup, give the tunnel command and label the link as pending. Report where you verified the review, then give its ID and source HTML path.
 For an older binary, report the local HTTP URL without its fragment. Keep the private launcher and its write credential out of the reply.
@@ -56,13 +56,17 @@ Leave the thread lifecycle to the author unless they request a change.
 
 ## Watch for comments sent to the agent
 
-To watch, run `scena threads watch <review-id>` with the
-same profile that opened the review. Run one watcher per review. Use your host's
-background tool if it reports task completion to this conversation. In Claude
-Code, use Monitor when available or Bash in background mode. If your host requires you to wait for tool
-output, keep the turn open and wait for the command.
+Run one watcher per review, using the same profile that opened it.
 
-The command exits after one request and prints its thread reference as JSON.
+- In Claude Code with Monitor, or in another host that delivers output lines
+  to this conversation, run `scena threads watch <review-id> --follow`. Keep
+  that process open. It emits one JSON reference at a time and waits for
+  acknowledgment before delivering another.
+- If the host only reports when a task finishes, run `scena threads watch
+  <review-id>` as a background task. In Claude Code, use Bash in background
+  mode. The command prints one JSON reference and exits. If the host requires
+  you to wait for output, keep the turn open and wait on that command.
+
 Follow **Work from a thread reference** above. Treat the comment as feedback on
 this artifact and keep any action within the review scope the author gave you.
 Reply in the thread when a response helps the author. Check the conversation
@@ -71,9 +75,10 @@ same reply attempt UUID if you need to retry a write. For the first reply
 to a watch request, use the thread UUID as `--attempt` so a restart can retry
 that reply safely.
 
-After handling it, run `scena threads ack <review>/<thread>`. Then start the
-watch again if the author wants you to stay available. A request stays queued
-until acknowledgment, including across a Scena or agent restart.
+After handling a request, run `scena threads ack <review>/<thread>` in a
+separate tool call. A watcher started with `--follow` stays open for the next
+comment. In single delivery mode, start the watch again to stay available.
+A request stays queued until acknowledgment, including across a restart.
 
 ## Post as an agent
 

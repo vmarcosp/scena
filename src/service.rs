@@ -448,10 +448,16 @@ async fn create(
     }
 }
 
+#[derive(Deserialize)]
+struct WatchQuery {
+    waiting_for_ack: Option<String>,
+}
+
 async fn watch_agent_requests(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    Query(query): Query<WatchQuery>,
 ) -> Response {
     if !authorized(&headers, &app) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -465,7 +471,10 @@ async fn watch_agent_requests(
     // Leave time for identity verification and the response within the CLI HTTP timeout.
     let wait = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let Some(thread) = app.store.next_agent_request(&id).await? {
+            // Keep the current head pending until ack, without printing it again.
+            if let Some(thread) = app.store.next_agent_request(&id).await?
+                && query.waiting_for_ack.as_ref() != Some(&thread)
+            {
                 return Ok::<_, StoreError>(Some(thread));
             }
             loop {
@@ -498,7 +507,10 @@ async fn acknowledge_agent_request(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     match app.store.acknowledge_agent_request(&id, &thread).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            let _ = app.updates.send(id);
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(error) => error.into_response(),
     }
 }

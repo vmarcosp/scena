@@ -63,17 +63,18 @@ each new comment. Scena queues the request even if the agent is offline.
 The agent runs this command with the same profile that opened the review:
 
 ```sh
-scena threads watch "$review_id"
+scena threads watch "$review_id" --follow
 ```
 
-The command waits for one request, prints its thread reference in the JSON
-`thread` field, and exits.
-In Claude Code, ask the agent to run it with Monitor or as a background Bash task.
+Use Claude Code Monitor or another tool that delivers each output line to
+the agent. The watch stays open and prints one JSON line per request. The
+`thread` field contains the reference. The next request waits for acknowledgment.
 [Claude Code tools reference](https://code.claude.com/docs/en/tools-reference#monitor-tool)
-With other runners, use a background tool that reports completion to the agent,
-or keep the agent turn waiting on the command.
-Keep one agent assigned to each review. If the session closes, start another
-watch to pick up pending requests.
+
+If the host reports only when a command ends, omit `--follow`. The command
+exits after one request. Start it again after acknowledgment. Keep one agent
+assigned to each review. If the session closes, a new watcher picks up
+pending requests.
 
 The agent loads the thread, responds when needed, and acknowledges the request.
 Use the reference from the watcher as `thread_ref`:
@@ -86,9 +87,8 @@ scena threads ack "$thread_ref"
 
 A request can appear again until the agent acknowledges it. The example uses the
 thread ID as the attempt ID so retrying that reply cannot post it twice.
-Start a new watch after handling each request to stay available for the next
-comment. To bring an ordinary comment to the agent, copy its reference from
-the thread menu.
+To bring an ordinary comment to the agent, copy its reference from the thread
+menu.
 
 ## Read a review on another device
 
