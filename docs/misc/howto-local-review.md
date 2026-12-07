@@ -92,13 +92,17 @@ menu.
 
 ## Read a review on another device
 
-Connect both devices to the same Tailscale network. Use the review ID from `scena open` with the same Scena profile:
+When both devices are on Tailscale, use the review ID from `scena open`:
 
 ```sh
-scena tailnet REVIEW_ID
+scena tailnet REVIEW_ID --write
 ```
 
-Open `dns_url` if your device uses MagicDNS. Use `ip_url` if the short name does not resolve. Both URLs serve the selected review in read-only mode. Devices that can reach the Tailscale port can read that review. The owner service stays on loopback, and `scena stop` closes the link.
+Open `dns_url` on the other device, or `ip_url` if the hostname does not
+resolve. The private link lets you comment and use **Send to agent**.
+Omit `--write` to get a read-only link you can share. Devices that can reach
+the Tailscale port can read that review. Both links expire when you stop
+Scena. After a restart, run the command again for a new link.
 
 ## Review storage
 

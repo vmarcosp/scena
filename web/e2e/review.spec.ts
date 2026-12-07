@@ -364,6 +364,59 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
   }
 })
 
+test('opens a Tailscale review with author or read-only access', async ({ page, browser }) => {
+  test.skip(process.env.SCENA_TEST_TAILNET !== '1', 'requires an active Tailscale connection')
+  const review = openReview(fixture)
+  const reader = await browser.newPage()
+  try {
+    const id = new URL(review.launcher).pathname.split('/').at(-1)!.replace(/\.html$/, '')
+    const readUrl: string = JSON.parse(review.cli('tailnet', id)).ip_url
+    const authorUrl: string = JSON.parse(review.cli('tailnet', id, '--write')).ip_url
+    expect(authorUrl.split('#')[0]).toBe(readUrl)
+    expect(new URL(readUrl).hash).toBe('')
+
+    await page.goto(authorUrl)
+    await expand(page)
+    expect(await page.evaluate(() => window.isSecureContext)).toBe(false)
+    await page.getByRole('button', { name: 'Inspect', exact: true }).click()
+    await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await expect(page.getByText('Comment posted and queued for an agent.')).toBeVisible()
+
+    await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('Remote reply.')
+    await page.getByRole('button', { name: 'Post reply' }).click()
+    await expect(page.getByText('Remote reply.', { exact: true })).toBeVisible()
+    const event = JSON.parse(review.cli('threads', 'watch', id))
+    expect(event.thread.startsWith(id + '/')).toBe(true)
+    review.cli('threads', 'ack', event.thread)
+
+    await reader.goto(readUrl)
+    await expand(reader)
+    await expect(reader.getByRole('button', { name: 'Inspect', exact: true })).toBeDisabled()
+    await reader.getByRole('button', { name: 'Threads, 1 open' }).click()
+    await expect(reader.getByText(comment)).toBeVisible()
+
+    const endpoint = new URL('/api' + new URL(readUrl).pathname + '/threads', readUrl)
+    const threadId: string = event.thread.split('/')[1]
+    const origin = endpoint.origin
+    const authorization = 'Bearer ' + new URL(authorUrl).hash.slice(1)
+    const post = async (path: string, headers: Record<string, string>) =>
+      (await reader.request.post(new URL(path, origin).href, { headers, data: {} })).status()
+    expect(await post(endpoint.pathname, { Origin: origin })).toBe(403)
+    expect(await post(endpoint.pathname + '/' + threadId + '/resolve', { Origin: origin })).toBe(403)
+    expect(await post(endpoint.pathname, { Origin: 'http://other.test', Authorization: authorization })).toBe(403)
+    const otherReview = '/api/reviews/00000000-0000-0000-0000-000000000000/threads'
+    expect(await post(otherReview, { Origin: origin, Authorization: authorization })).toBe(404)
+    expect(await post('/owner/stop', { Origin: origin, Authorization: authorization })).toBe(404)
+  } finally {
+    await reader.close()
+    review.dispose()
+  }
+})
+
 test('keeps a comment draft through revision changes and remeasures a scrolled preview', async ({ page }) => {
   test.setTimeout(60_000)
   const initial = fixture.replace('</section>\n  <script>', '</section>' +

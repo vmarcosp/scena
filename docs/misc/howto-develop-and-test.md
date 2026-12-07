@@ -26,6 +26,9 @@ cargo build --locked --target-dir target
 npm --prefix web run test:e2e
 ```
 
+With Tailscale connected, also run `SCENA_TEST_TAILNET=1 npm --prefix web run test:e2e`.
+The Tailscale test uses the host's private IP and opens separate author and reader sessions.
+
 ## Architecture and review mockups
 
 Open [the architecture proposal](../architecture/index.html) or

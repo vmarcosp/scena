@@ -71,8 +71,8 @@ if (/^#[0-9a-f]{64}$/.test(location.hash)) {
   history.replaceState(null, '', location.pathname)
 }
 const authority = sessionStorage.getItem(api)
-export const readOnly = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'read-only'
-export const canWrite = !readOnly && !!authority
+export const canWrite = !!authority
+export const readOnly = !canWrite && document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'tailnet'
 
 export function writeReview(path: string, payload?: object) {
   const headers = new Headers({ 'Content-Type': 'application/json' })

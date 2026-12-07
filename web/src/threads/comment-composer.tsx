@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { requestId } from '../request-id'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
 import { ReviewButton } from '../ui/review-controls'
@@ -56,7 +57,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
     if (!canSubmit || posting.current) return
     const label = manualLabel.trim()
     const payload = attempt ?? (pick && {
-      attempt: crypto.randomUUID(), body, revision: pick.revision, name, send_to_agent: sendToAgent,
+      attempt: requestId(), body, revision: pick.revision, name, send_to_agent: sendToAgent,
       target: label ? { ...pick.target, label, incomplete: true as const } : pick.target,
     })
     if (!payload) return

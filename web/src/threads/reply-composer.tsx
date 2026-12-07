@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { requestId } from '../request-id'
 import { canWrite, validReply, writeReview } from '../review/use-review'
 import { ReviewButton } from '../ui/review-controls'
 import { isRecord } from '../preview/preview-protocol'
@@ -43,7 +44,7 @@ export function useReplyComposer(refresh: () => Promise<unknown>, reportUnavaila
         inFlight.current.has(thread)) return
 
     const attempt = draft.attempt?.body === draft.body
-      ? draft.attempt : { attempt: crypto.randomUUID(), body: draft.body, name }
+      ? draft.attempt : { attempt: requestId(), body: draft.body, name }
     update(previous => ({ ...previous, [thread]: { ...draft, attempt } }))
     inFlight.current.add(thread)
     setPosting(new Set(inFlight.current))

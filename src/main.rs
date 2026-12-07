@@ -38,9 +38,12 @@ enum Operation {
         #[command(subcommand)]
         command: ThreadCommand,
     },
-    /// Open a read-only link to one review on this machine's Tailscale IP.
+    /// Create a link to one review on this machine's Tailscale IP.
     Tailnet {
         review: Uuid,
+        /// Generate a private link that lets the author comment and reply.
+        #[arg(long)]
+        write: bool,
     },
     Serve,
     Stop,
@@ -185,12 +188,25 @@ async fn main() -> Result<()> {
             println!("{result}");
         }
         Operation::Stop => owner::stop(&profile).await?,
-        Operation::Tailnet { review } => {
+        Operation::Tailnet { review, write } => {
             let node = tailnet::local_node().await?;
-            let links = owner::start(&profile)
-                .await?
-                .operation_json(&format!("tailnet/{review}"), serde_json::to_value(node)?)
+            let owner = owner::start(&profile).await?;
+            let links = owner
+                .operation_json(
+                    &format!("tailnet/{review}?write={write}"),
+                    serde_json::to_value(node)?,
+                )
                 .await?;
+            if write {
+                let authority = format!("#{}", owner.review_authority(&review.to_string()));
+                let response: serde_json::Value = serde_json::from_str(&links)?;
+                anyhow::ensure!(
+                    response["ip_url"]
+                        .as_str()
+                        .is_some_and(|url| url.ends_with(&authority)),
+                    "owner does not support author links; run scena stop and retry"
+                );
+            }
             println!("{links}");
         }
         Operation::Open {

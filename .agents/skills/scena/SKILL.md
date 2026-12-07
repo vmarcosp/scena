@@ -21,23 +21,29 @@ Keep the ID across revisions while it refers to the same target.
 
 ## Choose how to open the review
 
-Before running `scena open`, check whether the author is using another device, `SSH_CONNECTION` or `SSH_CLIENT` is set, or a remote Rex client owns the pane. Do this for new and reopened reviews.
+- **Same desktop:** Run `scena open <path>`. It opens the author review.
+- **Another device on Tailscale:** Run `scena open <path> --no-browser`.
+  Use the printed review ID in `scena tailnet <review-id> --write` for the
+  author to comment. Give them the full `dns_url` or `ip_url` if DNS is
+  unavailable. The fragment grants access to comment. Give the private
+  link only to the author who requested it. For a read-only link to share,
+  omit `--write`.
+- **Other remote access:** Use a port forward the browser client already
+  provides, if it preserves Scena's port and loopback origin. Otherwise
+  tell the author the browser needs a route to the host. An SSH session
+  alone does not give the browser that route.
 
-- **Remote:** Run `scena open <path> --no-browser` with the author's profile. Run `bash "$skill_dir/scripts/check-remote.sh" --remote-handoff "$review_url"` on the printed `Review URL`, with `skill_dir` set to this skill's directory. Use `--tailscale-link` instead if the author says their browser device is on the tailnet. Follow [Open a review remotely](references/remote-preview.md) before opening a browser or giving the author a link. Prefer a verified Tailscale link when available. A localhost URL works on the author's device only after the tunnel is up.
-- **Local:** Run `scena open <path>` with the author's profile before handing back the result. It opens the desktop browser with access to comment. The line starting with `Review URL` contains the link for reading.
-
-When browser tools are available, verify that the review reaches **Ready** on the same machine. Use the desktop tab if the tool can access it. Otherwise open the `Review URL` in the tool. If the desktop browser is unavailable, use `--no-browser` and open the review with the browser tool.
-Use [the private launcher](references/browser-preview.md) when the browser tool needs to comment or when an older binary does not print `Review URL`.
-Skip opening a browser only when the author asks or the environment cannot open one.
-If opening fails, report the failure and the unverified preview. Returning a link alone does not complete the browser step.
+When a browser tool is available, verify that the preview reaches **Ready**.
+Use [the private launcher](references/browser-preview.md) for local browser
+tools that need to comment. If you can only check from the Scena host, say so.
 
 When opening an artifact for interactive feedback, start a watch if your host
 can report background output or completion to this conversation. Tell the
 author whether the watch is active before they use **Send to agent**.
 
-Put the verified browser URL first in your reply. If the remote tunnel still needs setup, give the tunnel command and label the link as pending. Report where you verified the review, then give its ID and source HTML path.
-For an older binary, report the local HTTP URL without its fragment. Keep the private launcher and its write credential out of the reply.
-If the review URL goes stale, use `scena open --review <review-id>` in the local flow or add `--no-browser` in the remote flow. Run the same checks on the new URL.
+Put the appropriate browser link first, then the review ID and source path.
+Keep local launcher credentials private. Reopen with `scena open --review
+<review-id>` if the owner restarted, then get a new Tailscale link if needed.
 
 ## Work from a thread reference
 

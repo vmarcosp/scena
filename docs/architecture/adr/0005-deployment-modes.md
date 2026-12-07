@@ -8,7 +8,7 @@ The local review loop needs to work without a hosted service. Some authors will 
 
 ## Decision
 
-Start with a local instance. The author capability and the verified owner CLI authorize comment and reply writes. The server assigns Author or Agent attribution based on that channel. A same-origin browser reader can resolve or reopen a thread in a review they can read. For peer review, forward a guest listener through a tunnel. Scope the invite to one review and keep the owner interface private. The author’s machine stays responsible for the state while that review is shared.
+Start with a local instance. The author capability and the verified owner CLI authorize comment and reply writes. The server assigns Author or Agent attribution based on that channel. A same-origin browser reader on loopback can resolve or reopen a thread in a review they can read. A direct Tailscale listener serves one review. Its private author link carries the existing review capability and the listener requires it for every write. For peer review, forward a guest listener through a tunnel. Scope the invite to one review and keep the owner interface private. The author’s machine stays responsible for the state while that review is shared.
 
 In team mode, the author explicitly publishes an immutable revision to the team instance. That instance owns the published revisions and shared threads. The editable artifact stays with the author. Start with one server, SQLite, and a persistent file volume.
 

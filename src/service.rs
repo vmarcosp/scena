@@ -73,12 +73,12 @@ struct TailnetLink {
 }
 
 impl TailnetLink {
-    fn urls(&self, review: &str) -> serde_json::Value {
+    fn urls(&self, review: &str, fragment: &str) -> serde_json::Value {
         let port = self.port;
         let ip = self.node.ip;
         serde_json::json!({
-            "ip_url": format!("http://{ip}:{port}/reviews/{review}"),
-            "dns_url": self.node.name.as_ref().map(|name| format!("http://{name}:{port}/reviews/{review}")),
+            "ip_url": format!("http://{ip}:{port}/reviews/{review}{fragment}"),
+            "dns_url": self.node.name.as_ref().map(|name| format!("http://{name}:{port}/reviews/{review}{fragment}")),
         })
     }
 }
@@ -121,10 +121,17 @@ fn protect(mut response: Response) -> Response {
     response
 }
 
+#[derive(Deserialize)]
+struct TailnetQuery {
+    #[serde(default)]
+    write: bool,
+}
+
 async fn expose_tailnet(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    Query(query): Query<TailnetQuery>,
     Json(node): Json<Node>,
 ) -> Response {
     if !authorized(&headers, &app) {
@@ -145,6 +152,11 @@ async fn expose_tailnet(
     if let Err(error) = app.store.snapshot(&id).await {
         return error.into_response();
     }
+    let fragment = if query.write {
+        format!("#{}", app.owner.review_authority(&id))
+    } else {
+        String::new()
+    };
     let mut links = app.tailnet_links.lock().await;
     if let Some(link) = links.get(&id) {
         if link.node.ip != node.ip || link.node.name != node.name {
@@ -154,7 +166,7 @@ async fn expose_tailnet(
             )
                 .into_response();
         }
-        return Json(link.urls(&id)).into_response();
+        return Json(link.urls(&id, &fragment)).into_response();
     }
     let listener = match TcpListener::bind((node.ip, 0)).await {
         Ok(listener) => listener,
@@ -181,7 +193,8 @@ async fn expose_tailnet(
         events: format!("/api/reviews/{id}/events"),
         id: id.clone(),
     });
-    let routes = read_routes()
+    let routes = review_routes()
+        .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(middleware::from_fn_with_state(
             (app.clone(), scope),
             tailnet_admission,
@@ -196,7 +209,7 @@ async fn expose_tailnet(
             .await;
     });
     let link = TailnetLink { node, port };
-    let response = Json(link.urls(&id)).into_response();
+    let response = Json(link.urls(&id, &fragment)).into_response();
     links.insert(id, link);
     response
 }
@@ -230,19 +243,32 @@ async fn tailnet_admission(
     let Some(host) = authorized_host else {
         return StatusCode::FORBIDDEN.into_response();
     };
-    if req.method() != Method::GET
-        || headers
-            .get_all(header::ORIGIN)
-            .iter()
-            .any(|value| value.as_bytes() != format!("http://{host}").as_bytes())
-    {
+    let origin = format!("http://{host}");
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let request_origin = origins.next();
+    if request_origin.is_some_and(|value| value != origin.as_str()) || origins.next().is_some() {
         return StatusCode::FORBIDDEN.into_response();
     }
     let path = req.uri().path();
+    if req.method() == Method::POST {
+        if !path
+            .strip_prefix(&scope.snapshot)
+            .is_some_and(|suffix| suffix.starts_with('/'))
+        {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        if request_origin.is_none() || !can_write(&app, &scope.id, headers) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        return protect(next.run(req).await);
+    }
+    if req.method() != Method::GET {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if path == scope.page {
         let html = include_str!("../web/dist/index.html").replacen(
             "<head>",
-            "<head><meta name=\"scena-access\" content=\"read-only\">",
+            "<head><meta name=\"scena-access\" content=\"tailnet\">",
             1,
         );
         return protect(Html(html).into_response());
@@ -792,7 +818,7 @@ async fn asset(Path(path): Path<String>) -> Response {
     }
 }
 
-fn read_routes() -> Router<App> {
+fn review_routes() -> Router<App> {
     Router::new()
         .route(
             "/reviews/{id}",
@@ -802,6 +828,14 @@ fn read_routes() -> Router<App> {
         .route("/api/reviews/{id}", get(review))
         .route("/api/reviews/{id}/events", get(events))
         .route("/preview/{artifact}/{revision}", get(preview))
+        .route("/api/reviews/{id}/observations/{request}", post(observed))
+        .route("/api/reviews/{id}/threads", post(create))
+        .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
+        .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
+        .route(
+            "/api/reviews/{id}/threads/{thread}/{action}",
+            post(lifecycle),
+        )
 }
 
 pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
@@ -843,7 +877,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     });
     let watcher = app.clone();
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });
-    let routes = read_routes()
+    let routes = review_routes()
         .route(
             "/owner/identity/{nonce}",
             get(async |State(app): State<App>, Path(nonce): Path<String>| app.owner.proof(&nonce)),
@@ -871,14 +905,6 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
                 app.shutdown.send_replace(true);
                 StatusCode::NO_CONTENT
             }),
-        )
-        .route("/api/reviews/{id}/observations/{request}", post(observed))
-        .route("/api/reviews/{id}/threads", post(create))
-        .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
-        .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
-        .route(
-            "/api/reviews/{id}/threads/{thread}/{action}",
-            post(lifecycle),
         )
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), admission))
