@@ -54,6 +54,10 @@ enum ThreadCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Wait for one comment sent to an agent and print its thread reference as JSON.
+    Watch { review: Uuid },
+    /// Acknowledge a comment sent to an agent.
+    Ack { reference: String },
     /// Post an agent comment on an authored anchor.
     Comment {
         review: Uuid,
@@ -105,6 +109,24 @@ async fn main() -> Result<()> {
                         .await?
                         .operation(&format!("threads/{review}/{thread}"), b"")
                         .await?
+                }
+                ThreadCommand::Watch { review } => {
+                    let owner = owner::start(&profile).await?;
+                    let operation = format!("reviews/{review}/threads/watch");
+                    loop {
+                        let result = owner.operation(&operation, b"").await?;
+                        if !result.is_empty() {
+                            break result;
+                        }
+                    }
+                }
+                ThreadCommand::Ack { reference } => {
+                    let (review, thread) = thread_reference(&reference)?;
+                    owner::start(&profile)
+                        .await?
+                        .operation(&format!("threads/{review}/{thread}/ack"), b"")
+                        .await?;
+                    return Ok(());
                 }
                 ThreadCommand::Comment {
                     review,

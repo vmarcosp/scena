@@ -64,8 +64,8 @@ export function ReviewApp() {
     name: identity.name,
     pick: validPick,
     clearPick: () => setPick(null),
-    onPosted: id => {
-      setNotice('Comment posted.')
+    onPosted: (id, sentToAgent) => {
+      setNotice(sentToAgent ? 'Comment posted and queued for an agent.' : 'Comment posted.')
       setView(previous => previous.page === 'compose'
         ? id ? { page: 'conversation', thread: id } : { page: 'list' }
         : previous)
@@ -86,7 +86,7 @@ export function ReviewApp() {
   const inspecting = preview.mode !== 'browse'
   const showIdentity = !readOnly && !!review && identity.editing && view.page === 'closed' && !inspecting
   const canPick = canWrite && ready && !pending && !composer.pending && !composer.attempt
-  const draftAvailable = !!(composer.body || composer.attempt || validPick)
+  const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
   const canUndo = undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
   const status = statusText(preview, connection, review?.source_status)

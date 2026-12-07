@@ -1,7 +1,7 @@
 use crate::{
     owner::{Owner, lock_file},
     sources::Sources,
-    store::{Actor, Attachment, Attempt, ReplyAttempt, Store, Thread},
+    store::{Actor, Attachment, Attempt, ReplyAttempt, Store, StoreError, Thread},
     tailnet::{self, Node},
 };
 use anyhow::{Context, Result};
@@ -448,6 +448,61 @@ async fn create(
     }
 }
 
+async fn watch_agent_requests(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&headers, &app) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    // Subscribe before reading storage so a commit cannot race with subscription.
+    let mut updates = app.updates.subscribe();
+    let mut stopped = app.shutdown.subscribe();
+    if *stopped.borrow_and_update() {
+        return (StatusCode::SERVICE_UNAVAILABLE, "owner is stopping").into_response();
+    }
+    // Leave time for identity verification and the response within the CLI HTTP timeout.
+    let wait = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(thread) = app.store.next_agent_request(&id).await? {
+                return Ok::<_, StoreError>(Some(thread));
+            }
+            loop {
+                match updates.recv().await {
+                    Ok(review) if review != id => continue,
+                    Err(broadcast::error::RecvError::Closed) => return Ok(None),
+                    _ => break,
+                }
+            }
+        }
+    });
+    tokio::select! {
+        _ = stopped.changed() => (StatusCode::SERVICE_UNAVAILABLE, "owner is stopping").into_response(),
+        result = wait => match result {
+            Ok(Ok(Some(thread))) => Json(serde_json::json!({
+                "schema_version": 1, "thread": format!("{id}/{thread}"),
+            })).into_response(),
+            Ok(Err(error)) => error.into_response(),
+            _ => StatusCode::NO_CONTENT.into_response(),
+        }
+    }
+}
+
+async fn acknowledge_agent_request(
+    State(app): State<App>,
+    Path((id, thread)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&headers, &app) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match app.store.acknowledge_agent_request(&id, &thread).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AgentComment {
@@ -785,7 +840,15 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         .route("/owner/reviews/{id}", post(recover))
         .route("/owner/tailnet/{id}", post(expose_tailnet))
         .route("/owner/reviews/{id}/threads", post(comment_as_agent))
+        .route(
+            "/owner/reviews/{id}/threads/watch",
+            post(watch_agent_requests),
+        )
         .route("/owner/threads/{id}/{thread}", post(lookup))
+        .route(
+            "/owner/threads/{id}/{thread}/ack",
+            post(acknowledge_agent_request),
+        )
         .route("/owner/threads/{id}/{thread}/replies", post(reply_as_agent))
         .route(
             "/owner/stop",

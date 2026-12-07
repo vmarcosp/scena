@@ -895,6 +895,145 @@ fn agent_commands_bind_roles_scope_and_retries_to_the_verified_owner() {
     );
 }
 
+#[tokio::test]
+async fn agent_watch_waits_for_scoped_requests_until_explicit_acknowledgement() {
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let author = review_headers(&p, &source);
+    let review = path.strip_prefix("/reviews/").unwrap();
+    let other_source = source.with_file_name("other.html");
+    fs::copy(&source, &other_source).unwrap();
+    let (_, other_path) = url(p.open(&other_source));
+    let other_author = review_headers(&p, &other_source);
+    let other_review = other_path.strip_prefix("/reviews/").unwrap();
+    let route = format!("/api{path}/threads");
+    let revision = snapshot(&host, &path)["revision"].clone();
+    let input = || {
+        json!({"attempt":uuid::Uuid::new_v4().to_string(),"revision":revision,
+        "body":"Check the cutover steps.","target":{"anchor":"cutover","label":"2. Cut over",
+        "quote":"2. Cut over","before":"","after":"","truncated":false}})
+    };
+    let queued = || {
+        let mut value = input();
+        value["send_to_agent"] = json!(true);
+        value
+    };
+    let cli = |args: &[&str]| p.cmd().arg("threads").args(args).output().unwrap();
+    let watch = |review: &str| {
+        tokio::process::Command::from(p.cmd())
+            .args(["threads", "watch", review])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap()
+    };
+    let watch_output = |child: tokio::process::Child| async move {
+        tokio::time::timeout(Duration::from_secs(3), child.wait_with_output())
+            .await
+            .expect("watch did not exit")
+            .unwrap()
+    };
+    let parse = |output: Output| -> Value {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let reference =
+        |review, thread: &Value| format!("{review}/{}", thread["thread"].as_str().unwrap());
+    let event = |reference: &str| json!({"schema_version":1,"thread":reference});
+
+    let regular = post_json(&host, &route, &author, &input(), 200);
+    let regular_ref = reference(review, &regular);
+    assert!(!cli(&["ack", &regular_ref]).status.success());
+    parse(cli(&[
+        "comment",
+        review,
+        "--anchor",
+        "cutover",
+        "--body",
+        "Agent comment.",
+    ]));
+    parse(cli(&["reply", &regular_ref, "--body", "Agent reply."]));
+    let other = post_json(
+        &host,
+        &format!("/api{other_path}/threads"),
+        &other_author,
+        &queued(),
+        200,
+    );
+
+    let watch_route = format!("/owner/reviews/{review}/threads/watch");
+    post_json(&host, &watch_route, &author, &json!(null), 401);
+    let unknown = uuid::Uuid::new_v4().to_string();
+    assert!(String::from_utf8_lossy(&watch_output(watch(&unknown)).await.stderr).contains("404"));
+    let mut waiting = watch(review);
+    // The CLI must continue after the owner's empty five-second response.
+    tokio::time::sleep(Duration::from_millis(5300)).await;
+    assert!(waiting.try_wait().unwrap().is_none());
+
+    let mut stale = queued();
+    stale["revision"] = json!("0".repeat(64));
+    post_json(&host, &route, &author, &stale, 409);
+    let first_attempt = queued();
+    let first = post_json(&host, &route, &author, &first_attempt, 200);
+    let first_ref = reference(review, &first);
+    let second = post_json(&host, &route, &author, &queued(), 200);
+    let second_ref = reference(review, &second);
+    assert_eq!(parse(watch_output(waiting).await), event(&first_ref));
+    assert_eq!(parse(watch_output(watch(review)).await), event(&first_ref));
+    assert_eq!(
+        parse(show(&p, &first_ref))["quoted_content"]["body"],
+        first_attempt["body"]
+    );
+    parse(cli(&[
+        "reply",
+        &first_ref,
+        "--body",
+        "Checked the cutover steps.",
+    ]));
+
+    assert!(
+        !cli(&["ack", &reference(other_review, &first)])
+            .status
+            .success()
+    );
+    post_json(
+        &host,
+        &format!("/owner/threads/{first_ref}/ack"),
+        &author,
+        &json!(null),
+        401,
+    );
+    for _ in 0..2 {
+        let ack = cli(&["ack", &first_ref]);
+        assert!(ack.status.success());
+        assert!(ack.stdout.is_empty());
+    }
+    let mut changed = first_attempt.clone();
+    changed["send_to_agent"] = json!(false);
+    post_json(&host, &route, &author, &changed, 422);
+
+    assert!(p.cmd().arg("stop").status().unwrap().success());
+    let (host, _) = url(p.open(&source));
+    let author = review_headers(&p, &source);
+    assert_eq!(
+        post_json(&host, &route, &author, &first_attempt, 200),
+        first
+    );
+    assert_eq!(parse(watch_output(watch(review)).await), event(&second_ref));
+    assert_eq!(
+        parse(watch_output(watch(other_review)).await),
+        event(&reference(other_review, &other))
+    );
+    assert!(cli(&["ack", &first_ref]).status.success());
+    assert!(cli(&["ack", &second_ref]).status.success());
+}
+
 fn connect_events(host: &str, review_path: &str) -> BufReader<TcpStream> {
     let mut socket = TcpStream::connect(host).unwrap();
     socket

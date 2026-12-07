@@ -42,9 +42,8 @@ reject `file://` URLs can open the authorized HTTP destination using the
 Keep the HTTP URL fragment private; it grants write access to the review.
 The owner process stays available after the command or agent turn exits. Keep the launcher and its contents private.
 
-The review ID identifies the review. Send Codex the full `<review>/<thread>` reference copied
-from a thread when you want it to address a comment. The review ID alone can recover the launcher
-after a restart. Run the following with the same profile, replacing `REVIEW_ID` with the saved ID.
+Use the review ID to recover the launcher after a restart. Run the following
+with the same profile, replacing `REVIEW_ID` with the saved ID.
 
 ```sh
 scena open --review REVIEW_ID
@@ -53,6 +52,43 @@ scena open --review REVIEW_ID
 To check portability, copy `proposal.html` to a different directory. Run `scena stop` with the
 same profile and disable browser network access. Open the copied file directly and try its controls. Check that the page still responds
 without Scena or a network connection.
+
+## Send a comment to your agent
+
+Open the artifact with your agent and ask it to watch the review in the
+background. Wait for the agent to confirm the watch. In the comment composer,
+select **Send to agent** and post. The checkbox starts unchecked for
+each new comment. Scena queues the request even if the agent is offline.
+
+The agent runs this command with the same profile that opened the review:
+
+```sh
+scena threads watch "$review_id"
+```
+
+The command waits for one request, prints its thread reference in the JSON
+`thread` field, and exits.
+In Claude Code, ask the agent to run it with Monitor or as a background Bash task.
+[Claude Code tools reference](https://code.claude.com/docs/en/tools-reference#monitor-tool)
+With other runners, use a background tool that reports completion to the agent,
+or keep the agent turn waiting on the command.
+Keep one agent assigned to each review. If the session closes, start another
+watch to pick up pending requests.
+
+The agent loads the thread, responds when needed, and acknowledges the request.
+Use the reference from the watcher as `thread_ref`:
+
+```sh
+scena threads show "$thread_ref" --json
+scena threads reply "$thread_ref" --attempt "${thread_ref##*/}" --body "I updated the rollback step."
+scena threads ack "$thread_ref"
+```
+
+A request can appear again until the agent acknowledges it. The example uses the
+thread ID as the attempt ID so retrying that reply cannot post it twice.
+Start a new watch after handling each request to stay available for the next
+comment. To bring an ordinary comment to the agent, copy its reference from
+the thread menu.
 
 ## Read a review on another device
 

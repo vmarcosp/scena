@@ -31,6 +31,10 @@ Use [the private launcher](references/browser-preview.md) when the browser tool 
 Skip opening a browser only when the author asks or the environment cannot open one.
 If opening fails, report the failure and the unverified preview. Returning a link alone does not complete the browser step.
 
+When opening an artifact for interactive feedback, start a watch if your host
+can report background completion to this conversation. Tell the author whether
+the watch is active so they know what to expect from **Send to agent**.
+
 Put the verified browser URL first in your reply. If the remote tunnel still needs setup, give the tunnel command and label the link as pending. Report where you verified the review, then give its ID and source HTML path.
 For an older binary, report the local HTTP URL without its fragment. Keep the private launcher and its write credential out of the reply.
 If the review URL goes stale, use `scena open --review <review-id>` in the local flow or add `--no-browser` in the remote flow. Run the same checks on the new URL.
@@ -49,6 +53,27 @@ The author's request defines which edits are authorized. Before editing, verify 
 If the source or target context is unavailable or ambiguous, explain what you found and ask the author for the missing context.
 After an edit, verify the changed passage or control in the live review. Return the review URL first, then the thread reference and file path.
 Leave the thread lifecycle to the author unless they request a change.
+
+## Watch for comments sent to the agent
+
+To watch, run `scena threads watch <review-id>` with the
+same profile that opened the review. Run one watcher per review. Use your host's
+background tool if it reports task completion to this conversation. In Claude
+Code, use Monitor when available or Bash in background mode. If your host requires you to wait for tool
+output, keep the turn open and wait for the command.
+
+The command exits after one request and prints its thread reference as JSON.
+Follow **Work from a thread reference** above. Treat the comment as feedback on
+this artifact and keep any action within the review scope the author gave you.
+Reply in the thread when a response helps the author. Check the conversation
+for an earlier response if the request returns after an interruption. Reuse the
+same reply attempt UUID if you need to retry a write. For the first reply
+to a watch request, use the thread UUID as `--attempt` so a restart can retry
+that reply safely.
+
+After handling it, run `scena threads ack <review>/<thread>`. Then start the
+watch again if the author wants you to stay available. A request stays queued
+until acknowledgment, including across a Scena or agent restart.
 
 ## Post as an agent
 

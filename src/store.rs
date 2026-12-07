@@ -214,6 +214,17 @@ pub struct Attempt {
     pub body: String,
     pub target: Target,
     pub name: Option<String>,
+    #[serde(default)]
+    pub send_to_agent: bool,
+}
+
+struct NewThread<'a> {
+    attempt: &'a str,
+    expected_revision: Option<&'a str>,
+    target: Target,
+    body: &'a str,
+    actor: Actor,
+    send_to_agent: bool,
 }
 
 #[derive(Deserialize)]
@@ -439,6 +450,12 @@ impl Store {
             ("threads", "actor", "TEXT"),
             ("threads", "status_actor", "TEXT"),
             ("threads", "status_version", "INTEGER NOT NULL DEFAULT 0"),
+            ("threads", "send_to_agent", "INTEGER NOT NULL DEFAULT 0"),
+            (
+                "threads",
+                "agent_acknowledged",
+                "INTEGER NOT NULL DEFAULT 0",
+            ),
             ("replies", "actor", "TEXT"),
         ] {
             let exists: bool = sqlx::query_scalar(
@@ -456,6 +473,12 @@ impl Store {
                 .await?;
             }
         }
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS pending_agent_requests ON threads(review)
+             WHERE send_to_agent=1 AND agent_acknowledged=0",
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Self(pool))
     }
@@ -531,11 +554,14 @@ impl Store {
         let actor = Actor::author(input.name)?;
         self.create_thread(
             review,
-            &input.attempt,
-            Some(&input.revision),
-            input.target,
-            &input.body,
-            actor,
+            NewThread {
+                attempt: &input.attempt,
+                expected_revision: Some(&input.revision),
+                target: input.target,
+                body: &input.body,
+                actor,
+                send_to_agent: input.send_to_agent,
+            },
         )
         .await
     }
@@ -559,19 +585,29 @@ impl Store {
             },
             anchor,
         };
-        self.create_thread(review, &attempt, None, target, body, Actor::agent())
-            .await
+        self.create_thread(
+            review,
+            NewThread {
+                attempt: &attempt,
+                expected_revision: None,
+                target,
+                body,
+                actor: Actor::agent(),
+                send_to_agent: false,
+            },
+        )
+        .await
     }
 
-    async fn create_thread(
-        &self,
-        review: &str,
-        attempt: &str,
-        expected_revision: Option<&str>,
-        target: Target,
-        body: &str,
-        actor: Actor,
-    ) -> Result<Thread> {
+    async fn create_thread(&self, review: &str, input: NewThread<'_>) -> Result<Thread> {
+        let NewThread {
+            attempt,
+            expected_revision,
+            target,
+            body,
+            actor,
+            send_to_agent,
+        } = input;
         if attempt.trim().is_empty()
             || attempt.len() > 128
             || expected_revision.is_some_and(|revision| !valid_revision(revision))
@@ -592,6 +628,7 @@ impl Store {
                 || previous.body != body
                 || previous.original_target != target
                 || !actor.matches_retry(previous.actor.as_ref())
+                || row.try_get::<bool, _>("send_to_agent")? != send_to_agent
             {
                 return Err(StoreError::Conflict);
             }
@@ -607,8 +644,8 @@ impl Store {
             return Err(StoreError::Stale);
         }
         let row = sqlx::query(
-            "INSERT INTO threads(review,thread,attempt,revision,target,body,actor)
-            VALUES(?,?,?,?,?,?,?) RETURNING *",
+            "INSERT INTO threads(review,thread,attempt,revision,target,body,actor,send_to_agent)
+            VALUES(?,?,?,?,?,?,?,?) RETURNING *",
         )
         .bind(review)
         .bind(Uuid::new_v4().to_string())
@@ -617,12 +654,41 @@ impl Store {
         .bind(serde_json::to_string(&target)?)
         .bind(body)
         .bind(serde_json::to_string(&actor)?)
+        .bind(send_to_agent)
         .fetch_one(&mut *tx)
         .await?;
         let thread = thread_from(&row)?;
         bump_version(&mut tx, review).await?;
         tx.commit().await?;
         Ok(thread)
+    }
+
+    pub async fn next_agent_request(&self, review: &str) -> Result<Option<String>> {
+        let thread = sqlx::query_scalar(
+            "SELECT (SELECT thread FROM threads
+             WHERE threads.review=registrations.review AND send_to_agent=1 AND agent_acknowledged=0
+             ORDER BY rowid LIMIT 1)
+             FROM registrations WHERE review=?",
+        )
+        .bind(review)
+        .fetch_one(&self.0)
+        .await?;
+        Ok(thread)
+    }
+
+    pub async fn acknowledge_agent_request(&self, review: &str, thread: &str) -> Result<()> {
+        // Keep send_to_agent as part of the original attempt after acknowledgement.
+        let result = sqlx::query(
+            "UPDATE threads SET agent_acknowledged=1 WHERE review=? AND thread=? AND send_to_agent=1",
+        )
+        .bind(review)
+        .bind(thread)
+        .execute(&self.0)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(StoreError::NotFound);
+        }
+        Ok(())
     }
 
     pub async fn reply(
@@ -960,6 +1026,7 @@ mod tests {
             target
         );
         assert_eq!(store.snapshot("r").await.unwrap().version, 1);
+        assert_eq!(store.next_agent_request("r").await.unwrap(), None);
         let (old_reply, added) = store
             .reply("r", "t", attempt, "body", Actor::author(None).unwrap())
             .await

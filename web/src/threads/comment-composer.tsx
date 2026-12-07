@@ -6,9 +6,9 @@ import { writeReview } from '../review/use-review'
 import { commentLimit, useDraft } from './draft-storage'
 
 export type Pick = { revision: string, target: Target }
-type Attempt = Pick & { attempt: string, body: string, name?: string }
-type Draft = { body: string, attempt?: Attempt }
-const emptyDraft: Draft = { body: '' }
+type Attempt = Pick & { attempt: string, body: string, name?: string, send_to_agent?: boolean }
+type Draft = { body: string, sendToAgent: boolean, attempt?: Attempt }
+const emptyDraft: Draft = { body: '', sendToAgent: false }
 export const pickPrompt = 'Pick a target in the current preview.'
 export const composerField = 'review-field block w-full rounded-control ' +
   'px-2 py-1.5 text-[.9375rem] text-ink placeholder:text-muted phone:text-base touch:text-base'
@@ -25,23 +25,26 @@ function parseDraft(value: unknown): Draft {
   const attempt = value.attempt
   if (isRecord(attempt) && validTarget(attempt.target) && typeof attempt.revision === 'string' &&
       typeof attempt.attempt === 'string' && attempt.body === value.body) {
-    return { body: value.body, attempt: { target: attempt.target, revision: attempt.revision,
-      attempt: attempt.attempt, body: value.body, name: typeof attempt.name === 'string' ? attempt.name : undefined } }
+    return { body: value.body, sendToAgent: attempt.send_to_agent === true, attempt: {
+      target: attempt.target, revision: attempt.revision, attempt: attempt.attempt, body: value.body,
+      name: typeof attempt.name === 'string' ? attempt.name : undefined,
+      send_to_agent: typeof attempt.send_to_agent === 'boolean' ? attempt.send_to_agent : undefined,
+    } }
   }
-  return { body: value.body }
+  return { body: value.body, sendToAgent: value.sendToAgent === true }
 }
 
 type ComposerOptions = {
   name?: string
   pick: Pick | null
   clearPick: () => void
-  onPosted: (thread: string | null) => void
+  onPosted: (thread: string | null, sentToAgent: boolean) => void
   refresh: () => Promise<unknown>
   reportUnavailable: () => void
 }
 
 export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable }: ComposerOptions) {
-  const [{ body, attempt }, update] = useDraft('comment', parseDraft, emptyDraft)
+  const [{ body, sendToAgent, attempt }, update] = useDraft('comment', parseDraft, emptyDraft)
   const [manualLabel, setManualLabel] = useState('')
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
@@ -53,30 +56,30 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
     if (!canSubmit || posting.current) return
     const label = manualLabel.trim()
     const payload = attempt ?? (pick && {
-      attempt: crypto.randomUUID(), body, revision: pick.revision, name,
+      attempt: crypto.randomUUID(), body, revision: pick.revision, name, send_to_agent: sendToAgent,
       target: label ? { ...pick.target, label, incomplete: true as const } : pick.target,
     })
     if (!payload) return
     posting.current = true
     setPending(true)
     setNotice('')
-    update(() => ({ body, attempt: payload }))
+    update(() => ({ body, sendToAgent, attempt: payload }))
     try {
       const response = await writeReview('/threads', payload)
       if (response.status === 409) {
-        update(() => ({ body }))
+        update(() => ({ body, sendToAgent }))
         clearPick()
         setNotice(pickPrompt)
         await refresh().catch(reportUnavailable)
       } else if (!response.ok) {
         setNotice('Could not save the comment.')
-        if (response.status >= 400 && response.status < 500) update(() => ({ body }))
+        if (response.status >= 400 && response.status < 500) update(() => ({ body, sendToAgent }))
       } else {
         const next: unknown = await response.json()
         update(() => emptyDraft)
         clearPick()
         await refresh().catch(reportUnavailable)
-        onPosted(isRecord(next) && typeof next.thread === 'string' ? next.thread : null)
+        onPosted(isRecord(next) && typeof next.thread === 'string' ? next.thread : null, payload.send_to_agent === true)
       }
     } catch {
       setNotice('Submission unconfirmed. Retry this comment.')
@@ -87,8 +90,9 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
   }
 
   return {
-    attempt, body, canSubmit, excess, manualLabel, notice, pending, readOnly: !!attempt || pending,
-    setBody: (body: string) => update(() => ({ body })),
+    attempt, body, canSubmit, excess, manualLabel, notice, pending, sendToAgent, readOnly: !!attempt || pending,
+    setBody: (body: string) => update(draft => ({ ...draft, body })),
+    setSendToAgent: (sendToAgent: boolean) => update(draft => ({ ...draft, sendToAgent })),
     resetTarget: () => { setManualLabel(''); setNotice('') },
     setManualLabel: (value: string) => setManualLabel(Array.from(value).slice(0, 256).join('')),
     submit, target: attempt?.target ?? pick?.target,
@@ -103,7 +107,7 @@ type CommentComposerProps = {
 
 export function CommentComposer({ composer, scrollClass, onPick }: CommentComposerProps) {
   const { target, body, manualLabel, readOnly, excess, attempt, canSubmit, notice,
-    setBody, setManualLabel, submit } = composer
+    sendToAgent, setBody, setManualLabel, setSendToAgent, submit } = composer
   return <>
     <div className={scrollClass}>
       {target ? (target.quote || target.label) &&
@@ -125,6 +129,18 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}
       <div className={composerActions}>
+        <div className="min-w-0 flex-1 phone:basis-full">
+          <label className="flex w-fit cursor-pointer items-center gap-1.5 py-1 text-sm has-disabled:cursor-default has-disabled:text-muted touch:min-h-11">
+            <input type="checkbox" className="m-0 size-4 accent-action focus-visible:outline-offset-2"
+              checked={sendToAgent} disabled={readOnly}
+              aria-describedby={sendToAgent ? 'send-to-agent-help' : undefined}
+              onChange={event => setSendToAgent(event.target.checked)} />
+            Send to agent
+          </label>
+          {sendToAgent && <p id="send-to-agent-help" className="m-0 mb-1 text-xs text-muted">
+            Queues even when no agent is watching.
+          </p>}
+        </div>
         <ReviewButton type="submit" primary disabled={!canSubmit}>
           {attempt ? 'Retry comment' : 'Post comment'}
         </ReviewButton>

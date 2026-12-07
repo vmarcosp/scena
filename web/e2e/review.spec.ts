@@ -310,6 +310,60 @@ test('distinguishes authors and agents and lets a named reader resolve', async (
   }
 })
 
+test('retries an opted-in comment after reload and hands it to a CLI watcher once', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.goto(review.launcher)
+    await expand(page)
+    await page.getByRole('button', { name: 'Inspect', exact: true }).click()
+    await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    const textarea = page.getByRole('textbox', { name: 'Comment' })
+    const send = page.getByRole('checkbox', { name: 'Send to agent' })
+    await expect(send).not.toBeChecked()
+    await textarea.fill(comment)
+    await page.keyboard.press('Tab')
+    await expect(send).toBeFocused()
+    await expect(send).toHaveCSS('outline-offset', '2px')
+    await page.keyboard.press('Space')
+    await expect(send).toBeChecked()
+    await expect(send).toHaveAccessibleDescription('Queues even when no agent is watching.')
+
+    let accepted: unknown
+    await page.route('**/threads', async route => {
+      accepted = route.request().postDataJSON()
+      expect(accepted).toMatchObject({ body: comment, send_to_agent: true })
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort()
+    }, { times: 1 })
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await expect(page.getByRole('alert')).toHaveText('Submission unconfirmed. Retry this comment.')
+    await page.reload()
+    await expand(page)
+    await page.getByRole('button', { name: 'Resume comment' }).click()
+    await expect(send).toBeChecked()
+    await expect(send).toBeDisabled()
+    await expect(textarea).toHaveValue(comment)
+
+    await page.route('**/threads', async route => {
+      expect(route.request().postDataJSON()).toEqual(accepted)
+      await route.continue()
+    }, { times: 1 })
+    await page.getByRole('button', { name: 'Retry comment' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Comment posted and queued for an agent.' })).toBeVisible()
+    await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
+    await expect(page.getByRole('button', { name: 'Resume comment' })).toHaveCount(0)
+
+    const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    expect(snapshot.threads).toHaveLength(1)
+    const reference = `${snapshot.review}/${snapshot.threads[0].thread}`
+    expect(JSON.parse(review.cli('threads', 'watch', snapshot.review))).toEqual({ schema_version: 1, thread: reference })
+    expect(review.cli('threads', 'ack', reference)).toBe('')
+  } finally {
+    review.dispose()
+  }
+})
+
 test('keeps a comment draft through revision changes and remeasures a scrolled preview', async ({ page }) => {
   test.setTimeout(60_000)
   const initial = fixture.replace('</section>\n  <script>', '</section>' +
@@ -513,12 +567,15 @@ test('shows the focused conversation heading after posting in a short drawer', a
     await page.setViewportSize({ width: 320, height: 260 })
     await page.getByRole('textbox', { name: 'Comment' }).fill(comment)
     await page.keyboard.press('Tab')
+    await expect(page.getByRole('checkbox', { name: 'Send to agent' })).toBeFocused()
+    await page.keyboard.press('Tab')
     const post = page.getByRole('button', { name: 'Post comment' })
     await expect(post).toBeFocused()
     await expect(post).toBeInViewport({ ratio: 1 })
     await expect.poll(() => page.locator('#inbox-drawer').evaluate(drawer => drawer.scrollTop)).toBeGreaterThan(0)
 
     await page.keyboard.press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: /^Comment posted\.$/ })).toBeVisible()
     const drawer = page.getByRole('complementary', { name: 'Service migration' })
     const heading = drawer.getByRole('heading', { name: 'Service migration' })
     await expect(heading).toBeFocused()

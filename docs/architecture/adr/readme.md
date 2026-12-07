@@ -11,3 +11,4 @@ These decisions set the direction for Scena. The [local release design](../../de
 | [0005](0005-deployment-modes.md) | One review authority across local, tunnel, and team hosting |
 | [0006](0006-linen-review-interface.md) | Linen review interface and floating controls (superseded) |
 | [0007](0007-neutral-inbox-review-interface.md) | Neutral review controls, Inbox, and pins |
+| [0008](0008-agent-comment-delivery.md) | Durable delivery for comments sent to an agent |
