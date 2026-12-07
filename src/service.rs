@@ -524,6 +524,20 @@ async fn watch_agent_requests(
     }
 }
 
+async fn agent_request_pending(
+    State(app): State<App>,
+    Path((id, thread)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&headers, &app) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match app.store.agent_request_pending(&id, &thread).await {
+        Ok(pending) => Json(pending).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
 async fn acknowledge_agent_request(
     State(app): State<App>,
     Path((id, thread)): Path<(String, String)>,
@@ -613,7 +627,7 @@ async fn reply(
         Ok(actor) => actor,
         Err(e) => return e.into_response(),
     };
-    save_reply(&app, id, &thread, &input.attempt, &input.body, actor).await
+    save_reply(&app, id, &thread, &input.attempt, &input.body, actor, false).await
 }
 
 #[derive(Deserialize)]
@@ -621,6 +635,8 @@ async fn reply(
 struct AgentReply {
     attempt: String,
     body: String,
+    #[serde(default)]
+    acknowledge: bool,
 }
 
 async fn reply_as_agent(
@@ -643,6 +659,7 @@ async fn reply_as_agent(
         &input.attempt,
         &input.body,
         Actor::agent(),
+        input.acknowledge,
     )
     .await
 }
@@ -661,10 +678,15 @@ async fn save_reply(
     attempt: &str,
     body: &str,
     actor: Actor,
+    acknowledge: bool,
 ) -> Response {
-    match app.store.reply(&id, thread, attempt, body, actor).await {
+    match app
+        .store
+        .reply(&id, thread, attempt, body, actor, acknowledge)
+        .await
+    {
         Ok((reply, added)) => {
-            if added {
+            if added || acknowledge {
                 let _ = app.updates.send(id);
             }
             Json(reply).into_response()
@@ -891,6 +913,10 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             post(watch_agent_requests),
         )
         .route("/owner/threads/{id}/{thread}", post(lookup))
+        .route(
+            "/owner/threads/{id}/{thread}/pending",
+            post(agent_request_pending),
+        )
         .route(
             "/owner/threads/{id}/{thread}/ack",
             post(acknowledge_agent_request),

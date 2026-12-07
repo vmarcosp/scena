@@ -60,35 +60,40 @@ background. Wait for the agent to confirm the watch. In the comment composer,
 select **Send to agent** and post. The checkbox starts unchecked for
 each new comment. Scena queues the request even if the agent is offline.
 
-The agent runs this command with the same profile that opened the review:
+Run a background dispatcher on the machine that owns the review. Select
+`codex`, `cursor`, `claude`, or `opencode`, using a CLI that is signed in:
 
 ```sh
-scena threads watch "$review_id" --follow
+scena threads dispatch "$review_id" --agent codex --background
 ```
 
-Use Claude Code Monitor or another tool that delivers each output line to
-the agent. The watch stays open and prints one JSON line per request. The
-`thread` field contains the reference. The next request waits for acknowledgment.
-[Claude Code tools reference](https://code.claude.com/docs/en/tools-reference#monitor-tool)
+This starts one fresh agent turn for each request. The agent uses the comment
+and target context to write a reply. Scena saves the reply and acknowledges
+the request together. Fresh turns are for replies. They do not edit the artifact.
 
-If the host reports only when a command ends, omit `--follow`. The command
-exits after one request. Start it again after acknowledgment. Keep one agent
-assigned to each review. If the session closes, a new watcher picks up
-pending requests.
+To use an existing conversation, add `--session "$session_id"`. Codex and
+OpenCode queue the request in that ID on their daemon. Cursor and Claude Code
+run a noninteractive continuation. Give the selected session permission to
+run the Scena commands it needs. It loads the conversation with `threads show`,
+replies when useful, and finishes with `threads ack`.
 
-The agent loads the thread, responds when needed, and acknowledges the request.
-Use the reference from the watcher as `thread_ref`:
+A Claude Code conversation can also use Monitor with
+`scena threads watch "$review_id" --follow`. Renew Monitor when it expires.
+A host that only reports when a command ends can run `threads watch` without
+`--follow`, then start it again after each acknowledgment.
+[Claude Code Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool)
+· [Codex queue](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-queue)
 
-```sh
-scena threads show "$thread_ref" --json
-scena threads reply "$thread_ref" --attempt "${thread_ref##*/}" --body "I updated the rollback step."
-scena threads ack "$thread_ref"
-```
+For another agent, pass a local command after `--`. It receives the review
+request on stdin and the reference in `SCENA_THREAD`. It returns reply text
+on stdout, or `SCENA_NO_REPLY` to acknowledge without posting. Scena starts
+the executable with the arguments you pass.
 
-A request can appear again until the agent acknowledges it. The example uses the
-thread ID as the attempt ID so retrying that reply cannot post it twice.
-To bring an ordinary comment to the agent, copy its reference from the thread
-menu.
+Keep one consumer per review. Use the PID the dispatcher prints to stop it.
+The log path it prints tells you which requests it handled. If a command fails,
+the dispatcher stops with the request pending. Fix the problem and start it
+again. For an existing conversation, check whether it already received the
+request before relaunching. A stopped Scena owner also stops the dispatcher.
 
 ## Read a review on another device
 

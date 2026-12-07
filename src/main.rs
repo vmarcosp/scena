@@ -1,3 +1,4 @@
+mod dispatch;
 mod owner;
 mod portable;
 mod service;
@@ -64,6 +65,8 @@ enum ThreadCommand {
         #[arg(long)]
         follow: bool,
     },
+    /// Process comments automatically using a local agent.
+    Dispatch(dispatch::Dispatch),
     /// Acknowledge a comment sent to an agent.
     Ack { reference: String },
     /// Post an agent comment on an authored anchor.
@@ -146,6 +149,7 @@ async fn main() -> Result<()> {
                         operation = next;
                     }
                 }
+                ThreadCommand::Dispatch(dispatch) => return dispatch.run(&profile).await,
                 ThreadCommand::Ack { reference } => {
                     let (review, thread) = thread_reference(&reference)?;
                     owner::start(&profile)

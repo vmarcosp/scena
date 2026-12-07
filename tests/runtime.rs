@@ -1128,6 +1128,113 @@ async fn follow_waits_for_ack_and_delivers_new_comments_on_the_same_process() {
     );
 }
 
+#[test]
+fn dispatcher_runs_without_a_chat_turn_and_keeps_unhandled_requests() {
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let author = review_headers(&p, &source);
+    let review = path.strip_prefix("/reviews/").unwrap();
+    let revision = snapshot(&host, &path)["revision"].clone();
+    let send = |body: &str| {
+        post_json(
+            &host,
+            &format!("/api{path}/threads"),
+            &author,
+            &json!({
+                "attempt": uuid::Uuid::new_v4().to_string(), "revision": revision,
+                "body": body, "send_to_agent": true,
+                "target": {"anchor": "cutover", "label": "Cut over", "quote": "Cut over",
+                    "before": "", "after": "", "truncated": false}
+            }),
+            200,
+        )
+    };
+    let pending = send("Sent before the dispatcher.");
+    let failed = p
+        .cmd()
+        .args(["threads", "dispatch", review, "--", "sh", "-c", "exit 9"])
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("still pending"));
+    assert_eq!(
+        snapshot(&host, &path)["threads"][0]["thread"],
+        pending["thread"]
+    );
+
+    let worker = p
+        .cmd()
+        .args([
+            "threads",
+            "dispatch",
+            review,
+            "--background",
+            "--",
+            "sh",
+            "-c",
+            r#"test -n "$SCENA_THREAD" && cat >/dev/null && printf 'Handled automatically.'"#,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        worker.status.success(),
+        "{}",
+        String::from_utf8_lossy(&worker.stderr)
+    );
+    let worker_info = String::from_utf8(worker.stdout).unwrap();
+    let pid = worker_info
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("Dispatcher ")
+        .unwrap();
+    assert!(
+        !p.cmd()
+            .args(["threads", "dispatch", review, "--", "false"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    send("Sent while the dispatcher was idle or handling the first request.");
+    let snapshot = wait_snapshot(&host, &path, |snapshot| {
+        snapshot["threads"].as_array().unwrap().len() == 2
+            && snapshot["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|t| t["replies"].as_array().is_some_and(|r| r.len() == 1))
+    });
+    for thread in snapshot["threads"].as_array().unwrap() {
+        assert_eq!(thread["replies"][0]["body"], "Handled automatically.");
+        assert_eq!(thread["replies"][0]["actor"]["role"], "agent");
+    }
+    let owner = serde_json::from_slice::<Value>(&fs::read(p.record()).unwrap()).unwrap();
+    let owner_headers = format!(
+        "Authorization: Bearer {}\r\n",
+        owner["token"].as_str().unwrap()
+    );
+    for thread in snapshot["threads"].as_array().unwrap() {
+        let reference = format!("{review}/{}", thread["thread"].as_str().unwrap());
+        let status = post_json(
+            &host,
+            &format!("/owner/threads/{reference}/pending"),
+            &owner_headers,
+            &json!(null),
+            200,
+        );
+        assert_eq!(status, false);
+    }
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
 fn connect_events(host: &str, review_path: &str) -> BufReader<TcpStream> {
     let mut socket = TcpStream::connect(host).unwrap();
     socket

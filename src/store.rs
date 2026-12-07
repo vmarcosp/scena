@@ -676,6 +676,16 @@ impl Store {
         Ok(thread)
     }
 
+    pub async fn agent_request_pending(&self, review: &str, thread: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT send_to_agent=1 AND agent_acknowledged=0 FROM threads WHERE review=? AND thread=?",
+        )
+        .bind(review)
+        .bind(thread)
+        .fetch_one(&self.0)
+        .await?)
+    }
+
     pub async fn acknowledge_agent_request(&self, review: &str, thread: &str) -> Result<()> {
         // Keep send_to_agent as part of the original attempt after acknowledgement.
         let result = sqlx::query(
@@ -698,6 +708,7 @@ impl Store {
         attempt: &str,
         body: &str,
         actor: Actor,
+        acknowledge: bool,
     ) -> Result<(Reply, bool)> {
         let attempt = canonical_attempt(attempt)?;
         if !valid_body(body) {
@@ -735,6 +746,20 @@ impl Store {
             }
             (previous, false)
         };
+        if acknowledge {
+            let completed = sqlx::query(
+                "UPDATE threads SET agent_acknowledged=1
+                 WHERE review=? AND thread=? AND send_to_agent=1 AND (agent_acknowledged=0 OR ?)",
+            )
+            .bind(review)
+            .bind(id)
+            .bind(!added)
+            .execute(&mut *tx)
+            .await?;
+            if completed.rows_affected() == 0 {
+                return Err(StoreError::NotFound);
+            }
+        }
         tx.commit().await?;
         Ok((reply, added))
     }
@@ -1028,7 +1053,14 @@ mod tests {
         assert_eq!(store.snapshot("r").await.unwrap().version, 1);
         assert_eq!(store.next_agent_request("r").await.unwrap(), None);
         let (old_reply, added) = store
-            .reply("r", "t", attempt, "body", Actor::author(None).unwrap())
+            .reply(
+                "r",
+                "t",
+                attempt,
+                "body",
+                Actor::author(None).unwrap(),
+                false,
+            )
             .await
             .unwrap();
         assert!(!added);

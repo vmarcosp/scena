@@ -17,8 +17,10 @@ pending watch on acknowledgment.
 
 The browser needs the review's write authority to send. Watching and
 acknowledging require the profile owner's authority. The review shell and
-preview have no way to start agent processes. The agent host runs the watch
-command and decides how to resume its session when the command completes.
+preview have no way to start agent processes. A host with a native monitor can listen for references. A local dispatcher
+can also queue a turn for a selected host session or run a new turn for a
+reply. This makes delivery independent of whether a terminal's output can
+resume the author's conversation.
 
 A Deliberate Standard review compared a durable request, a persisted cursor, and
 a live subscription. A live subscription would drop requests while the agent
@@ -30,3 +32,18 @@ agent sees its output.
 Use one agent per review. Concurrent watchers can see the same reference before
 acknowledgment. Scena uses the same authorization, lookup, and reply commands
 for each agent host.
+
+## Dispatch
+
+A terminal process can receive a reference while its parent conversation is
+idle. Its output alone does not trigger an agent turn. Deliberate Standard
+compared watching output, integrating each host's session API, and running a
+local command for each request.
+
+We support native delivery where the host owns the session and a local
+dispatcher for unattended work. The dispatcher takes an exclusive lock for
+one profile and review. Session delivery waits for the agent's explicit
+acknowledgment. Fresh turns return reply text, and Scena saves the reply
+and acknowledgment in one transaction. Failure leaves the head request
+pending. An owner can stop the dispatcher and recover any request with the
+existing watch command.
