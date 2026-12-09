@@ -29,8 +29,14 @@ npx skills add vmarcosp/scena --skill scena
 
 The binary goes in `~/.local/bin`. With `--with-skill`, the skill goes in
 `~/.agents/skills/scena`. Add `~/.local/bin` to `PATH` if prompted.
-Run the same installer command to update; without the flag, it leaves skills untouched.
-For skills managed by `npx skills`, use `npx skills update`.
+
+```sh
+scena update
+```
+
+The update replaces the binary and restarts Scena if it is running in the current profile.
+This interrupts open previews. Reopen reviews after the update.
+Manage skill updates separately. See the [installation guide](docs/misc/howto-install.md#update).
 
 ## Use
 

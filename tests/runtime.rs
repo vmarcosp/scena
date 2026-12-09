@@ -159,6 +159,75 @@ fn open_json_reports_the_same_review_for_a_source_and_an_id() {
 }
 
 #[test]
+fn update_restarts_the_profile_with_the_installed_binary() {
+    let profile = Profile::new();
+    let directory = profile.dir.path();
+    let curl = directory.join("curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+set -eu
+test "$1" = -fsSL
+test "$2" = --output
+test "$4" = https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh
+cat > "$3" <<'INSTALLER'
+set -eu
+test "$(cd "$SCENA_BIN_DIR" && pwd -P)" = "$(pwd -P)"
+test "$#" = 0
+test "$SCENA_TEST_INSTALL" = success
+mv "$SCENA_BIN_DIR/scena" "$SCENA_BIN_DIR/previous-scena"
+cat > "$SCENA_BIN_DIR/scena" <<'REPLACEMENT'
+#!/bin/sh
+directory=${0%/*}
+if [ "$1" = serve ]; then
+    touch "$directory/started-updated-owner"
+fi
+exec "$directory/previous-scena" "$@"
+REPLACEMENT
+chmod +x "$SCENA_BIN_DIR/scena"
+INSTALLER
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(directory.to_owned())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let update = |result| {
+        profile
+            .cmd()
+            .arg("update")
+            .env("PATH", &path)
+            .env_remove("SCENA_BIN_DIR")
+            .env("SCENA_TEST_INSTALL", result)
+            .output()
+            .unwrap()
+    };
+
+    let (host, review) = url(profile.open(&profile.fixture()));
+    let owner = fs::read(profile.record()).unwrap();
+    let failed = update("failure");
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("Scena installer failed"));
+    assert_eq!(fs::read(profile.record()).unwrap(), owner);
+    get(&host, &review);
+
+    let updated = update("success");
+    let stderr = String::from_utf8_lossy(&updated.stderr);
+    assert!(updated.status.success(), "{stderr}");
+    assert!(stderr.contains("interrupt running previews"));
+    assert!(directory.join("started-updated-owner").exists());
+    let replacement = fs::read(profile.record()).unwrap();
+    assert_ne!(replacement, owner);
+    let (new_host, reopened) = url(profile.open(&profile.fixture()));
+    assert_eq!(reopened, review);
+    assert_eq!(fs::read(profile.record()).unwrap(), replacement);
+    get(&new_host, &reopened);
+}
+
+#[test]
 fn detached_handoff_and_delivery() {
     let p = Profile::new();
     let source = p.fixture();

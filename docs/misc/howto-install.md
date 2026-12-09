@@ -52,12 +52,18 @@ to speed up later builds. It removes its temporary source checkout after each ru
 
 ## Update
 
-Stop running reviews with `scena stop`, then repeat your installation command.
-Use the same options and destination overrides. Reopen reviews after updating with `scena open --review REVIEW_ID`.
-The command launches the desktop browser by default.
-The installer keeps review state in place. Without `--with-skill`, update the skill
-separately through its manager. Existing installs from before this option keep their
-skill when updated without the flag.
+```sh
+scena update
+```
+
+This command downloads and runs the GitHub installer with `curl` and Bash.
+It installs the binary in the current executable's directory, or in `SCENA_BIN_DIR` if set.
+After a successful install, it restarts a running Scena instance for the current profile.
+Open previews and shared links disconnect when Scena restarts. Review state stays on disk.
+Reopen a review with `scena open --review REVIEW_ID` and recreate any shared links you need.
+
+If your installed version predates `scena update`, run `scena stop` and repeat your original installation command.
+To update the skill, rerun `install.sh` with `--with-skill` or use `npx skills update`.
 
 ## Build a Linux archive
 

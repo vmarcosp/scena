@@ -13,7 +13,7 @@ use serde_json::json;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::{
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 use uuid::Uuid;
@@ -75,6 +75,8 @@ enum Operation {
     },
     Serve,
     Stop,
+    /// Update the binary and restart the current profile, interrupting running previews.
+    Update,
 }
 
 #[derive(Subcommand)]
@@ -154,6 +156,46 @@ fn thread_reference(reference: &str) -> Result<(Uuid, Uuid)> {
     let review = Uuid::parse_str(review).context("invalid review ID")?;
     let thread = Uuid::parse_str(thread).context("invalid thread ID")?;
     Ok((review, thread))
+}
+
+async fn update(profile: &Path) -> Result<()> {
+    let executable = std::env::current_exe()?;
+    let installed_directory = executable
+        .parent()
+        .context("missing Scena binary directory")?;
+    let directory = std::env::var_os("SCENA_BIN_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| installed_directory.to_owned());
+    eprintln!("Updating Scena will interrupt running previews and shared links for this profile.");
+
+    let installer = tempfile::NamedTempFile::new()?;
+    let status = tokio::process::Command::new("curl")
+        .args(["-fsSL", "--output"])
+        .arg(installer.path())
+        .arg("https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh")
+        .status()
+        .await
+        .context("could not run curl to download the Scena installer")?;
+    anyhow::ensure!(
+        status.success(),
+        "Scena installer download failed ({status})"
+    );
+    let status = tokio::process::Command::new("bash")
+        .arg(installer.path())
+        .env("SCENA_BIN_DIR", &directory)
+        .status()
+        .await
+        .context("could not run the Scena installer with Bash")?;
+    anyhow::ensure!(status.success(), "Scena installer failed ({status})");
+
+    if owner::restart_if_running(profile, &directory.join("scena"))
+        .await
+        .context("could not restart Scena after installation")?
+    {
+        println!("Scena restarted. Reopen your reviews to reconnect.");
+    }
+    Ok(())
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -248,6 +290,7 @@ async fn main() -> Result<()> {
             println!("{result}");
         }
         Operation::Stop => owner::stop(&profile).await?,
+        Operation::Update => update(&profile).await?,
         Operation::Share {
             command,
             review,

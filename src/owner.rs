@@ -258,12 +258,13 @@ pub async fn start(profile: &Path) -> Result<Owner> {
     if let Some(owner) = discover(profile).await {
         return Ok(owner);
     }
+    spawn_owner(profile, &env::current_exe()?).await
+}
+
+async fn spawn_owner(profile: &Path, executable: &Path) -> Result<Owner> {
     // The service holds owner.lock through record cleanup, including foreground starts.
-    let mut command = Command::new(env::current_exe()?);
-    if env::var_os("SCENA_PROFILE").is_some() {
-        command.env("SCENA_PROFILE", profile);
-    }
-    let mut child = command
+    let mut child = Command::new(executable)
+        .env("SCENA_PROFILE", profile)
         .env("SCENA_DETACH", "1")
         .arg("serve")
         .current_dir("/")
@@ -287,6 +288,23 @@ pub async fn stop(profile: &Path) -> Result<()> {
     let lock = lock_file(profile, "start.lock")?;
     lock.lock()?;
     let owner = discover(profile).await.context("no verified local owner")?;
+    stop_owner(profile, &owner).await
+}
+
+pub async fn restart_if_running(profile: &Path, executable: &Path) -> Result<bool> {
+    let lock = lock_file(profile, "start.lock")?;
+    lock.lock()?;
+    let Some(owner) = discover(profile).await else {
+        return Ok(false);
+    };
+    stop_owner(profile, &owner).await?;
+    // The service removes its record just before it releases the owner lock.
+    lock_file(profile, "owner.lock")?.lock()?;
+    spawn_owner(profile, executable).await?;
+    Ok(true)
+}
+
+async fn stop_owner(profile: &Path, owner: &Owner) -> Result<()> {
     owner.operation("stop", b"").await?;
     for _ in 0..200 {
         if read(profile).is_none_or(|r| r.token != owner.token) {
