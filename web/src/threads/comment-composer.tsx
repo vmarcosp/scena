@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
-import { ReviewButton } from '../ui/review-controls'
+import { Icon, ReviewButton } from '../ui/review-controls'
 import { hosted, writeReview } from '../review/use-review'
 import { commentLimit, useDraft } from './draft-storage'
 
@@ -13,7 +13,7 @@ type Draft = { body: string, sendToAgent: boolean, attempt?: Attempt }
 const emptyDraft: Draft = { body: '', sendToAgent: false }
 export const pickPrompt = 'Pick a target in the current preview.'
 export const composerField = 'review-field block w-full rounded-control ' +
-  'px-2 py-1.5 text-sm text-ink placeholder:text-muted'
+  'px-2.5 py-2 text-base text-ink placeholder:text-muted'
 export const composerActions = 'flex flex-wrap items-center justify-end gap-1 phone:[&>button:last-child]:w-full'
 
 export function targetName(target: Target) {
@@ -40,7 +40,7 @@ type ComposerOptions = {
   name?: string
   pick: Pick | null
   clearPick: () => void
-  onPosted: (thread: string | null, sentToAgent: boolean) => void
+  onPosted: (sentToAgent: boolean) => void
   refresh: () => Promise<unknown>
   reportUnavailable: () => void
 }
@@ -77,11 +77,12 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
         setNotice('Could not save the comment.')
         if (response.status >= 400 && response.status < 500) update(() => ({ body, sendToAgent }))
       } else {
-        const next: unknown = await response.json()
+        const receipt: unknown = await response.json()
+        if (!isRecord(receipt) || typeof receipt.thread !== 'string') throw Error('Invalid comment receipt')
         update(() => emptyDraft)
         clearPick()
         await refresh().catch(reportUnavailable)
-        onPosted(isRecord(next) && typeof next.thread === 'string' ? next.thread : null, payload.send_to_agent === true)
+        onPosted(payload.send_to_agent === true)
       }
     } catch {
       setNotice('Submission unconfirmed. Retry this comment.')
@@ -110,10 +111,17 @@ type CommentComposerProps = {
 export function CommentComposer({ composer, scrollClass, onPick }: CommentComposerProps) {
   const { target, body, manualLabel, readOnly, excess, attempt, canSubmit, notice,
     sendToAgent, setBody, setManualLabel, setSendToAgent, submit } = composer
+  const isQuote = target && 'kind' in target && target.kind === 'range'
   return <>
     <div className={scrollClass + ' phone:max-h-32 phone:flex-none'}>
       {target ? (target.quote || target.label) &&
-        <p className="m-0 rounded-control bg-field px-2.5 py-2 text-[.8rem]">{target.quote || target.label}</p>
+        <div className="review-attachment flex items-start gap-2.5 rounded-control border px-3 py-2.5 text-[.875rem]">
+          <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
+          <span className="min-w-0">
+            <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
+            <span>{target.quote || target.label}</span>
+          </span>
+        </div>
         : <ReviewButton onClick={onPick}>Pick a target</ReviewButton>}
       {target && !target.label && !target.quote &&
         <label>Name this spot (optional)
@@ -121,13 +129,20 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
             onChange={event => setManualLabel(event.target.value)} />
         </label>}
     </div>
-    <form className="space-y-1.5 border-0 border-t border-solid border-border px-2.5 py-1.5 phone:flex phone:flex-1 phone:flex-col"
+    <form className="grid gap-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4 phone:flex phone:flex-1 phone:flex-col"
       onSubmit={event => { event.preventDefault(); void submit() }}>
       {notice && <p role="alert" className="my-1 text-xs">{notice}</p>}
-      <textarea aria-label="Comment" aria-describedby={excess > 0 ? 'comment-limit' : undefined} aria-invalid={excess > 0}
-        className={composerField + ' h-[54px] min-h-[54px] max-h-[90px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}
+      <label htmlFor="comment-body" className="text-[.8125rem] font-semibold">Comment</label>
+      <textarea id="comment-body" aria-describedby={excess > 0 ? 'comment-limit' : undefined} aria-invalid={excess > 0}
+        className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}
         value={body} readOnly={readOnly} rows={2}
-        placeholder="Write a comment…" onChange={event => setBody(event.target.value)} />
+        placeholder="What should change?" onChange={event => setBody(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
+            event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+          event.preventDefault()
+          if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
+        }} />
       {excess > 0 && <small id="comment-limit" className="block text-muted">
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}

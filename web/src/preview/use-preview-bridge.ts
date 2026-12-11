@@ -2,7 +2,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import type { Snapshot } from '../review/use-review'
 import { geometryBatchSize, observationQuery, previewMessage } from './preview-protocol'
-import type { AttachmentStatus, Box, GeometryTarget, PreviewCommand, Target, TargetGeometry } from './preview-protocol'
+import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, Target, TargetGeometry } from './preview-protocol'
 
 export type PreviewMode = 'browse' | 'element' | 'text'
 type Phase = { state: 'loading' | 'ready' | 'timeout' } | { state: 'blocked', resource: string }
@@ -12,15 +12,17 @@ type Session = {
 }
 type Highlight = { boxes: Box[], hint: string, glide: boolean }
 type Observation = { request: string, revision: string, status: AttachmentStatus | 'unavailable' }
-export type MeasurementTarget = GeometryTarget & { thread: string }
+export type MeasurementTarget = GeometryMeasurement & { thread: string }
 type Measurement = {
   key: string
   remaining: MeasurementTarget[]
   results: Map<string, TargetGeometry>
   batch: MeasurementTarget[]
   request: string
+  outline?: Box[]
+  outlineInvalidated?: true
 }
-type Geometry = { key: string, results: ReadonlyMap<string, TargetGeometry> }
+type Geometry = { key: string, results: ReadonlyMap<string, TargetGeometry>, outline?: Box[] }
 
 const initialPhase: Phase = { state: 'loading' }
 const noGeometry = new Map<string, TargetGeometry>()
@@ -145,7 +147,8 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   function sendBatch(active: Measurement) {
     clearTimeout(batchTimeout.current)
     if (!active.remaining.length) {
-      setGeometry({ key: active.key, results: active.results })
+      setGeometry({ key: active.key, results: active.results,
+        outline: active.outlineInvalidated ? undefined : active.outline })
       measurement.current = null
       if (measureAgain.current) {
         measureAgain.current = false
@@ -157,7 +160,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     active.request = requestId()
     const batch = active.remaining.slice(0, geometryBatchSize)
     // Reserve room for the bridge envelope and split long, escaped quotes.
-    const entries = () => batch.map(({ target, sameRevision }) => ({ target, sameRevision }))
+    const entries = () => batch.map(({ target, sameRevision, outline }) => ({ target, sameRevision, outline }))
     while (batch.length > 1 && JSON.stringify(entries()).length > 30_000) batch.pop()
     active.batch = batch
     active.remaining = active.remaining.slice(batch.length)
@@ -284,6 +287,8 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
         if (mode === 'element' && !active.modeRequest) events.onPick(msg.target)
         break
       case 'geometry-dirty':
+        if (measurement.current) measurement.current.outlineInvalidated = true
+        setGeometry(previous => previous?.outline ? { ...previous, outline: undefined } : previous)
         scheduleMeasurement(90)
         break
       case 'geometry': {
@@ -292,7 +297,10 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
             current.batch.length !== msg.results.length) break
         current.batch.forEach((entry, index) => {
           const result = msg.results[index]
-          if (result) current.results.set(entry.thread, result)
+          if (!result) return
+          const { outline, ...pin } = result
+          current.results.set(entry.thread, pin)
+          if (entry.outline && !current.outlineInvalidated) current.outline = outline
         })
         sendBatch(current)
         break
@@ -329,9 +337,10 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     setReload(value => value + 1)
   }
 
+  const currentGeometry = !closed && phase.state === 'ready' && geometry?.key === geometryKey ? geometry : undefined
   return {
-    attachment, changeMode, closed, close: () => setClosed(true), frame, generation, highlight,
-    geometry: !closed && phase.state === 'ready' && geometry?.key === geometryKey ? geometry.results : noGeometry,
+    attachment, attachmentOutline: currentGeometry?.outline, changeMode, closed, close: () => setClosed(true),
+    frame, generation, highlight, geometry: currentGeometry?.results ?? noGeometry,
     loaded, mode, modePending: modeTransition.pending, observe, phase, reload: reloadPreview, reveal, selection, sessionId,
   }
 }

@@ -14,6 +14,9 @@ type MeasureCommand = { generation: string, document: string, request: string, t
 type GeometryProbe = Window & { probe: {
   pause: boolean, latest?: MeasureCommand, held?: string, staleDelivered: boolean,
 } }
+type OutlineProbe = Window & { outlineProbe: {
+  paused: boolean, dirty: number, held?: MessageEvent, release: () => void,
+} }
 
 function openReview(html: string) {
   const run = mkdtempSync(join(tmpdir(), 'scena-e2e-'))
@@ -47,6 +50,12 @@ async function expand(page: Page) {
   await page.getByRole('button', { name: 'Expand review controls' }).click()
 }
 
+async function openOnlyThread(page: Page) {
+  await expand(page)
+  await page.getByRole('button', { name: 'Threads, 1 open' }).click()
+  await page.locator('[data-thread-row]').click()
+}
+
 const comment = 'Where do we check whether it is safe to switch traffic?'
 
 test('traps focus in the display name dialog and returns it to the opening control', async ({ page }) => {
@@ -57,14 +66,15 @@ test('traps focus in the display name dialog and returns it to the opening contr
   const options = page.getByRole('button', { name: 'Preview options' })
   const save = dialog.getByRole('button', { name: 'Save name' })
   try {
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.goto(review.launcher)
     await expect(displayName).toBeFocused()
-    await expect(displayName).toHaveCSS('outline-color', 'rgb(224, 206, 143)')
+    await expect(displayName).toHaveCSS('outline-color', 'rgb(141, 74, 39)')
     await expect(save).toBeDisabled()
     await expect(save).toHaveCSS('cursor', 'not-allowed')
-    await expect(save).toHaveCSS('background-color', 'rgb(181, 181, 186)')
+    await expect(save).toHaveCSS('background-color', 'rgb(236, 222, 206)')
     const backdrop = page.locator('.identity-backdrop')
-    await expect(backdrop).toHaveCSS('background-color', 'rgba(8, 8, 11, 0.467)')
+    await expect(backdrop).toHaveCSS('background-color', 'rgba(39, 23, 15, 0.627)')
     await expect(backdrop).toHaveCSS('backdrop-filter', 'blur(5px)')
     await expect(expand).toHaveCount(0)
     const preview = page.locator('iframe[title="Artifact preview"]')
@@ -136,11 +146,24 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await cutover.press('Enter')
     await expect(replicate).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toBeFocused()
+    await expect(page.getByText('Selected element', { exact: true })).toBeVisible()
+    await expect(page.getByText('Selected text', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Comment on selection' })).toHaveCount(0)
-    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
-    await page.getByRole('button', { name: 'Post comment' }).click()
+    const draft = page.getByRole('textbox', { name: 'Comment', exact: true })
+    await draft.fill(comment)
+    await draft.press('End')
+    await draft.press('Shift+Enter')
+    await draft.pressSequentially('Check the rollback step.')
+    await expect(draft).toHaveValue(comment + '\nCheck the rollback step.')
+    await draft.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await expect(draft).toBeVisible()
+    await draft.press('Enter')
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeFocused()
+    await expect(page.locator('#inbox-drawer')).toHaveCount(0)
+    await openOnlyThread(page)
     const thread = page.getByRole('article', { name: 'Conversation' })
     await expect(thread).toContainText(comment)
+    await expect(thread).toContainText('Check the rollback step.')
     const reply = page.getByRole('textbox', { name: 'Reply' })
     await expect(reply).not.toBeFocused()
     await expect(page.getByRole('button', { name: 'Post reply' })).toBeDisabled()
@@ -149,10 +172,19 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     const content = page.locator('.inbox-content')
     await expect(content).toHaveCSS('animation-duration', '0.16s')
     const query = page.getByRole('searchbox', { name: 'Search threads' })
+    const open = page.getByRole('button', { name: 'Open 1', exact: true })
+    const resolved = page.getByRole('button', { name: 'Resolved 0', exact: true })
+    await expect(open).toHaveCSS('box-shadow', 'none')
+    await open.hover()
+    await expect(open).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await resolved.click()
+    await expect(resolved).toHaveCSS('box-shadow', 'none')
+    await expect(resolved).toHaveAttribute('aria-pressed', 'true')
+    await open.click()
     await query.fill('safe to switch')
     await page.getByRole('button', { name: /Cut over.*switch traffic/ }).click()
     await expect(content).toHaveCSS('animation-duration', '0.16s')
-    await expect(page.getByRole('heading', { name: '2. Cut over' })).toBeFocused()
+    await expect(page.getByRole('heading', { name: 'Thread #1: 2. Cut over' })).toBeFocused()
     await page.getByRole('button', { name: 'Thread actions' }).click()
     await page.getByRole('menuitem', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
@@ -244,6 +276,7 @@ test('distinguishes authors and agents and lets a named reader resolve', async (
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('button', { name: 'Post comment' }).click()
+    await openOnlyThread(page)
     const conversation = page.getByRole('article', { name: 'Conversation' })
     await expect(conversation.getByText('Marcos', { exact: true })).toBeVisible()
     await expect(conversation.getByText('Author', { exact: true })).toBeVisible()
@@ -349,6 +382,8 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
     }, { times: 1 })
     await page.getByRole('button', { name: 'Retry comment' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Comment posted and queued for an agent.' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeFocused()
+    await openOnlyThread(page)
     await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
     await expect(page.getByRole('button', { name: 'Resume comment' })).toHaveCount(0)
 
@@ -382,6 +417,7 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
     await page.getByRole('checkbox', { name: 'Send to agent' }).check()
     await page.getByRole('button', { name: 'Post comment' }).click()
     await expect(page.getByText('Comment posted and queued for an agent.')).toBeVisible()
+    await openOnlyThread(page)
 
     await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('Remote reply.')
     await page.getByRole('button', { name: 'Post reply' }).click()
@@ -458,6 +494,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await lower.click()
     await expect(draft).toHaveValue('What happens at the bottom?')
     await page.getByRole('button', { name: 'Post comment' }).click()
+    await openOnlyThread(page)
     await expect(page.getByRole('article')).toContainText('What happens at the bottom?')
     await page.getByRole('button', { name: 'Close inbox' }).click()
 
@@ -501,10 +538,12 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await page.getByRole('menuitem', { name: 'Replace attachment' }).click()
     await preview.getByRole('button', { name: '1. Replicate' }).click()
     await page.getByRole('button', { name: 'Confirm replacement' }).click()
-    await expect(page.getByRole('heading', { name: 'Updated lower control' })).toBeVisible()
-    await page.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Show on artifact' }).click()
+    await expect(page.getByRole('heading', { name: 'Thread #1: Updated lower control' })).toBeVisible()
+    await expect(page.getByText('Original attachment', { exact: true })).toBeVisible()
+    await expect(page.getByText('Updated lower control', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Selected element 1. Replicate' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
+    await expect(page.locator('[data-scena-outline]').first()).toBeInViewport()
 
     await page.getByRole('button', { name: 'Preview options' }).click()
     await page.getByRole('menuitem', { name: 'Close preview' }).click()
@@ -531,7 +570,7 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
     await page.getByRole('textbox', { name: 'Name this spot (optional)' }).fill('Cutover spot')
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('button', { name: 'Post comment' }).click()
-    await page.getByRole('button', { name: 'Close inbox' }).click()
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeFocused()
     const pin = page.getByRole('button', { name: 'Thread 1: Cutover spot, approximate location' })
     await expect(pin).toBeVisible()
     await expect(pin.getByText('1', { exact: true })).toHaveCSS('border-top-style', 'dashed')
@@ -549,9 +588,78 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
   }
 })
 
-test('captures a native desktop drag across inline elements', async ({ page }) => {
-  const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Select these <strong>visible words</strong> and this ending.</p>'))
+test('keeps the artifact live when changing the review theme or opening the desktop Inbox', async ({ page }) => {
+  const review = openReview(fixture)
   try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.goto(review.launcher)
+    await expand(page)
+    const root = page.locator('html')
+    const frame = page.locator('iframe[title="Artifact preview"]')
+    const artifact = frame.contentFrame()
+    const followsDark = () => artifact.locator('html').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await expect.poll(followsDark).toBe(true)
+
+    await artifact.locator('html').evaluate(node => { node.dataset.openArtifact = 'retained' })
+    await page.getByRole('button', { name: 'Light', exact: true }).click()
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await expect.poll(followsDark).toBe(true)
+    await expect(artifact.locator('html')).toHaveAttribute('data-open-artifact', 'retained')
+
+    const before = await frame.boundingBox()
+    if (!before) throw new Error('The artifact must have a viewport')
+    await page.getByRole('button', { name: 'Threads, 0 open' }).click()
+    const inbox = page.getByRole('complementary', { name: 'Inbox' })
+    await expect(inbox).toBeVisible()
+    await expect(inbox.getByRole('heading')).toHaveCSS('font-family', /Fraunces/)
+    const [after, panel] = await Promise.all([frame.boundingBox(), inbox.boundingBox()])
+    if (!after || !panel) throw new Error('The artifact and Inbox must share the workspace')
+    expect(after.width).toBeLessThan(before.width)
+    expect(after.x).toBe(before.x)
+    expect(after.x + after.width).toBeLessThan(panel.x)
+    await expect(artifact.locator('html')).toHaveAttribute('data-open-artifact', 'retained')
+
+    await page.reload()
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await expect.poll(followsDark).toBe(true)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('captures a native desktop drag across inline elements', async ({ page }) => {
+  const review = openReview(fixture
+    .replace('</nav>', '</nav><p id="passage">Select these <strong>visible words</strong> and this ending.</p>')
+    .replace('</body>', '<div style="height:1200px"></div></body>'))
+  try {
+    await page.addInitScript(() => {
+      if (window !== window.top) return
+      const probe: OutlineProbe['outlineProbe'] = {
+        paused: false, dirty: 0,
+        release() {
+          const held = probe.held
+          probe.held = undefined
+          if (!held) return
+          const paused = probe.paused
+          probe.paused = false
+          window.dispatchEvent(new MessageEvent('message', { data: held.data, origin: held.origin, source: held.source }))
+          probe.paused = paused
+        },
+      }
+      ;(window as unknown as OutlineProbe).outlineProbe = probe
+      window.addEventListener('message', event => {
+        if (!event.source || typeof event.data !== 'string' || !event.data.startsWith('{')) return
+        const message = JSON.parse(event.data)
+        if (message.type === 'geometry-dirty') probe.dirty++
+        if (!probe.paused || message.type !== 'geometry') return
+        probe.held = event
+        event.stopImmediatePropagation()
+      }, true)
+    })
     await page.goto(review.launcher)
     await expand(page)
     await page.getByRole('button', { name: 'Comment', exact: true }).click()
@@ -567,8 +675,53 @@ test('captures a native desktop drag across inline elements', async ({ page }) =
     await page.mouse.down()
     await page.mouse.move(box.x + width - 1, box.y + box.height / 2, { steps: 10 })
     await page.mouse.up()
+    await expect(page.locator('[data-scena-outline]').first()).toHaveCSS('border-top-color', 'rgb(48, 121, 239)')
     await page.getByRole('button', { name: 'Comment on selection' }).click()
-    await expect(page.getByText('Select these visible words and this ending.', { exact: true })).toBeVisible()
+    const quote = 'Select these visible words and this ending.'
+    await expect(page.getByText('Selected text', { exact: true })).toBeVisible()
+    await expect(page.getByText(quote, { exact: true })).toBeVisible()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Clarify this passage.')
+    const scrollBefore = await passage.evaluate(() => window.scrollY)
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await openOnlyThread(page)
+    await expect(page.getByRole('button', { name: 'Selected text ' + quote })).toBeVisible()
+    const outline = page.locator('[data-scena-attachment-outline]').first()
+    await expect(outline).toBeVisible()
+    await expect(outline).toHaveCSS('background-color', 'rgba(67, 136, 252, 0.133)')
+    await expect(outline).toHaveCSS('pointer-events', 'none')
+    expect(await passage.evaluate(() => window.scrollY)).toBe(scrollBefore)
+
+    await page.evaluate(() => { (window as unknown as OutlineProbe).outlineProbe.paused = true })
+    await passage.evaluate(() => window.scrollTo(0, 8))
+    await expect(outline).toHaveCount(0)
+    const held = () => page.evaluate(() => Boolean((window as unknown as OutlineProbe).outlineProbe.held))
+    await expect.poll(held).toBe(true)
+    const dirtyCount = await page.evaluate(() => (window as unknown as OutlineProbe).outlineProbe.dirty)
+    await passage.evaluate(() => window.scrollTo(0, 34))
+    await expect.poll(() => page.evaluate(() => (window as unknown as OutlineProbe).outlineProbe.dirty))
+      .toBeGreaterThan(dirtyCount)
+    await page.evaluate(() => { (window as unknown as OutlineProbe).outlineProbe.release() })
+    await expect.poll(held).toBe(true)
+    await expect(outline).toHaveCount(0)
+    await page.evaluate(() => {
+      const probe = (window as unknown as OutlineProbe).outlineProbe
+      probe.paused = false
+      probe.release()
+    })
+    const frameBox = await page.locator('iframe').boundingBox()
+    const rangeTop = await passage.evaluate(element => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      return range.getBoundingClientRect().top
+    })
+    await expect(outline).toBeVisible()
+    expect((await outline.boundingBox())?.y).toBeCloseTo((frameBox?.y ?? 0) + rangeTop, 0)
+    await passage.evaluate(() => window.scrollTo(0, 0))
+    const cutover = page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' })
+    await cutover.click()
+    await expect(cutover).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Close inbox' }).click()
+    await expect(outline).toHaveCount(0)
   } finally {
     review.dispose()
   }
@@ -588,7 +741,7 @@ test('places a pin on the exposed part of an authored target', async ({ page }) 
     await preview.getByText('Wide target', { exact: true }).click()
     await page.getByRole('textbox', { name: 'Comment' }).fill('Keep the exposed action reachable.')
     await page.getByRole('button', { name: 'Post comment' }).click()
-    await page.getByRole('button', { name: 'Close inbox' }).click()
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeFocused()
     const pin = page.getByRole('button', { name: 'Thread 1: Wide target' })
     await expect(pin).toBeVisible()
     const marker = await pin.boundingBox()
@@ -600,7 +753,7 @@ test('places a pin on the exposed part of an authored target', async ({ page }) 
   }
 })
 
-test('shows the focused conversation heading after posting in a short drawer', async ({ page }) => {
+test('collapses after posting and reopens a focused conversation in a short drawer', async ({ page }) => {
   const review = openReview(fixture)
   try {
     await page.goto(review.launcher)
@@ -608,7 +761,9 @@ test('shows the focused conversation heading after posting in a short drawer', a
     await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await page.frameLocator('iframe').getByRole('heading', { name: 'Service migration' }).click()
     await page.setViewportSize({ width: 320, height: 260 })
-    await page.getByRole('textbox', { name: 'Comment' }).fill(comment)
+    const draftDrawer = page.getByRole('dialog', { name: 'Comment' })
+    await expect(draftDrawer).toHaveCSS('height', '208px')
+    await draftDrawer.getByRole('textbox', { name: 'Comment' }).fill(comment)
     await page.keyboard.press('Tab')
     await expect(page.getByRole('checkbox', { name: 'Send to agent' })).toBeFocused()
     await page.keyboard.press('Tab')
@@ -619,8 +774,11 @@ test('shows the focused conversation heading after posting in a short drawer', a
 
     await page.keyboard.press('Enter')
     await expect(page.getByRole('status').filter({ hasText: /^Comment posted\.$/ })).toBeVisible()
-    const drawer = page.getByRole('dialog', { name: 'Service migration' })
-    const heading = drawer.getByRole('heading', { name: 'Service migration' })
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await openOnlyThread(page)
+    const drawer = page.getByRole('dialog', { name: 'Thread #1: Service migration' })
+    const heading = drawer.getByRole('heading', { name: 'Thread #1: Service migration' })
     await expect(heading).toBeFocused()
     await expect(heading).toBeInViewport({ ratio: 1 })
     await expect(drawer.getByRole('button', { name: 'Back to inbox' })).toBeInViewport({ ratio: 1 })
@@ -652,16 +810,25 @@ test.describe('touch review', () => {
       })
       await page.getByRole('button', { name: 'Comment on selection' }).tap()
       const drawer = page.getByRole('dialog', { name: 'Comment' })
+      await expect(drawer.getByRole('heading', { name: 'Comment' })).toBeFocused()
+      await expect(drawer.getByRole('textbox', { name: 'Comment' })).not.toBeFocused()
       await expect(drawer).toHaveAttribute('data-size', 'medium')
       await expect(drawer).toHaveCSS('height', /^675(?:\.\d+)?px$/)
       await expect.poll(() => drawer.evaluate(element =>
         getComputedStyle(element, '::backdrop').backdropFilter)).toBe('blur(4px)')
-      await drawer.getByRole('button', { name: 'Expand inbox' }).tap()
+      const fullscreen = drawer.getByRole('button', { name: 'Expand inbox' })
+      await expect(fullscreen.locator('svg.lucide-maximize')).toBeVisible()
+      await fullscreen.tap()
       await expect(drawer).toHaveAttribute('data-size', 'expanded')
-      await expect(drawer.getByRole('button', { name: 'Show less of the inbox' })).toBeVisible()
+      const restore = drawer.getByRole('button', { name: 'Show less of the inbox' })
+      await expect(restore).toBeVisible()
+      await expect(restore.locator('svg.lucide-minimize')).toBeVisible()
       const comment = drawer.getByRole('textbox', { name: 'Comment' })
       await comment.fill('Visible review context. '.repeat(40))
       await drawer.getByRole('button', { name: 'Post comment' }).tap()
+      await expect(drawer).toHaveCount(0)
+      await openOnlyThread(page)
+      await expect(page.getByRole('dialog')).toHaveAttribute('data-size', 'medium')
 
       const reply = page.getByRole('textbox', { name: 'Reply' })
       await reply.fill('Reply from a smaller visual viewport.')
