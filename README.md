@@ -20,6 +20,8 @@ Open a proposal, prototype, or dashboard in Scena and use it in the browser.
 Select a passage or control, leave a comment, and give your agent the thread reference.
 Scena refreshes the open review when the file changes.
 
+![The River Returns example open in Scena, with the review toolbar visible](docs/assets/the-river-returns-review.webp)
+
 Reviews run on your machine by default. The artifact stays a standalone HTML file
 you can open in a browser, send to someone, or commit to Git.
 Scena is experimental. Commands and storage formats may change.
