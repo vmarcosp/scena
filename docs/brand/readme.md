@@ -33,7 +33,7 @@ Espresso on Cream has a contrast ratio of **9.28:1**. Cream on Roast has a ratio
 
 Use the intended SVG for each background. The gradient uses the same color as the solid mark, with opacity stops of 84%, 47%, and 4.5%. The middle stop sits at 53% of the gradient. Use the one-ink artwork for output that cannot reproduce the fade reliably. The digital master uses RGB. Ask the printer for a proof when matching the colors on paper or another physical surface.
 
-These are brand colors. Amber defines the controls in the [Scena review interface](../product/review-ui.md). An artifact can use its own palette inside that interface.
+The [Margin review interface](../product/review-ui.md) uses tones derived from Cream, Espresso, and Roast. Blue marks Inspect targets over the artifact. Each artifact keeps its own palette.
 
 ## Space and size
 
@@ -52,11 +52,12 @@ Use the symbol when the available width would squeeze the signature below 160 px
 | Role | Face | Example settings |
 | --- | --- | --- |
 | Wordmark | Recoleta Bold, outlined | Use the supplied artwork. |
-| Display headings | Instrument Sans Semibold | 48/52 px on a large cover. 32/36 px on a compact cover. |
+| Brand display headings | Instrument Sans Semibold | 48/52 px on a large cover. 32/36 px on a compact cover. |
+| Review interface headings | Fraunces Semibold | 34 px in the desktop Inbox. |
 | Body copy | Instrument Sans Regular | 16/24 px. |
 | Labels and actions | Instrument Sans Medium or Semibold | 14/20 px. Keep the label close to its control or specimen. |
 
-Recoleta is reserved for the wordmark. Use Instrument Sans for headings, body copy, labels, and controls. The brandbook embeds the Instrument Sans file already used in the project.
+Recoleta is reserved for the wordmark. The review interface uses Fraunces for headings and Instrument Sans for conversation text, labels, and controls. This brandbook uses the project’s bundled Instrument Sans.
 
 ## Voice and terminology
 

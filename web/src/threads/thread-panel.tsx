@@ -18,7 +18,7 @@ export type Filter = Thread['lifecycle']
 export type DrawerSize = 'medium' | 'expanded'
 
 const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
-  'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[11px] pt-2.5 pb-2 [scrollbar-width:thin] phone:px-2.5 phone:pt-2'
+  'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[var(--drawer-gutter)] pt-[17px] pb-3 [scrollbar-width:thin] phone:pt-3'
 
 type Pane =
   | {
@@ -41,6 +41,7 @@ type ThreadPanelProps = {
   pane: Pane
   size: DrawerSize
   modal: boolean
+  number?: number
   feedback: ReactNode
   drawerRef: RefObject<HTMLDialogElement | null>
   headingRef: Ref<HTMLHeadingElement>
@@ -51,9 +52,9 @@ type ThreadPanelProps = {
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ pane, size, modal, feedback, drawerRef, headingRef, geometry, canWrite, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
-  const title = pane.page === 'list' ? 'Inbox' :
+  const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
     targetName(pane.thread.original_target)
   return <dialog ref={drawerRef} id="inbox-drawer" role={modal ? undefined : 'complementary'}
@@ -62,7 +63,7 @@ export function ThreadPanel({ pane, size, modal, feedback, drawerRef, headingRef
     onClick={event => {
       if (modal && event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
     }}
-    className="inbox-drawer pointer-events-auto flex min-h-0 flex-col rounded-surface border border-solid border-border bg-panel text-[.8125rem] leading-[1.42] shadow-lift [overflow-wrap:anywhere]">
+    className="inbox-drawer pointer-events-auto flex min-h-0 flex-col rounded-surface border border-solid border-border bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]">
     <div aria-hidden="true" className="hidden h-5 shrink-0 touch-none cursor-ns-resize place-items-center phone:grid"
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
@@ -77,21 +78,22 @@ export function ThreadPanel({ pane, size, modal, feedback, drawerRef, headingRef
       onPointerCancel={() => { drag.current = null }}>
       <span className="h-1 w-[34px] rounded-control bg-border" />
     </div>
-    <header className="flex shrink-0 items-center gap-0.5 border-0 border-b border-solid border-border px-1 py-0.5 pl-3 phone:py-0 phone:pl-2.5">
+    <header className="flex min-h-[75px] shrink-0 items-center gap-1 border-0 border-b border-solid border-border ps-[var(--drawer-gutter)] pe-3 phone:min-h-[48px] phone:gap-0 phone:ps-2 phone:pe-1">
       {pane.page !== 'list' && <IconButton icon="left"
         label={pane.page === 'replace' ? 'Back to conversation' : 'Back to inbox'}
-        className="-ml-1 mr-0.5" onClick={onBack} />}
-      <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={title}
-        className="m-0 line-clamp-2 min-w-0 flex-1 [overflow-wrap:normal] text-sm leading-[1.22] tracking-[-.025em] outline-none">
-        {title}
+        className="-ms-2 me-0.5" onClick={onBack} />}
+      <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle}
+        aria-label={pane.page === 'conversation' ? targetTitle : undefined}
+        className={'inbox-heading m-0 min-w-0 flex-1 outline-none ' + (pane.page === 'conversation' ? 'truncate' : 'line-clamp-2')}>
+        {pane.page === 'conversation' && number ? `Thread #${number}` : targetTitle}
       </h1>
       {pane.page === 'conversation' && <>
         {!guest && !readOnly && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
         <ThreadActions {...pane} canWrite={canWrite} container={modal ? drawerRef : undefined} />
       </>}
-      <IconButton className="hidden phone:inline-flex" icon={size === 'expanded' ? 'down' : 'up'}
+      {modal && <IconButton icon={size === 'expanded' ? 'down' : 'up'}
         label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
-        onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />
+        onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
       <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
     </header>
     {feedback}
@@ -116,17 +118,18 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
   })
   const openCount = threads.filter(({ thread }) => thread.lifecycle === 'open').length
   return <div ref={scrollRef} className={drawerScroll}>
-    <label className="mb-1.5 block">
+    <label className="relative mb-1.5 block">
       <span className="sr-only">Search threads</span>
-      <input type="search" className="review-field min-h-11 w-full rounded-control px-2 py-1 text-sm phone:text-base touch:text-base"
+      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"><Icon name="search" /></span>
+      <input type="search" className="review-field min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
         placeholder="Search threads…" autoComplete="off" value={query} onChange={event => onQuery(event.target.value)} />
     </label>
-    <div role="group" aria-label="Thread status" className="mb-2 flex items-center gap-0.5">
-      <ReviewButton className="text-[.8125rem]" aria-pressed={filter === 'open'} onClick={() => onFilter('open')}>
-        Open <span className="ml-1 tabular-nums text-muted">{openCount}</span>
+    <div role="group" aria-label="Thread status" className="mb-1 flex items-center gap-3 border-0 border-b border-solid border-border">
+      <ReviewButton className="inbox-filter px-1" aria-pressed={filter === 'open'} onClick={() => onFilter('open')}>
+        Open <span className="ml-1 rounded-control bg-active px-1.5 py-0.5 text-xs tabular-nums text-muted">{openCount}</span>
       </ReviewButton>
-      <ReviewButton className="text-[.8125rem]" aria-pressed={filter === 'resolved'} onClick={() => onFilter('resolved')}>
-        Resolved <span className="ml-1 tabular-nums text-muted">{threads.length - openCount}</span>
+      <ReviewButton className="inbox-filter px-1" aria-pressed={filter === 'resolved'} onClick={() => onFilter('resolved')}>
+        Resolved <span className="ml-1 rounded-control bg-active px-1.5 py-0.5 text-xs tabular-nums text-muted">{threads.length - openCount}</span>
       </ReviewButton>
     </div>
     {matches.length ? <ul className="m-0 list-none p-0">
@@ -134,14 +137,14 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
         const attachment = geometry.get(thread.thread)
         return <li key={thread.thread} className="border-0 border-solid border-border [&+li]:border-t">
           <ReviewButton data-thread-row={thread.thread} onClick={event => onOpen(thread, event.currentTarget)}
-            className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 px-1 py-2 text-left text-ink">
+            className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
             <span aria-label={`Thread ${number}`}
-              className="grid size-7 place-items-center rounded-control bg-avatar text-[.6875rem] font-bold tabular-nums text-action">{number}</span>
+              className="grid size-7 place-items-center rounded-full bg-avatar text-xs font-bold tabular-nums text-action">{number}</span>
             <span>
-              <strong className="block text-[.8125rem] leading-[1.25] font-[650]">{targetName(thread.original_target)}</strong>
+              <strong className="block text-[.9375rem] leading-[1.25] font-[650]">{targetName(thread.original_target)}</strong>
               <span className="mt-0.5 line-clamp-2 text-xs leading-[1.35] text-muted">{thread.body}</span>
             </span>
-            <span className="grid justify-items-end gap-1 text-right text-[.6875rem] whitespace-nowrap text-muted">
+            <span className="grid justify-items-end gap-1 text-right text-xs whitespace-nowrap text-muted">
               {attachment && !attachment.box && (attachment.status === 'removed' || attachment.status === 'ambiguous')
                 ? targetStates[attachment.status] : <Icon name="right" />}
               {!!thread.replies.length && <span>{thread.replies.length} {thread.replies.length === 1 ? 'reply' : 'replies'}</span>}
@@ -157,9 +160,9 @@ function ResolveButton({ thread, pending, onClick }: { thread: Thread, pending: 
   const resolved = thread.lifecycle === 'resolved'
   const label = resolved ? 'Reopen' : 'Resolve'
   return <ReviewButton aria-label={label} title={label} disabled={pending} onClick={onClick}
-    className="inline-flex shrink-0 items-center justify-center gap-1 px-1.5 text-[.8125rem] font-medium">
-    <Icon name={resolved ? 'reopen' : 'check'} />
-    <span className="max-[350px]:sr-only">{label}</span>
+    className="inline-flex shrink-0 items-center justify-center px-2 text-[.875rem] font-semibold">
+    <span className="hidden max-[360px]:inline-flex"><Icon name={resolved ? 'reopen' : 'check'} /></span>
+    <span className="max-[360px]:sr-only">{label}</span>
   </ReviewButton>
 }
 
@@ -183,13 +186,20 @@ function ThreadActions({ thread, review, canWrite, canReplace, container, onCopy
   </Menu.Root>
 }
 
-function Conversation({ thread, review, replies, canWrite, attachment, manualReference }:
+function Conversation({ thread, review, replies, canWrite, attachment, manualReference, onReveal }:
   Extract<Pane, { page: 'conversation' }> & { canWrite: boolean, attachment?: TargetGeometry }) {
   const original = thread.original_target
+  const isQuote = 'kind' in original && original.kind === 'range'
   return <>
     <div className={drawerScroll}>
-      {'kind' in original && original.kind === 'range' && original.quote && original.quote !== targetName(original) &&
-        <blockquote className="mx-0 mt-0 mb-2 text-[.8125rem] text-muted">“{original.quote}”</blockquote>}
+      <ReviewButton onClick={onReveal}
+        className="review-attachment mt-1 mb-5 flex w-full items-start gap-2.5 px-3 py-2.5 text-left">
+        <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
+        <span className="min-w-0">
+          <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
+          <span className="block text-[.875rem] text-ink">{original.quote || targetName(original)}</span>
+        </span>
+      </ReviewButton>
       {attachment && !attachment.box && attachment.status !== 'attached' &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
       {thread.lifecycle === 'resolved' && <p className="my-1 text-xs text-muted">
@@ -199,7 +209,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
         <input className="review-field min-h-11 w-full rounded-control p-2 text-sm phone:text-base touch:text-base"
           readOnly value={review.review + '/' + thread.thread} onFocus={event => event.currentTarget.select()} />
       </label>}
-      <article aria-label="Conversation" className="my-2">
+      <article aria-label="Conversation" className="mt-0 mb-2 grid gap-5">
         <Message body={thread.body} date={thread.created_at} actor={thread.actor} />
         {thread.replies.map(reply => <Message key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor} reply />)}
       </article>
@@ -214,20 +224,20 @@ function Message({ body, date, actor, reply = false }: { body: string, date: str
   const timestamp = new Date(date)
   const role = actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer']
   const name = actor?.name || role
-  return <div className="mb-2 grid grid-cols-[auto_minmax(0,1fr)] gap-2 last:mb-0">
-    <span aria-hidden="true" className={'grid size-7 place-items-center rounded-control text-[.6875rem] font-bold text-action ' +
-      (reply ? 'bg-avatar-alt' : 'bg-avatar')}>{Array.from(name)[0]?.toUpperCase()}</span>
+  return <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
+    <span aria-hidden="true" className={'grid size-8 place-items-center rounded-full text-[.6875rem] font-bold text-action ' +
+      (reply ? 'bg-avatar-alt' : 'bg-avatar')}>{name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()}</span>
     <div>
-      <header className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <strong className="text-[.8125rem]">{name}</strong>
-          {actor?.name && <span className="text-[.6875rem] text-muted">{role}</span>}
+      <header className="flex flex-wrap items-baseline justify-between gap-x-2 py-0.5">
+        <div className="flex flex-wrap items-baseline gap-x-1.5">
+          <strong className="text-[.875rem]">{name}</strong>
+          {actor?.name && <span className="text-xs text-muted">{role}</span>}
         </div>
-        {Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-[.6875rem] whitespace-nowrap text-muted">
+        {Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-xs whitespace-nowrap text-muted">
           {displayDate.format(timestamp)}
         </time>}
       </header>
-      <p className="mt-0.5 mb-0 text-sm leading-[1.43] whitespace-pre-wrap">{body}</p>
+      <p className="mt-0.5 mb-0 text-[.9375rem] leading-[1.44] whitespace-pre-wrap">{body}</p>
     </div>
   </div>
 }

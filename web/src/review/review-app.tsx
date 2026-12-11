@@ -9,7 +9,8 @@ import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
 import { ThreadPanel } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
-import { ReviewButton } from '../ui/review-controls'
+import { Icon, ReviewButton } from '../ui/review-controls'
+import { BrandBar } from '../ui/review-theme'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
 import { canWrite, readOnly, useReview, writeReview } from './use-review'
@@ -20,7 +21,7 @@ type View = { page: 'closed' | 'list' | 'compose' } |
   { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement', thread: string }
 type Undo = { thread: string, previous: Filter, current: Filter, version: number }
 const emptySpace: PreviewSpace = { width: 0, height: 0, covers: [] }
-const phoneLayout = '(max-width: 660px), (pointer: coarse) and (max-height: 500px)'
+const phoneLayout = '(max-width: 850px), (pointer: coarse) and (max-height: 500px)'
 
 export function ReviewApp() {
   const { review, connection, refresh, reportUnavailable, access, unlocked } = useReview(data => preview.observe(data, review))
@@ -41,6 +42,7 @@ export function ReviewApp() {
   const mutation = useRef(false)
   const shell = useRef<HTMLElement>(null)
   const stage = useRef<HTMLDivElement>(null)
+  const previewRegion = useRef<HTMLDivElement>(null)
   const drawerElement = useRef<HTMLDialogElement>(null)
   const focusComment = useRef(false)
   const inspectButton = useRef<HTMLButtonElement>(null)
@@ -147,11 +149,10 @@ export function ReviewApp() {
   }, [])
 
   useLayoutEffect(() => {
-    const surface = stage.current
-    if (!surface) return
-    const occluders = Array.from(surface.querySelectorAll('[data-review-occluder]'))
-    function measure() {
-      if (!surface) return
+    const surface = previewRegion.current
+    if (!surface || !stage.current) return
+    const occluders = Array.from(stage.current.querySelectorAll('[data-review-occluder]'))
+    const measure = () => {
       const { left, top, width, height } = surface.getBoundingClientRect()
       const covers = occluders.map(element => element.getBoundingClientRect())
         .filter(box => box.width > 0 && box.height > 0)
@@ -196,10 +197,11 @@ export function ReviewApp() {
   const target = thread?.current_target
   const revealTarget = useEffectEvent(() => {
     if (view.page !== 'reveal' || !target) return
-    const canvas = stage.current?.getBoundingClientRect()
-    if (!canvas) return
-    const chromeTop = Math.min(canvas.bottom, ...Array.from(stage.current?.querySelectorAll('[data-reveal-boundary]') ?? [],
-      element => element.getBoundingClientRect().top))
+    const canvas = previewRegion.current?.getBoundingClientRect()
+    if (!canvas || !stage.current) return
+    const chrome = Array.from(stage.current.querySelectorAll('[data-reveal-boundary]'), element => element.getBoundingClientRect())
+    const chromeTop = Math.min(canvas.bottom, ...chrome.filter(rect =>
+      rect.right > canvas.left && rect.left < canvas.right && rect.bottom > canvas.top).map(rect => rect.top))
     preview.reveal(target, Math.max(1, chromeTop - canvas.top - 6), thread?.current_revision === revision)
   })
   useLayoutEffect(() => {
@@ -412,18 +414,27 @@ export function ReviewApp() {
   if (guest && access) return <GuestGate access={access} onUnlock={unlocked} />
 
   return <main ref={shell} className="review-shell" onKeyDown={onEscape}>
-    <div ref={stage} className="relative isolate min-h-0 flex-1">
-      <span role="status" data-review-occluder={status === 'Ready' ? undefined : true}
-        className={status === 'Ready' ? 'sr-only' :
-          'pointer-events-none absolute top-2 right-2 z-[6] max-w-[calc(100%-16px)] rounded-surface border border-solid border-border bg-panel px-2 py-1 text-xs text-muted shadow-lift [overflow-wrap:anywhere]'}>
-        {status}
-      </span>
-      <ArtifactPreview src={previewSrc} bridge={preview} threads={numbered} activeThread={selected}
-        space={space} showPins={!inspecting && view.page !== 'compose' && view.page !== 'replace'}
-        selectionAction={canPick && inspecting && preview.selection ? {
-          kind: view.page === 'pick-replacement' ? 'replacement' : 'comment', activate: () => openComment(preview.selection),
-        } : undefined}
-        onOpenThread={openThread} onPinLost={focusToolbar} />
+    <BrandBar />
+    <div ref={stage} data-drawer={drawer} className="review-stage relative isolate min-h-0 flex-1">
+      <section aria-label="Artifact canvas"
+        className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden rounded-surface border border-solid border-border bg-field phone:rounded-none phone:border-0">
+        <header className="flex min-h-[51px] shrink-0 items-center gap-2.5 border-0 border-b border-solid border-border px-5 phone:min-h-[42px] phone:px-3">
+          <Icon name="file" />
+          <span className="review-canvas-heading">Artifact preview</span>
+          <span role="status" className={status === 'Ready' ? 'sr-only' :
+            'ml-auto min-w-0 max-w-[65%] py-1.5 text-right text-xs text-muted [overflow-wrap:anywhere]'}>{status}</span>
+          {status === 'Ready' && revision &&
+            <span className="ml-auto whitespace-nowrap text-xs text-muted tabular-nums" title={revision}>Revision {revision.slice(0, 8)}</span>}
+        </header>
+        <div ref={previewRegion} className="relative min-h-0 flex-1">
+          <ArtifactPreview src={previewSrc} bridge={preview} threads={numbered} activeThread={selected}
+            space={space} showPins={!inspecting && view.page !== 'compose' && view.page !== 'replace'}
+            selectionAction={canPick && inspecting && preview.selection ? {
+              kind: view.page === 'pick-replacement' ? 'replacement' : 'comment', activate: () => openComment(preview.selection),
+            } : undefined}
+            onOpenThread={openThread} onPinLost={focusToolbar} />
+        </div>
+      </section>
       <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => expanded ? optionsButton.current : expandButton.current}
         onSave={identity.save} onClose={() => identity.setEditing(false)} />
@@ -440,7 +451,7 @@ export function ReviewApp() {
         }}>{view.page === 'reveal' ? 'Back to thread' : 'Cancel replacement'}</ReviewButton>
       </div>}
       {(!phone || !drawer) && feedback}
-      <div className="review-dock" data-drawer={drawer} data-expanded={expanded} data-reveal-boundary>
+      <div className="review-dock" data-expanded={expanded}>
         <ReviewToolbar bridge={preview} expanded={expanded} inspectButton={inspectButton} expandButton={expandButton}
           threadsButton={threadsButton} optionsButton={optionsButton} drawer={drawer} openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
           canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose'}
@@ -465,10 +476,11 @@ export function ReviewApp() {
             preview.changeMode('browse', false)
             setView({ page: 'compose' })
           }} />
-        {pane && <ThreadPanel pane={pane} size={size} modal={phone}
-          feedback={phone && feedback} drawerRef={drawerElement} headingRef={heading} geometry={preview.geometry}
-          canWrite={canWrite} onBack={goBack} onClose={closeDrawer} onSize={setSize} />}
       </div>
+      {pane && <ThreadPanel pane={pane} size={size} modal={phone}
+        number={numbered.find(({ thread }) => thread.thread === selected)?.number}
+        feedback={phone && feedback} drawerRef={drawerElement} headingRef={heading} geometry={preview.geometry}
+        canWrite={canWrite} onBack={goBack} onClose={closeDrawer} onSize={setSize} />}
     </div>
   </main>
 }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ReviewButton } from '../ui/review-controls'
+import { BrandBar } from '../ui/review-theme'
 
 type ReviewSummary = {
   review: string
@@ -73,10 +75,11 @@ export function CatalogApp() {
 
   return (
     <div className="h-dvh overflow-y-auto bg-frame text-ink">
-      <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <BrandBar />
+      <main className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-solid border-border pb-5">
           <div>
-            <h1 className="m-0 text-xl font-semibold tracking-tight text-ink">Scena</h1>
+            <h1 className="review-heading m-0 text-ink">Reviews</h1>
             <p className="mt-1 mb-0 text-sm text-muted">
               Hosted artifact reviews on private network
               {reviews ? ` · ${reviews.length} ${reviews.length === 1 ? 'review' : 'reviews'}` : ''}
@@ -90,14 +93,10 @@ export function CatalogApp() {
               className="hidden"
               onChange={e => void handleFile(e.target.files?.[0])}
             />
-            <button
-              type="button"
-              disabled={publishing}
-              onClick={() => fileInput.current?.click()}
-              className="inline-flex h-9 cursor-pointer items-center rounded-control border border-solid border-transparent bg-action px-3.5 text-sm font-medium text-on-action disabled:cursor-not-allowed disabled:opacity-60"
-            >
+            <ReviewButton type="button" primary disabled={publishing} onClick={() => fileInput.current?.click()}
+              className="px-4 text-sm">
               {publishing ? 'Publishing…' : 'Publish HTML'}
-            </button>
+            </ReviewButton>
           </div>
         </header>
 
@@ -115,7 +114,7 @@ export function CatalogApp() {
 
         {reviews && reviews.length === 0 && (
           <div className="rounded-surface border border-solid border-border bg-panel p-6">
-            <h2 className="m-0 text-base font-medium text-ink">No artifacts published yet</h2>
+            <h2 className="review-heading m-0 text-ink">No artifacts published yet</h2>
             <p className="mt-2 mb-4 text-sm text-muted">
               Upload a standalone HTML file with the button above, or publish from your workspace CLI:
             </p>
@@ -152,13 +151,13 @@ export function CatalogApp() {
                 <div className="flex shrink-0 items-center gap-2">
                   <a
                     href={`/reviews/${item.review}`}
-                    className="inline-flex h-8 items-center rounded-control border border-solid border-border bg-field px-3 text-xs font-medium text-ink no-underline hover:bg-active"
+                    className="inline-flex min-h-11 items-center rounded-control border border-solid border-border bg-field px-3 text-xs font-medium text-ink no-underline hover:bg-active"
                   >
                     Open
                   </a>
                   <a
                     href={`/api/reviews/${item.review}/export`}
-                    className="inline-flex h-8 items-center rounded-control border border-solid border-border bg-field px-3 text-xs font-medium text-ink no-underline hover:bg-active"
+                    className="inline-flex min-h-11 items-center rounded-control border border-solid border-border bg-field px-3 text-xs font-medium text-ink no-underline hover:bg-active"
                   >
                     Download
                   </a>
@@ -167,7 +166,7 @@ export function CatalogApp() {
             ))}
           </ul>
         )}
-      </div>
+      </main>
     </div>
   )
 }

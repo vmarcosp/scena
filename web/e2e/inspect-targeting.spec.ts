@@ -99,7 +99,7 @@ test('picks nested content and keeps actions available in Browse', async ({ page
     })
     await paragraph.hover()
     await expect(outline).toHaveAttribute('data-travel-observed', '')
-    await expect(outline).toHaveCSS('background-color', 'rgba(224, 206, 143, 0.14)')
+    await expect(outline).toHaveCSS('background-color', 'rgba(67, 136, 252, 0.133)')
     await expect.poll(() => preview.locator('html').evaluate(() =>
       matchMedia('(prefers-color-scheme: dark)').matches)).toBe(false)
 

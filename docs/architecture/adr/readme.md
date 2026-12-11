@@ -12,3 +12,4 @@ These decisions set the direction for Scena. The [local release design](../../de
 | [0006](0006-linen-review-interface.md) | Linen review interface and floating controls (superseded) |
 | [0007](0007-neutral-inbox-review-interface.md) | Neutral review controls, Inbox, and pins |
 | [0008](0008-agent-comment-delivery.md) | Durable delivery for comments sent to an agent |
+| [0009](0009-margin-review-interface.md) | Margin themes and a side panel for desktop review |

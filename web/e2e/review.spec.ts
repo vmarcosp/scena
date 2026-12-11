@@ -57,14 +57,15 @@ test('traps focus in the display name dialog and returns it to the opening contr
   const options = page.getByRole('button', { name: 'Preview options' })
   const save = dialog.getByRole('button', { name: 'Save name' })
   try {
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.goto(review.launcher)
     await expect(displayName).toBeFocused()
-    await expect(displayName).toHaveCSS('outline-color', 'rgb(224, 206, 143)')
+    await expect(displayName).toHaveCSS('outline-color', 'rgb(141, 74, 39)')
     await expect(save).toBeDisabled()
     await expect(save).toHaveCSS('cursor', 'not-allowed')
-    await expect(save).toHaveCSS('background-color', 'rgb(181, 181, 186)')
+    await expect(save).toHaveCSS('background-color', 'rgb(236, 222, 206)')
     const backdrop = page.locator('.identity-backdrop')
-    await expect(backdrop).toHaveCSS('background-color', 'rgba(8, 8, 11, 0.467)')
+    await expect(backdrop).toHaveCSS('background-color', 'rgba(39, 23, 15, 0.627)')
     await expect(backdrop).toHaveCSS('backdrop-filter', 'blur(5px)')
     await expect(expand).toHaveCount(0)
     const preview = page.locator('iframe[title="Artifact preview"]')
@@ -549,6 +550,49 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
   }
 })
 
+test('keeps the artifact live when changing the review theme or opening the desktop Inbox', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.goto(review.launcher)
+    await expand(page)
+    const root = page.locator('html')
+    const frame = page.locator('iframe[title="Artifact preview"]')
+    const artifact = frame.contentFrame()
+    const followsDark = () => artifact.locator('html').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await expect.poll(followsDark).toBe(true)
+
+    await artifact.locator('html').evaluate(node => { node.dataset.openArtifact = 'retained' })
+    await page.getByRole('button', { name: 'Light', exact: true }).click()
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await expect.poll(followsDark).toBe(true)
+    await expect(artifact.locator('html')).toHaveAttribute('data-open-artifact', 'retained')
+
+    const before = await frame.boundingBox()
+    if (!before) throw new Error('The artifact must have a viewport')
+    await page.getByRole('button', { name: 'Threads, 0 open' }).click()
+    const inbox = page.getByRole('complementary', { name: 'Inbox' })
+    await expect(inbox).toBeVisible()
+    await expect(inbox.getByRole('heading')).toHaveCSS('font-family', /Fraunces/)
+    const [after, panel] = await Promise.all([frame.boundingBox(), inbox.boundingBox()])
+    if (!after || !panel) throw new Error('The artifact and Inbox must share the workspace')
+    expect(after.width).toBeLessThan(before.width)
+    expect(after.x).toBe(before.x)
+    expect(after.x + after.width).toBeLessThan(panel.x)
+    await expect(artifact.locator('html')).toHaveAttribute('data-open-artifact', 'retained')
+
+    await page.reload()
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await expect.poll(followsDark).toBe(true)
+  } finally {
+    review.dispose()
+  }
+})
+
 test('captures a native desktop drag across inline elements', async ({ page }) => {
   const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Select these <strong>visible words</strong> and this ending.</p>'))
   try {
@@ -567,6 +611,7 @@ test('captures a native desktop drag across inline elements', async ({ page }) =
     await page.mouse.down()
     await page.mouse.move(box.x + width - 1, box.y + box.height / 2, { steps: 10 })
     await page.mouse.up()
+    await expect(page.locator('[data-scena-outline]').first()).toHaveCSS('border-top-color', 'rgb(48, 121, 239)')
     await page.getByRole('button', { name: 'Comment on selection' }).click()
     await expect(page.getByText('Select these visible words and this ending.', { exact: true })).toBeVisible()
   } finally {

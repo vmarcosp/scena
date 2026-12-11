@@ -68,7 +68,7 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, space, sho
     }
   })
 
-  return <div className="absolute inset-0 isolate overflow-hidden bg-panel">
+  return <div className="absolute inset-0 isolate overflow-hidden bg-field">
     {!closed && src && <iframe key={generation} ref={frame} sandbox="allow-scripts" inert={switching}
       className={'artifact-frame block size-full border-0 bg-[Canvas]' + (switching ? ' pointer-events-none' : '')}
       title="Artifact preview" src={src + '&generation=' + generation}
@@ -87,7 +87,7 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, space, sho
     {selectionAction && selectionBox && <div className="absolute z-[3] w-[116px]"
       style={{ left: selectionBox[0], top: selectionBox[1] }}>
       <ReviewButton aria-label={selectionAction.kind === 'comment' ? 'Comment on selection' : undefined}
-        className="review-button-surface inline-flex items-center gap-1 text-[.8125rem] shadow-lift"
+        primary className="inline-flex items-center gap-1.5 px-3 text-[.875rem] shadow-lift"
         onMouseDown={event => event.preventDefault()} onClick={selectionAction.activate}>
         {selectionAction.kind === 'comment' ? <><Icon name="comment" />Comment</> : 'Use selection'}
       </ReviewButton>
@@ -103,8 +103,8 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, space, sho
           style={{ left, top }} onFocus={() => { focusedPin.current = thread.thread }}
           onBlur={event => { if (event.relatedTarget) focusedPin.current = null }}
           onClick={event => onOpenThread(thread, event.currentTarget)}>
-          <span className={'review-pin grid min-h-[29px] min-w-[29px] place-items-center rounded-control border bg-panel px-1 text-xs font-bold tabular-nums text-action shadow-[0_2px_7px_#0005] group-hover:bg-accent group-hover:text-accent-ink group-aria-current:bg-accent group-aria-current:text-accent-ink' +
-            (approximate ? ' border-dashed border-muted' : ' border-solid border-border')}>
+          <span className={'review-pin grid min-h-[29px] min-w-[29px] place-items-center rounded-full border px-1 text-xs font-bold tabular-nums group-hover:bg-accent group-hover:text-accent-ink' +
+            (approximate ? ' border-dashed border-muted bg-panel text-action' : ' border-solid border-action bg-action text-on-action')}>
             {number}
           </span>
         </ReviewButton>

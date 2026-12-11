@@ -50,7 +50,7 @@ export function ReviewToolbar({ bridge, expanded, inspectButton, expandButton, t
                                 onText, onResume }: ReviewToolbarProps) {
   const inspecting = bridge.mode !== 'browse'
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
-  return <footer aria-label="Review controls" data-review-occluder
+  return <footer aria-label="Review controls" data-review-occluder data-reveal-boundary
     className="review-toolbar pointer-events-auto flex shrink-0 items-center text-[.875rem]">
     <div className="review-toolbar-tools" inert={!expanded}>
       <div className="flex min-w-0 items-center gap-0.5 whitespace-nowrap [&>*]:max-w-none [&>*]:shrink-0">
@@ -90,7 +90,7 @@ export function ReviewToolbar({ bridge, expanded, inspectButton, expandButton, t
       </div>
     </div>
     <IconButton ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
-      onClick={onExpand} aria-expanded={expanded} className={expanded ? '' :
+      onClick={onExpand} aria-expanded={expanded} className={expanded ? 'review-toolbar-toggle' :
         'w-12 items-end border-0 pb-0 enabled:hover:bg-transparent [&>svg]:h-[21px] [&>svg]:w-11 [&>svg]:rounded-t-control ' +
         '[&>svg]:border [&>svg]:border-solid [&>svg]:border-border [&>svg]:bg-panel [&>svg]:px-3 ' +
         'hover:[&>svg]:bg-active motion-safe:[&>svg]:transition-colors'} />

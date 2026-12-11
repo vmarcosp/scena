@@ -43,7 +43,7 @@ export function DisplayNameDialog({ open, name, container, finalFocus, onSave, o
           initialFocus={type => type === 'touch' || window.matchMedia('(pointer: coarse)').matches ? true : input.current}
           finalFocus={finalFocus}>
           <div className="-mt-1.5 -mr-1.5 flex items-center justify-between gap-2">
-            <Dialog.Title className="m-0 text-lg leading-tight font-semibold tracking-[-.025em]">Your display name</Dialog.Title>
+            <Dialog.Title className="review-heading m-0">Your display name</Dialog.Title>
             <Dialog.Close render={<IconButton icon="close" label="Close display name" className="shrink-0" />} />
           </div>
           <Dialog.Description className="mt-0.5 mb-4 text-[.8125rem] leading-relaxed text-muted">
