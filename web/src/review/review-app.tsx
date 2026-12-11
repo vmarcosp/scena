@@ -46,6 +46,8 @@ export function ReviewApp() {
   const drawerElement = useRef<HTMLDialogElement>(null)
   const focusComment = useRef(false)
   const inspectButton = useRef<HTMLButtonElement>(null)
+  const browseButton = useRef<HTMLButtonElement>(null)
+  const nameOpener = useRef<HTMLButtonElement | null>(null)
   const expandButton = useRef<HTMLButtonElement>(null)
   const threadsButton = useRef<HTMLButtonElement>(null)
   const optionsButton = useRef<HTMLButtonElement>(null)
@@ -103,6 +105,8 @@ export function ReviewApp() {
   const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
   const canUndo = undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
+  const controlsOpen = !phone || expanded
+  const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
 
   useLayoutEffect(() => {
@@ -194,7 +198,7 @@ export function ReviewApp() {
       if (inspecting) return
       if (opener.current?.isConnected && opener.current.offsetWidth && !opener.current.disabled) {
         opener.current.focus({ preventScroll: true })
-      } else focusToolbar()
+      } else focusToolbar('thread' in previous || previous.page === 'list')
       opener.current = null
     }
   }, [view, drawer])
@@ -213,8 +217,9 @@ export function ReviewApp() {
     if (ready) revealTarget()
   }, [view, target && JSON.stringify(target), thread?.current_revision, revision, preview.sessionId, ready])
 
-  function focusToolbar() {
-    const control = expanded ? threadsButton.current : expandButton.current
+  function focusToolbar(preferThreads: boolean) {
+    const control = phone && !expanded ? expandButton.current :
+      preferThreads || phone ? threadsButton.current : browseButton.current
     control?.focus({ preventScroll: true })
   }
 
@@ -402,7 +407,7 @@ export function ReviewApp() {
     } else if (drawer || view.page === 'reveal') {
       event.preventDefault()
       closeDrawer()
-    } else if (expanded) {
+    } else if (phone && expanded) {
       setExpanded(false)
       expandButton.current?.focus({ preventScroll: true })
     }
@@ -419,18 +424,18 @@ export function ReviewApp() {
   if (guest && access) return <GuestGate access={access} onUnlock={unlocked} />
 
   return <main ref={shell} className="review-shell" onKeyDown={onEscape}>
-    <BrandBar />
-    <div ref={stage} data-drawer={drawer} className="review-stage relative isolate min-h-0 flex-1">
+    {phone && <BrandBar />}
+    <div ref={stage} className="review-stage relative isolate min-h-0 flex-1">
       <section aria-label="Artifact canvas"
-        className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden rounded-surface border border-solid border-border bg-field phone:rounded-none phone:border-0">
-        <header className="flex min-h-[51px] shrink-0 items-center gap-2.5 border-0 border-b border-solid border-border px-5 phone:min-h-[42px] phone:px-3">
+        className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field">
+        {phone && <header className="flex min-h-[42px] shrink-0 items-center gap-2.5 border-0 border-b border-solid border-border px-3">
           <Icon name="file" />
           <span className="review-canvas-heading">Artifact preview</span>
           <span role="status" className={status === 'Ready' ? 'sr-only' :
             'ml-auto min-w-0 max-w-[65%] py-1.5 text-right text-xs text-muted [overflow-wrap:anywhere]'}>{status}</span>
           {status === 'Ready' && revision &&
             <span className="ml-auto whitespace-nowrap text-xs text-muted tabular-nums" title={revision}>Revision {revision.slice(0, 8)}</span>}
-        </header>
+        </header>}
         <div ref={previewRegion} className="relative min-h-0 flex-1">
           <ArtifactPreview src={previewSrc} bridge={preview} threads={numbered} activeThread={selected}
             attachmentOutline={preview.attachmentOutline}
@@ -438,15 +443,22 @@ export function ReviewApp() {
             selectionAction={canPick && inspecting && preview.selection ? {
               kind: view.page === 'pick-replacement' ? 'replacement' : 'comment', activate: () => openComment(preview.selection),
             } : undefined}
-            onOpenThread={openThread} onPinLost={focusToolbar} />
+            onOpenThread={openThread} onPinLost={() => focusToolbar(true)} />
         </div>
       </section>
+      {!phone && <div role="status" data-review-occluder={status !== 'Ready' || undefined}
+        className={status === 'Ready' ? 'sr-only' :
+          'absolute top-2 right-3 z-[4] max-w-[calc(100%-24px)] rounded-surface border border-solid border-border bg-panel px-3 py-2 text-xs text-muted shadow-lift [overflow-wrap:anywhere]'}>{status}</div>}
       <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
-        finalFocus={() => expanded ? optionsButton.current : expandButton.current}
+        finalFocus={() => {
+          const control = nameOpener.current ?? (!phone ? browseButton.current : expanded ? optionsButton.current : expandButton.current)
+          nameOpener.current = null
+          return control
+        }}
         onSave={identity.save} onClose={() => identity.setEditing(false)} />
       {(view.page === 'reveal' || view.page === 'pick-replacement') && <div
         data-review-occluder data-reveal-boundary
-        className="absolute right-3 bottom-[72px] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:bottom-16">
+        className="absolute right-[max(22px,env(safe-area-inset-right))] bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 phone:bottom-16">
         {view.page === 'reveal' && preview.attachment && <span role="status" className="px-1.5 text-muted">{preview.attachment}</span>}
         <ReviewButton ref={returnButton} onClick={() => {
           if (view.page === 'reveal' || view.page === 'pick-replacement') {
@@ -456,9 +468,13 @@ export function ReviewApp() {
         }}>{view.page === 'reveal' ? 'Back to thread' : 'Cancel replacement'}</ReviewButton>
       </div>}
       {(!phone || !drawer) && feedback}
-      <div className="review-dock" data-expanded={expanded}>
-        <ReviewToolbar bridge={preview} expanded={expanded} inspectButton={inspectButton} expandButton={expandButton}
-          threadsButton={threadsButton} optionsButton={optionsButton} drawer={drawer} openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
+      <div className="review-dock" data-expanded={controlsOpen}>
+        <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
+          browseButton={browseButton} inspectButton={inspectButton} expandButton={expandButton}
+          threadsButton={threadsButton} optionsButton={optionsButton} drawer={threadsOpen}
+          browsing={!inspecting && (view.page === 'closed' || view.page === 'reveal')}
+          composing={!phone && view.page === 'compose'}
+          openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
           canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose'}
           onExpand={() => {
             identity.setEditing(false)
@@ -469,8 +485,18 @@ export function ReviewApp() {
             }
             setExpanded(!expanded)
           }}
-          onThreads={() => { if (drawer) closeDrawer(); else openList() }}
+          onBrowse={() => {
+            if (view.page === 'pick-replacement') {
+              preview.changeMode('browse', false)
+              finishInspect()
+            } else if (drawer || inspecting || view.page === 'reveal') {
+              opener.current = browseButton.current
+              closeDrawer()
+            }
+          }}
+          onThreads={() => { if (threadsOpen) closeDrawer(); else openList() }}
           onIdentity={() => {
+            nameOpener.current = optionsButton.current
             if (view.page !== 'closed' || inspecting) closeDrawer()
             identity.setEditing(true)
           }}

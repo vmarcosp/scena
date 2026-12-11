@@ -1,7 +1,7 @@
 import { Button } from '@base-ui/react/button'
 import {
   Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, FileText,
-  Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Sun, Type, Undo2, X,
+  Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, MousePointer2, Quote, Search, Sun, Type, Undo2, X,
 } from 'lucide-react'
 import type { Ref } from 'react'
 
@@ -9,6 +9,7 @@ export const buttonClass = 'review-button min-h-11 min-w-11 max-w-full touch-man
   'rounded-control px-2 py-1 [overflow-wrap:anywhere]'
 
 const icons = {
+  browse: MousePointer2,
   sun: Sun,
   moon: Moon,
   file: FileText,

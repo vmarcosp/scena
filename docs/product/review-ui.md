@@ -2,9 +2,9 @@
 
 A reviewer should be able to point to what they mean. A comment keeps the target or quote with its conversation. Opening the thread takes the reviewer back to the same context when Scena can still find it.
 
-The Margin review interface uses a collapsible toolbar, an Inbox, and numbered pins on the artifact. The header follows the system theme until you choose **Light** or **Dark**. Scena remembers the setting for this browser and review origin. The artifact keeps its own appearance. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
+The desktop toolbar keeps **Browse**, **Comment**, **Threads**, and **Preview options** visible at the bottom. The mobile toolbar expands on demand. Scena follows the system theme until you choose a theme in desktop **Preview options** or the mobile header. Scena remembers the setting for this browser and review origin. The artifact keeps its own appearance. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
 
-Set an optional display name when opening a review. To change it later, open **Preview options**. The browser remembers the name for the same review origin.
+Set an optional display name when opening a review. Use **Preview options** to change the name, check the desktop preview revision, or reload the preview. The browser remembers the name for the same review origin.
 
 ## Use the artifact and select a target
 
@@ -15,7 +15,7 @@ With Comment mode off, the artifact behaves like an ordinary web page. The revie
 3. To comment on a passage, drag across the text or use the native touch selection handles, then choose **Comment**. On touch, use **Pick text** if the handles are hard to reach. Scena keeps the quote and outlines each line it can measure.
 4. Press Escape to leave Comment mode and return focus to the toolbar. Turning Comment mode off restores the artifact’s normal controls.
 
-In the comment field, press **Enter** or select **Post comment** to post. Press **Shift+Enter** to add a line break. When the comment posts, the drawer closes and the toolbar collapses.
+In the comment field, press **Enter** or select **Post comment** to post. Press **Shift+Enter** to add a line break. Posting closes the draft. On mobile, it also collapses the toolbar.
 
 ## Follow a conversation
 
@@ -29,7 +29,7 @@ Keep the reply field below the messages and the submit button on its own row. Th
 
 Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the owner CLI **Agent**. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
-On desktop, the Inbox opens to the right of the artifact and the toolbar stays centered below it. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
+On desktop, the artifact fills the viewport. The Inbox and comment draft open over its lower-right corner. The artifact keeps its size and scroll position, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
 
 ## Selection coverage
 
@@ -48,5 +48,5 @@ Keep a thread attached when the revised artifact still provides enough evidence 
 - Pick a nested control, unmarked element, multiline passage, and SVG node without activating the artifact.
 - Verify tap, scroll, native selection handles, keyboard focus, and Escape in Chromium and on iOS Safari.
 - Open Inbox, pin, and target links after moving, duplicating, or removing the target. Test both palette extremes and a visually dense artifact.
-- Keep drafts and their context through live reload. Check the drawer with the phone keyboard open and beside the artifact on desktop.
+- Keep drafts and their context through live reload. Check the drawer with the phone keyboard open and the desktop panel over a scrolled artifact.
 - Confirm the artifact still works outside Scena.

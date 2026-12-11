@@ -18,7 +18,7 @@ export type Filter = Thread['lifecycle']
 export type DrawerSize = 'medium' | 'expanded'
 
 const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
-  'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[var(--drawer-gutter)] pt-[17px] pb-3 [scrollbar-width:thin] phone:pt-3'
+  'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[var(--drawer-gutter)] pt-2 pb-3 [scrollbar-width:thin] phone:pt-3'
 
 type Pane =
   | {
@@ -79,7 +79,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
       onPointerCancel={() => { drag.current = null }}>
       <span className="h-1 w-[34px] rounded-control bg-border" />
     </div>
-    <header className="flex min-h-[75px] shrink-0 items-center gap-1 border-0 border-b border-solid border-border ps-[var(--drawer-gutter)] pe-3 phone:min-h-[48px] phone:gap-0 phone:ps-2 phone:pe-1">
+    <header className="flex min-h-[48px] shrink-0 items-center gap-1 ps-[var(--drawer-gutter)] pe-2 phone:border-0 phone:border-b phone:border-solid phone:border-border phone:gap-0 phone:ps-2 phone:pe-1">
       {pane.page !== 'list' && <IconButton icon="left"
         label={pane.page === 'replace' ? 'Back to conversation' : 'Back to inbox'}
         className="-ms-2 me-0.5" onClick={onBack} />}
@@ -197,7 +197,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
   return <>
     <div className={drawerScroll}>
       <ReviewButton onClick={onReveal}
-        className="review-attachment mt-1 mb-5 flex w-full items-start gap-2.5 px-3 py-2.5 text-left">
+        className="review-attachment mt-1 mb-3 phone:mb-5 flex w-full items-start gap-2.5 px-3 py-2.5 text-left">
         <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
         <span className="min-w-0">
           <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
@@ -217,7 +217,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
         <input className="review-field min-h-11 w-full rounded-control p-2 text-sm phone:text-base touch:text-base"
           readOnly value={review.review + '/' + thread.thread} onFocus={event => event.currentTarget.select()} />
       </label>}
-      <article aria-label="Conversation" className="mt-0 mb-2 grid gap-5">
+      <article aria-label="Conversation" className="mt-0 mb-2 grid gap-3 phone:gap-5">
         <Message body={thread.body} date={thread.created_at} actor={thread.actor} />
         {thread.replies.map(reply => <Message key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor} reply />)}
       </article>
@@ -233,7 +233,7 @@ function Message({ body, date, actor, reply = false }: { body: string, date: str
   const role = actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer']
   const name = actor?.name || role
   return <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
-    <span aria-hidden="true" className={'grid size-8 place-items-center rounded-full text-[.6875rem] font-bold text-action ' +
+    <span aria-hidden="true" className={'grid size-[26px] place-items-center phone:size-8 rounded-full text-[.6875rem] font-bold text-action ' +
       (reply ? 'bg-avatar-alt' : 'bg-avatar')}>{name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()}</span>
     <div>
       <header className="flex flex-wrap items-baseline justify-between gap-x-2 py-0.5">

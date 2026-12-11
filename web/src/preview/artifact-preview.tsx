@@ -21,7 +21,7 @@ function placePins(bridge: PreviewBridge, threads: NumberedThread[], space: Prev
   for (const item of threads) {
     if (item.thread.lifecycle !== 'open') continue
     const rect = bridge.geometry.get(item.thread.thread)?.box
-    if (!rect || space.covers.some(cover => overlaps(rect, cover))) continue
+    if (!rect) continue
     const [left, top, width, height] = rect
     const pin: Box = [left + (width - pinSize) / 2, top + (height - pinSize) / 2, pinSize, pinSize]
     if (pin[0] < 0 || pin[1] < 0 || pin[0] + pinSize > space.width || pin[1] + pinSize > space.height) continue

@@ -76,7 +76,7 @@
     --inspect-fill: #4388fc22;
     --inspect-label: #164fae;
     --inspect-label-ink: #fff;
-    --drawer-gutter: 24px;
+    --drawer-gutter: 16px;
     --ease-control: cubic-bezier(.4, 0, .2, 1);
     --ease-reveal: cubic-bezier(.16, 1, .3, 1);
     --motion-control: 180ms;
@@ -145,10 +145,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    gap: 16px;
-    padding: 18px max(23px, env(safe-area-inset-right)) calc(73px + env(safe-area-inset-bottom)) max(23px, env(safe-area-inset-left));
   }
-  .review-stage[data-drawer="true"] { grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 416px); }
   .review-canvas { grid-area: 1 / 1; }
   .review-canvas-heading {
     font: 550 1.125rem/1.15 var(--font-heading);
@@ -158,7 +155,7 @@
 
   .review-dock {
     position: absolute;
-    inset: auto 0 calc(12px + env(safe-area-inset-bottom));
+    inset: auto 0 max(20px, env(safe-area-inset-bottom));
     z-index: 5;
     display: flex;
     flex-direction: column;
@@ -181,7 +178,7 @@
     inset: 0;
     z-index: -1;
     border: 1px solid var(--margin-border);
-    border-radius: 10px;
+    border-radius: var(--radius-surface);
     background: var(--margin-panel);
     box-shadow: var(--shadow-lift);
     opacity: 0;
@@ -220,13 +217,13 @@
   }
 
   .inbox-drawer {
-    grid-area: 1 / 2;
-    position: relative;
-    inset: auto;
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    max-height: none;
+    position: absolute;
+    inset: auto max(22px, env(safe-area-inset-right)) max(84px, calc(64px + env(safe-area-inset-bottom))) auto;
+    z-index: 4;
+    width: 342px;
+    max-width: calc(100% - 32px);
+    max-height: calc(100% - max(108px, calc(88px + env(safe-area-inset-bottom))));
+    box-shadow: var(--shadow-lift);
     margin: 0;
     padding: 0;
     color: var(--margin-text);
@@ -237,7 +234,7 @@
   }
 
   .inbox-heading {
-    font: 550 clamp(1.625rem, 2.4vw, 2.125rem)/1.05 var(--font-heading);
+    font: 650 1.125rem/1.15 "Instrument Sans", system-ui, sans-serif;
     font-variation-settings: "SOFT" 85, "WONK" 1;
     letter-spacing: -.025em;
   }
@@ -442,9 +439,9 @@
   @media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
     :root { --drawer-gutter: 20px; }
     .brand-bar { min-height: 60px; padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left)); }
-    .review-stage, .review-stage[data-drawer="true"] { grid-template-columns: minmax(0, 1fr); padding: 0; }
-    .review-canvas { border: 0; border-radius: 0; }
-    .inbox-heading { font-size: clamp(1.15rem, 5.6vw, 1.55rem); }
+    .review-dock { bottom: calc(12px + env(safe-area-inset-bottom)); }
+    .review-toolbar::before { border-radius: 10px; }
+    .inbox-heading { font: 550 clamp(1.15rem, 5.6vw, 1.55rem)/1.05 var(--font-heading); }
     .inbox-drawer:modal {
       --phone-drawer-height: calc(var(--shell-height, 100dvh) * .8);
       position: fixed;

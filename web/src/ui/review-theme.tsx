@@ -39,8 +39,12 @@ export function ReviewTheme({ children }: { children: ReactNode }) {
   return <ThemeContext.Provider value={{ theme, choose }}>{children}</ThemeContext.Provider>
 }
 
+export function useReviewTheme() {
+  return useContext(ThemeContext)
+}
+
 export function BrandBar() {
-  const { theme, choose } = useContext(ThemeContext)
+  const { theme, choose } = useReviewTheme()
   return <header className="brand-bar flex shrink-0 items-center justify-between gap-3 border-0 border-b border-solid border-border bg-panel">
     <span role="img" aria-label="Scena" className="brand-lockup block shrink-0">
       <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: theme === 'dark' ? darkMark : lightMark }} />

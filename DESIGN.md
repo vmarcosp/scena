@@ -58,9 +58,10 @@ rounded:
   surface: "13px"
   phone-drawer: "14px"
 spacing:
-  workspace-inset: "23px"
-  workspace-gap: "16px"
-  drawer-padding: "24px"
+  desktop-toolbar-bottom: "20px"
+  desktop-panel-right: "22px"
+  desktop-panel-bottom: "84px"
+  drawer-padding: "16px"
 components:
   button:
     textColor: "{colors.ink}"
@@ -74,7 +75,7 @@ components:
     rounded: "{rounded.control}"
   review-toolbar:
     backgroundColor: "{colors.panel}"
-    rounded: "10px"
+    rounded: "{rounded.surface}"
   thread-panel:
     backgroundColor: "{colors.panel}"
     rounded: "{rounded.surface}"
@@ -84,41 +85,41 @@ components:
 
 ## Overview
 
-Margin gives the artifact and its discussion separate space. In a desktop review, a right-hand panel lets the reviewer read the thread while the preview stays usable. A narrow viewport opens a bottom drawer over the artifact.
+On desktop, the artifact fills the viewport. The reviewer can open a thread or write a comment in a panel at the lower right. A narrow viewport uses a bottom drawer.
 
-Use the [approved Margin prototype](docs/design/review-directions.html) to compare the two themes. See the [brandbook](docs/brand/readme.md) for logo use and the [review interface](docs/product/review-ui.md) for behavior.
+The [original Margin prototype](docs/design/review-directions.html) shows the two palettes. See the [brandbook](docs/brand/readme.md) for logo use and the [review interface](docs/product/review-ui.md) for behavior.
 
 ## Colors
 
-Cream and Espresso define the light interface. Warm browns and Cream define the dark interface. Apply the tokens in [theme.css](web/src/theme.css) to the review, hosted catalog, and access dialogs. The theme follows the system until the reviewer chooses Light or Dark. Keep the artifact's color scheme independent of that choice.
+Cream and Espresso define the light interface. Warm browns and Cream define the dark interface. Apply the tokens in [theme.css](web/src/theme.css) to the review, hosted catalog, and access dialogs. The theme follows the system until the reviewer chooses a theme. Desktop places this choice in **Preview options**. Keep the artifact's color scheme independent of that choice.
 
 Use a blue outline, translucent fill, dark inset edge, and blue target label for Inspect. Give a verified passage a blue underline and a translucent fill while its desktop thread is open. Use the same colors in both themes so the marks read over light and dark artifacts. Use the shell's warm colors for pins, buttons, filters, and keyboard focus.
 
 ## Typography
 
-Use Fraunces for panel, review, and catalog headings. At desktop size the panel heading reaches 34 px. Use Instrument Sans for 14 px controls, 15 px conversation text, and 12 px metadata. Forms use 16 px text. The bundled logo contains the only Recoleta lettering.
+Use Instrument Sans for 18 px desktop panel headings, 14 px controls, 15 px conversation text, and 12 px metadata. Use Fraunces for mobile panel, review dialog, and catalog headings. Forms use 16 px text. The bundled logo contains the only Recoleta lettering.
 
 ## Layout
 
-The desktop brand bar is 80 px high. Inset the workspace 23 px horizontally and 18 px from the brand bar. When the panel opens, give it 30% of the viewport width within 340–416 px and leave a 16 px gap to the preview. Use 13 px corners on the panel and preview. Keep the toolbar centered 12 px above the bottom edge, with room for the safe area.
+Let the desktop artifact fill the viewport from edge to edge. Center the toolbar 20 px from the bottom. Place the 342 px panel 22 px from the right and 84 px from the bottom. Allow space for safe-area insets and scroll long conversations inside the panel.
 
-At 850 px or less, use the full width of the viewport for the artifact. Open the modal at 80% of the available viewport height, with 14 px top corners and a dimmed backdrop. Let the reviewer expand it. Fit it to the visible viewport when the software keyboard opens. Use the same drawer in short, coarse-pointer layouts.
+At 850 px or less, keep the brand bar, preview header, and full-width artifact. Open the modal at 80% of the available viewport height, with 14 px top corners and a dimmed backdrop. Let the reviewer expand it. Fit it to the visible viewport when the software keyboard opens. Use the same drawer in short, coarse-pointer layouts.
 
-The artifact stays in one preview frame when the shell theme or panel changes. Work in preview-local coordinates for outlines, pins, and selection actions. Keep them clear of chrome that overlaps the preview.
+Opening the desktop panel preserves the artifact’s viewport, scroll position, and interaction state. Measure outlines, pins, and selection actions in preview-local coordinates. Keep them clear of controls that overlap the preview.
 
 ## Elevation & Depth
 
-Separate the canvas and desktop panel with their borders. Use a short shadow for the floating toolbar, menus, and selection action. Add a dimmed backdrop behind the phone drawer and name dialog.
+Use a short shadow for the floating toolbar, desktop panel, menus, and selection action. Add a dimmed backdrop behind the phone drawer and name dialog.
 
 ## Shapes
 
-Use rounded controls and circular pins. Keep the canvas and panel corners larger than the controls.
+Use rounded controls and circular pins. Use 13 px corners on the desktop toolbar and panel.
 
 ## Components
 
 Use Lucide for review icons. Set the default icon size to 18 px with a 1.55 px stroke.
 
-Keep the toolbar collapsible, with a 44 px hit area for each control. **Comment** turns on Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
+Keep **Browse**, **Comment**, **Threads**, and **Preview options** visible in the desktop toolbar. Keep the mobile toolbar collapsible. Use a 44 px hit area for each toolbar control. **Comment** turns on Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
 
 Show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
 
@@ -128,4 +129,4 @@ When the reviewer reveals a target, close the drawer and offer **Back to thread*
 
 ### Motion
 
-Use 180 ms for hover feedback and 70 ms for a press. Expand the toolbar over 220 ms and collapse it over 140 ms. Fade the panel and conversation content independently. Use the measured rectangle immediately for locked targets, scrolling, and resizing. Allow up to 230 ms of travel between hover targets. Respect reduced motion.
+Use 180 ms for hover feedback and 70 ms for a press. Expand the mobile toolbar over 220 ms and collapse it over 140 ms. Fade the panel and conversation content independently. Use the measured rectangle immediately for locked targets, scrolling, and resizing. Allow up to 230 ms of travel between hover targets. Respect reduced motion.
