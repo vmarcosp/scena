@@ -23,14 +23,20 @@ This milestone is ready when a peer can comment, see the agent’s next edit, an
 
 Verify that comments refresh when the HTML stays the same. Test reconnect and conditional polling, invite redemption over HTTPS, and revocation of active sessions and streams. Guest responses must omit the author’s local paths.
 
-## 3. Publish to a team instance
+## 3. Publish to an instance on a private network
 
-Let a team run the same review service with accounts, workspace roles, and persistent storage. The author publishes an immutable revision from their workspace. The team instance owns the published revisions and shared threads for that review. Start with SQLite and a local volume on one server.
+Run the same binary on a server with SQLite, a dedicated persistent volume, and a separate preview origin. The author publishes a portable HTML file from the CLI. The instance hosts the catalog and conversation. Clients on the trusted private network share the same permissions. [Hosted review guide](../misc/howto-hosted-review.md)
 
-This milestone is ready when peers can open the review and comment with the author offline. The author can publish a new revision to the same review, and the team can export the artifact files.
+The release is ready when a team can open the review and comment with the author offline. The author can publish a new revision to the same link, keep the comments, and download the current HTML. A restart preserves the revision and conversation.
 
-Decide whether publishing an existing local review imports its threads and original target references. Define access roles, storage quotas, and backup and restore for the database and snapshots.
+## 4. Add team sign-in and a saved CLI connection
+
+Let the operator configure their identity provider. The CLI opens the browser for sign-in and saves a connection to that instance. The server applies the team's permissions to publishing, review, preview, and downloads. Document backup and restore alongside setup.
+
+## 5. Transfer a local review
+
+Publish an existing local review with its comments, replies, and the versions they reference. The local instance holds the review until it verifies the server receipt. The server then owns the conversation. The author continues editing the original file and can publish later revisions to the same link. An export can carry the published HTML and review history together.
 
 ## Later candidates
 
-A richer library of starters, multi-file artifact bundles, and optional MCP tools can follow real authoring needs. We can also explore mentioning the agent from a review and decide which people can do that. SSO and managed hosting depend on how teams choose to run Scena.
+A richer library of starters, multi-file artifact bundles, and optional MCP tools can follow real authoring needs. Managed hosting can follow how teams choose to run Scena.

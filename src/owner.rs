@@ -266,6 +266,7 @@ async fn spawn_owner(profile: &Path, executable: &Path) -> Result<Owner> {
     let mut child = Command::new(executable)
         .env("SCENA_PROFILE", profile)
         .env("SCENA_DETACH", "1")
+        .env_remove("SCENA_LISTEN")
         .arg("serve")
         .current_dir("/")
         .stdin(Stdio::null())

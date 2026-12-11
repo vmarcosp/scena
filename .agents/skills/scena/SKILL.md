@@ -33,6 +33,12 @@ Keep the ID across revisions while it refers to the same target.
   link only to its intended recipient. If the author requests `--pin`, share
   the PIN through a separate channel. Use `scena share revoke <invite-id>` to
   revoke access and `scena share stop <review-id>` to close the tunnel.
+- **Hosted instance:** When working with a private-network hosted Scena server,
+  pass `--remote <url>` or set `SCENA_REMOTE=<url>`.
+  - Publish a new review: `scena publish <path> --remote <url>` (add `--title "<title>"` or `--json` if needed).
+  - Publish a new revision to an existing review: `scena publish <path> --review <review-id> --remote <url>`.
+  - List reviews or export portable HTML: `scena list --remote <url>` and `scena export <review-id> --remote <url>`.
+  - Read or post in threads on demand: `scena threads show`, `scena threads comment`, and `scena threads reply` accept `--remote <url>` (or `SCENA_REMOTE=<url>`). Remote `watch`, `ack`, and `dispatch` are not available in hosted mode.
 - **Other remote access:** Use a port forward the browser client already
   provides, if it preserves Scena's port and loopback origin. Otherwise
   tell the author the browser needs a route to the host. An SSH session
@@ -53,7 +59,7 @@ Keep local launcher credentials private. Reopen with `scena open --review
 
 ## Work from a thread reference
 
-Run `scena threads show <review>/<thread> --json` with the full reference and the same `SCENA_PROFILE` used to open the review.
+Run `scena threads show <review>/<thread> --json` with the full reference and either the same `SCENA_PROFILE` used to open the review or `--remote <url>` (or `SCENA_REMOTE=<url>`) for a hosted review.
 Check `schema_version` (this skill describes version 1), `review`, `thread`, and `lifecycle`.
 Compare `revision` and `current_revision`. Read `original_target`, `current_target_status`, and `source_status`.
 Use the owner-local `source_path` to locate the file. If its display text is lossy, use `source_path_bytes` as native Linux path bytes with a byte-aware filesystem API.
@@ -102,7 +108,7 @@ it saves and acknowledges the reply itself.
 
 ## Post as an agent
 
-When the author asks you to write in the review, use the CLI with the same `SCENA_PROFILE` used to open it.
+When the author asks you to write in the review, use the CLI with the same `SCENA_PROFILE` used to open it (or `--remote <url>` / `SCENA_REMOTE=<url>` for a hosted review).
 Pass an authored anchor ID to start a thread or the full review/thread reference to reply.
 
 ```sh

@@ -9,7 +9,7 @@ A technical proposal might have a diagram you can step through. A prototype migh
 - Authors control their files. An artifact can live in a temporary folder or a repository. Authors can copy it, version it, and open it outside Scena.
 - Review threads belong next to the text or element people are discussing. Inspect mode lets reviewers point at a part of the rendered artifact or select a passage. When an edit removes the target, the thread keeps the original context.
 - Authors use the coding agent they already work with. At first, the author calls the agent and decides whether to ask for an answer, a proposal, or a change.
-- Scena works locally. Over time, peers can join a review from a browser link and see changes live. A team can also run its own Scena instance to store artifacts and comments.
+- A review has one home. Sharing a link can give someone access to the same local review. Publishing makes a review available on an instance the team runs.
 
 ## The first local review
 
@@ -27,6 +27,12 @@ That first workflow is ready when the author can:
 4. See the change on the open page and check it against the original comment.
 5. Copy the artifact files elsewhere and use the proposal's main interaction outside Scena.
 
-The first workflow runs on the author's machine. The files and comments stay there. Sharing that same experience with a peer is the next product milestone.
+## Where the review lives
 
-[Scena documentation](../readme.md) · [Roadmap](roadmap.md)
+- **On the author's machine.** The HTML lives in the folder the author chooses. Scena stores the conversation locally. A revocable tunnel invite can give a guest access to that same review while the author is online.
+- **On a team instance.** Publishing an HTML file creates a review on the server. The team can open it and comment while the author is away. The operator chooses where to run the server and store its data.
+- **A local review can move.** The author can send the HTML, conversation, and versions referenced by comments as one transfer. Once the server confirms receipt, it becomes responsible for the review. The editable file stays with the author. Later publications update the same link and preserve the conversation.
+
+The first hosted release trusts the private network that carries it. In the team experience, the operator configures sign-in with their identity provider. The same review permissions cover the page, preview, previous versions, and downloads. The CLI connects to the chosen instance, and the browser remains the place to review.
+
+[Interactive vision](vision.html) · [Roadmap](roadmap.md) · [Scena documentation](../readme.md)

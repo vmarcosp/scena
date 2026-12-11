@@ -298,6 +298,10 @@ pub fn load(path: &Path) -> Result<Document> {
     }
     let mut bytes = Vec::new();
     file.take((LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+    validate_html(bytes, source)
+}
+
+pub fn validate_html(bytes: Vec<u8>, source: PathBuf) -> Result<Document> {
     ensure!(bytes.len() <= LIMIT, "HTML exceeds the 5 MiB limit");
     let html = String::from_utf8(bytes).context("expected UTF-8 HTML")?;
     let mut bridge_offset = html.len();
@@ -389,4 +393,28 @@ pub fn load(path: &Path) -> Result<Document> {
         html,
         bridge_offset,
     })
+}
+
+pub fn extract_title(html: &str) -> Option<String> {
+    let mut title = String::new();
+    let mut done = false;
+    let settings = Settings::default().append_element_content_handler(text!("title", |chunk| {
+        if !done {
+            title.push_str(chunk.as_str());
+            if chunk.last_in_text_node() {
+                done = true;
+            }
+        }
+        Ok(())
+    }));
+    let mut rewriter = HtmlRewriter::new(settings, |_: &[u8]| {});
+    if rewriter.write(html.as_bytes()).is_err() || rewriter.end().is_err() {
+        return None;
+    }
+    let normalized = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        None
+    } else {
+        Some(normalized.chars().take(160).collect())
+    }
 }

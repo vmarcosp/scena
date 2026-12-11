@@ -4,7 +4,7 @@ import { requestId } from '../request-id'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
 import { ReviewButton } from '../ui/review-controls'
-import { writeReview } from '../review/use-review'
+import { hosted, writeReview } from '../review/use-review'
 import { commentLimit, useDraft } from './draft-storage'
 
 export type Pick = { revision: string, target: Target }
@@ -58,7 +58,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
     if (!canSubmit || posting.current) return
     const label = manualLabel.trim()
     const payload = attempt ?? (pick && {
-      attempt: requestId(), body, revision: pick.revision, name, send_to_agent: !guest && sendToAgent,
+      attempt: requestId(), body, revision: pick.revision, name, send_to_agent: !guest && !hosted && sendToAgent,
       target: label ? { ...pick.target, label, incomplete: true as const } : pick.target,
     })
     if (!payload) return
@@ -132,7 +132,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}
       <div className={composerActions}>
-        {!guest && <div className="min-w-0 flex-1 phone:basis-full">
+        {!guest && !hosted && <div className="min-w-0 flex-1 phone:basis-full">
           <label className="flex w-fit cursor-pointer items-center gap-1.5 py-1 text-sm has-disabled:cursor-default has-disabled:text-muted touch:min-h-11">
             <input type="checkbox" className="m-0 size-4 accent-action focus-visible:outline-offset-2"
               checked={sendToAgent} disabled={readOnly}

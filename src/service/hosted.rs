@@ -1,0 +1,935 @@
+use super::{
+    AgentComment, AgentReply, BRIDGE, LifecycleInput, LifecycleResult, Observation,
+    ObservationRequest, PreviewQuery, asset, json_error,
+};
+use crate::{
+    portable,
+    store::{Actor, Attachment, Attempt, ReplyAttempt, Store},
+};
+use anyhow::{Context, Result, ensure};
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::rejection::JsonRejection,
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
+    http::{HeaderMap, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{
+        Html, IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{convert::Infallible, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{
+    net::TcpListener,
+    sync::{broadcast, watch},
+};
+use url::Url;
+use uuid::Uuid;
+
+const PREVIEW_BASE_POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+
+struct HostedService {
+    store: Store,
+    updates: broadcast::Sender<String>,
+    observe: broadcast::Sender<ObservationRequest>,
+    observations: broadcast::Sender<(String, String, Observation)>,
+    shutdown: watch::Sender<bool>,
+    preview_secret: String,
+    app_origin: String,
+    app_authority: String,
+    preview_origin: String,
+    preview_authority: String,
+    shell_csp: String,
+    preview_csp: String,
+}
+
+type HostedApp = Arc<HostedService>;
+
+impl HostedService {
+    fn preview_proof(&self, artifact: &str, revision: &str) -> String {
+        format!(
+            "{:x}",
+            Sha256::digest(format!(
+                "scena-preview/{artifact}/{revision}/{}",
+                self.preview_secret
+            ))
+        )
+    }
+}
+
+fn parse_origin(raw: &str) -> Result<(String, String)> {
+    let url = Url::parse(raw.trim()).context("invalid origin URL")?;
+    ensure!(
+        matches!(url.scheme(), "http" | "https") && url.host_str().is_some(),
+        "origin must use http:// or https://"
+    );
+    ensure!(
+        url.username().is_empty()
+            && url.password().is_none()
+            && (url.path().is_empty() || url.path() == "/")
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "origin must not include a path, query, or fragment"
+    );
+    let host = url.host_str().unwrap();
+    let host_fmt = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    let authority = match url.port() {
+        Some(port) => format!("{host_fmt}:{port}"),
+        None => host_fmt,
+    };
+    let origin = format!("{}://{authority}", url.scheme());
+    Ok((origin, authority))
+}
+
+fn shell_html(preview_origin: &str) -> Html<String> {
+    let meta = format!(
+        "<head><meta name=\"scena-access\" content=\"hosted\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
+    );
+    Html(include_str!("../../web/dist/index.html").replacen("<head>", &meta, 1))
+}
+
+fn origin_matches_host(origin: &str, host: &str) -> bool {
+    let Ok(url) = Url::parse(origin) else {
+        return false;
+    };
+    let Some(origin_host) = url.host_str() else {
+        return false;
+    };
+    let origin_authority = match url.port() {
+        Some(port) => format!("{origin_host}:{port}"),
+        None => origin_host.to_owned(),
+    };
+    origin_authority.eq_ignore_ascii_case(host) || origin_host.eq_ignore_ascii_case(host)
+}
+
+fn protect_hosted(mut response: Response, csp: &str) -> Response {
+    let headers = response.headers_mut();
+    headers.insert("x-content-type-options", "nosniff".parse().unwrap());
+    headers.insert("referrer-policy", "no-referrer".parse().unwrap());
+    headers.insert("cache-control", "no-store".parse().unwrap());
+    headers
+        .entry("content-security-policy")
+        .or_insert_with(|| csp.parse().unwrap());
+    response
+}
+
+async fn hosted_admission(State(app): State<HostedApp>, req: Request, next: Next) -> Response {
+    if req.method() == Method::GET && req.uri().path() == "/healthz" {
+        return protect_hosted(next.run(req).await, &app.shell_csp);
+    }
+    let headers = req.headers();
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim);
+    let Some(host) = host else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let path = req.uri().path();
+    if host.eq_ignore_ascii_case(&app.preview_authority) {
+        if req.method() != Method::GET || !path.starts_with("/preview/") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return protect_hosted(next.run(req).await, &app.preview_csp);
+    }
+    if !host.eq_ignore_ascii_case(&app.app_authority) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if path.starts_with("/preview/") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if req.method() == Method::POST {
+        let mut origins = headers.get_all(header::ORIGIN).iter();
+        if let Some(origin) = origins.next() {
+            if origins.next().is_some() {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            let Ok(origin) = origin.to_str() else {
+                return StatusCode::FORBIDDEN.into_response();
+            };
+            if !origin_matches_host(origin, host) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+        }
+    }
+    protect_hosted(next.run(req).await, &app.shell_csp)
+}
+
+pub async fn serve_hosted(
+    listen: &str,
+    data_dir: &std::path::Path,
+    public_url: &str,
+    preview_origin: &str,
+) -> Result<()> {
+    let app = build_hosted_app(
+        Store::open_hosted(data_dir).await?,
+        public_url,
+        preview_origin,
+    )?;
+    let listener = TcpListener::bind(listen)
+        .await
+        .with_context(|| format!("binding hosted listener on {listen}"))?;
+    let mut stopped = app.shutdown.subscribe();
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let shutdown = app.shutdown.clone();
+    let router = hosted_router(app);
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            tokio::select! {
+                _ = stopped.changed() => (),
+                _ = tokio::signal::ctrl_c() => (),
+                _ = terminate.recv() => (),
+            }
+            shutdown.send_replace(true);
+        })
+        .await?;
+    Ok(())
+}
+
+fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Result<HostedApp> {
+    let (app_origin, app_authority) = parse_origin(public_url)?;
+    let (preview_origin, preview_authority) = parse_origin(preview_origin)?;
+    ensure!(
+        app_origin != preview_origin && !app_authority.eq_ignore_ascii_case(&preview_authority),
+        "--preview-origin must be a different host/origin from --public-url"
+    );
+    let shell_csp = format!(
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
+    let preview_csp = format!("{PREVIEW_BASE_POLICY}; frame-ancestors {app_origin}");
+    let (shutdown, _) = watch::channel(false);
+    Ok(Arc::new(HostedService {
+        store,
+        updates: broadcast::channel(64).0,
+        observe: broadcast::channel(32).0,
+        observations: broadcast::channel(32).0,
+        shutdown,
+        preview_secret: Uuid::new_v4().to_string(),
+        app_origin,
+        app_authority,
+        preview_origin,
+        preview_authority,
+        shell_csp,
+        preview_csp,
+    }))
+}
+
+fn hosted_router(app: HostedApp) -> Router {
+    let publish_route = Router::new()
+        .route("/api/publish", post(publish))
+        .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
+        .with_state(app.clone());
+
+    Router::new()
+        .route("/healthz", get(async || "ok"))
+        .route(
+            "/",
+            get(async |State(app): State<HostedApp>| shell_html(&app.preview_origin)),
+        )
+        .route(
+            "/reviews/{id}",
+            get(async |State(app): State<HostedApp>| shell_html(&app.preview_origin)),
+        )
+        .route("/assets/{name}", get(asset))
+        .route("/preview/{artifact}/{revision}", get(preview))
+        .route("/api/reviews", get(list_reviews))
+        .route("/api/reviews/{id}", get(review))
+        .route("/api/reviews/{id}/export", get(export_review))
+        .route("/api/reviews/{id}/events", get(events))
+        .route("/api/reviews/{id}/observations/{request}", post(observed))
+        .route("/api/reviews/{id}/threads", post(create))
+        .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
+        .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
+        .route(
+            "/api/reviews/{id}/threads/{thread}/{action}",
+            post(lifecycle),
+        )
+        // Remote CLI agent routes (on-demand show/comment/reply)
+        .route("/api/reviews/{id}/agent/threads", post(comment_as_agent))
+        .route("/api/threads/{id}/{thread}", post(lookup).get(lookup))
+        .route(
+            "/api/threads/{id}/{thread}/agent/replies",
+            post(reply_as_agent),
+        )
+        .layer(DefaultBodyLimit::max(128 * 1024))
+        .with_state(app.clone())
+        .merge(publish_route)
+        .layer(middleware::from_fn_with_state(app, hosted_admission))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublishInput {
+    html: String,
+    title: Option<String>,
+    review: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+struct PublishResponse {
+    schema_version: u8,
+    review_id: String,
+    revision: String,
+    version: i64,
+    title: String,
+    review_url: String,
+}
+
+async fn publish(
+    State(app): State<HostedApp>,
+    input: Result<Json<PublishInput>, JsonRejection>,
+) -> Response {
+    let input = match input {
+        Ok(Json(input)) => input,
+        Err(e) => return json_error(e),
+    };
+    let doc =
+        match portable::validate_html(input.html.into_bytes(), PathBuf::from("published.html")) {
+            Ok(doc) => doc,
+            Err(e) => return (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
+        };
+    let review_arg = input.review.map(|id| id.to_string());
+    let (review_id, revision, version, title, changed) = match app
+        .store
+        .publish(doc, review_arg.as_deref(), input.title.as_deref())
+        .await
+    {
+        Ok(res) => res,
+        Err(e) => return e.into_response(),
+    };
+    if changed {
+        let _ = app.updates.send(review_id.clone());
+    }
+    let review_url = format!("{}/reviews/{review_id}", app.app_origin);
+    Json(PublishResponse {
+        schema_version: 1,
+        review_id,
+        revision,
+        version,
+        title,
+        review_url,
+    })
+    .into_response()
+}
+
+async fn list_reviews(State(app): State<HostedApp>) -> Response {
+    match app.store.list_reviews().await {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+fn sanitize_filename(title: &str) -> String {
+    let mut out = String::new();
+    for ch in title.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch);
+        } else if (ch.is_whitespace() || ch == '.') && !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    if trimmed.is_empty() {
+        "artifact".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+async fn export_review(State(app): State<HostedApp>, Path(id): Path<String>) -> Response {
+    match app.store.export_html(&id).await {
+        Ok((title, html)) => {
+            let filename = sanitize_filename(&title);
+            (
+                [
+                    (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=\"{filename}.html\""),
+                    ),
+                ],
+                html,
+            )
+                .into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn preview(
+    State(app): State<HostedApp>,
+    Path((artifact, revision)): Path<(String, String)>,
+    Query(query): Query<PreviewQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let destination = headers.get("sec-fetch-dest").and_then(|h| h.to_str().ok());
+    let valid_proof = query
+        .reload
+        .as_deref()
+        .is_some_and(|value| value == app.preview_proof(&artifact, &revision));
+    let allowed = valid_proof && (destination.is_none() || destination == Some("iframe"));
+    if !allowed {
+        return (
+            StatusCode::FORBIDDEN,
+            "Open the review URL to browse this preview.",
+        )
+            .into_response();
+    }
+    match app.store.preview(&artifact, &revision).await {
+        Ok((mut html, offset)) => {
+            if portable::has_declarative_shadow(&html) {
+                html.insert_str(
+                    offset,
+                    &BRIDGE.replacen("<script>", "<script data-opaque-composition>", 1),
+                );
+            } else {
+                html.insert_str(offset, BRIDGE);
+            }
+            (
+                [("content-security-policy", app.preview_csp.clone())],
+                Html(html),
+            )
+                .into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn review(State(app): State<HostedApp>, Path(id): Path<String>) -> Response {
+    match app.store.snapshot(&id).await {
+        Ok(mut review) => {
+            let proof = app.preview_proof(&review.artifact, &review.revision);
+            review.preview = format!(
+                "{}/preview/{}/{}?reload={proof}",
+                app.preview_origin, review.artifact, review.revision
+            );
+            Json(review).into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn events(State(app): State<HostedApp>, Path(id): Path<String>) -> Response {
+    let rx = app.updates.subscribe();
+    let queries = app.observe.subscribe();
+    let stopped = app.shutdown.subscribe();
+    if let Err(e) = app.store.snapshot(&id).await {
+        return e.into_response();
+    }
+    let stream = futures_util::stream::unfold(
+        (rx, queries, stopped, id, true),
+        |(mut rx, mut queries, mut stopped, id, first)| async move {
+            if *stopped.borrow() {
+                return None;
+            }
+            let mut message = Event::default().data("refresh");
+            if !first {
+                loop {
+                    tokio::select! {
+                        _ = stopped.changed() => return None,
+                        query = queries.recv() => match query {
+                            Ok(query) if query.review == id => {
+                                message = Event::default().event("observe").json_data(query).ok()?;
+                                break;
+                            }
+                            Err(broadcast::error::RecvError::Closed) => return None,
+                            _ => continue,
+                        },
+                        event = rx.recv() => match event {
+                            Ok(updated) if updated != id => continue,
+                            Err(broadcast::error::RecvError::Closed) => return None,
+                            _ => break,
+                        }
+                    }
+                }
+            }
+            Some((
+                Ok::<_, Infallible>(message),
+                (rx, queries, stopped, id, false),
+            ))
+        },
+    );
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+async fn create(
+    State(app): State<HostedApp>,
+    Path(id): Path<String>,
+    input: Result<Json<Attempt>, JsonRejection>,
+) -> Response {
+    let mut input = match input {
+        Ok(Json(input)) => input,
+        Err(e) => return e.into_response(),
+    };
+    input.send_to_agent = false;
+    match app.store.create(&id, input, None).await {
+        Ok(thread) => {
+            let _ = app.updates.send(id);
+            Json(thread).into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn attach(
+    State(app): State<HostedApp>,
+    Path((id, thread)): Path<(String, String)>,
+    Json(input): Json<Attachment>,
+) -> Response {
+    match app.store.attach(&id, &thread, input).await {
+        Ok(thread) => {
+            let _ = app.updates.send(id);
+            Json(thread).into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn reply(
+    State(app): State<HostedApp>,
+    Path((id, thread)): Path<(String, String)>,
+    input: Result<Json<ReplyAttempt>, JsonRejection>,
+) -> Response {
+    let input = match input {
+        Ok(Json(input)) => input,
+        Err(e) => return json_error(e),
+    };
+    let actor = match Actor::author(input.name) {
+        Ok(actor) => actor,
+        Err(e) => return e.into_response(),
+    };
+    match app
+        .store
+        .reply(&id, &thread, &input.attempt, &input.body, actor, false)
+        .await
+    {
+        Ok((reply, added)) => {
+            if added {
+                let _ = app.updates.send(id);
+            }
+            Json(reply).into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn lifecycle(
+    State(app): State<HostedApp>,
+    Path((id, thread, action)): Path<(String, String, String)>,
+    body: Bytes,
+) -> Response {
+    let state = match action.as_str() {
+        "resolve" => "resolved",
+        "reopen" => "open",
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let input = if body.is_empty() {
+        LifecycleInput::default()
+    } else {
+        match serde_json::from_slice::<LifecycleInput>(&body) {
+            Ok(input) => input,
+            Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+        }
+    };
+    let actor = match Actor::author(input.name) {
+        Ok(actor) => actor,
+        Err(e) => return e.into_response(),
+    };
+    match app
+        .store
+        .lifecycle(&id, &thread, state, actor, input.if_status_version)
+        .await
+    {
+        Ok((thread, changed)) => {
+            if changed {
+                let _ = app.updates.send(id);
+            }
+            Json(LifecycleResult { thread, changed }).into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn observed(
+    State(app): State<HostedApp>,
+    Path((id, request)): Path<(String, String)>,
+    Json(observation): Json<Observation>,
+) -> StatusCode {
+    if Uuid::parse_str(&request).is_err() || observation.revision.len() != 64 {
+        return StatusCode::BAD_REQUEST;
+    }
+    let _ = app.observations.send((id, request, observation));
+    StatusCode::NO_CONTENT
+}
+
+async fn comment_as_agent(
+    State(app): State<HostedApp>,
+    Path(id): Path<String>,
+    input: Result<Json<AgentComment>, JsonRejection>,
+) -> Response {
+    let input = match input {
+        Ok(Json(input)) => input,
+        Err(e) => return json_error(e),
+    };
+    match app
+        .store
+        .comment(&id, &input.attempt, input.anchor, &input.body)
+        .await
+    {
+        Ok(thread) => {
+            let _ = app.updates.send(id);
+            Json(thread).into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn reply_as_agent(
+    State(app): State<HostedApp>,
+    Path((id, thread)): Path<(String, String)>,
+    input: Result<Json<AgentReply>, JsonRejection>,
+) -> Response {
+    let input = match input {
+        Ok(Json(input)) => input,
+        Err(e) => return json_error(e),
+    };
+    match app
+        .store
+        .reply(
+            &id,
+            &thread,
+            &input.attempt,
+            &input.body,
+            Actor::agent(),
+            false,
+        )
+        .await
+    {
+        Ok((reply, added)) => {
+            if added {
+                let _ = app.updates.send(id);
+            }
+            Json(reply).into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn lookup(
+    State(app): State<HostedApp>,
+    Path((id, thread)): Path<(String, String)>,
+) -> Response {
+    let mut value = match app.store.lookup(&id, &thread).await {
+        Ok(value) => value,
+        Err(e) => return e.into_response(),
+    };
+    let revision = value["current_revision"].as_str().unwrap().to_owned();
+    let version = value["review_version"].as_i64().unwrap();
+    let request = Uuid::new_v4().to_string();
+    let mut replies = app.observations.subscribe();
+    if app
+        .observe
+        .send(ObservationRequest {
+            version,
+            review: id.clone(),
+            thread: thread.clone(),
+            revision: revision.clone(),
+            request: request.clone(),
+        })
+        .is_ok()
+    {
+        let answer = tokio::time::timeout(Duration::from_millis(800), async {
+            while let Ok((review, nonce, observed)) = replies.recv().await {
+                if review == id && nonce == request && observed.revision == revision {
+                    return Some(observed.status);
+                }
+            }
+            None
+        })
+        .await;
+        if let Ok(Some(status)) = answer {
+            value = match app.store.lookup(&id, &thread).await {
+                Ok(v) => v,
+                Err(e) => return e.into_response(),
+            };
+            if value["current_revision"] == revision && value["review_version"] == version {
+                value["current_target_status"] = serde_json::json!(status);
+            }
+        }
+    }
+    Json(value).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remote::Remote;
+    use sha2::{Digest, Sha256};
+
+    #[tokio::test]
+    async fn hosted_rejects_local_profiles_and_same_preview_origin() {
+        let local_dir = tempfile::tempdir().unwrap();
+        std::fs::write(local_dir.path().join("owner.json"), "{}").unwrap();
+        let err = Store::open_hosted(local_dir.path())
+            .await
+            .err()
+            .expect("should reject local owner.json");
+        assert!(err.to_string().contains("local Scena profile"));
+
+        let html_dir = tempfile::tempdir().unwrap();
+        std::fs::write(html_dir.path().join("1234.html"), "<!doctype html>").unwrap();
+        let err = Store::open_hosted(html_dir.path())
+            .await
+            .err()
+            .expect("should reject local launcher html");
+        assert!(err.to_string().contains("local Scena profile"));
+
+        let db_dir = tempfile::tempdir().unwrap();
+        let local_sub = db_dir.path().join("private");
+        {
+            let local_store = Store::open_directory(&local_sub).await.unwrap();
+            let html = std::fs::canonicalize(db_dir.path())
+                .unwrap()
+                .join("doc.html");
+            std::fs::write(&html, "<!doctype html><html><body>hi</body></html>").unwrap();
+            let doc = portable::load(&html).unwrap();
+            local_store.register(doc).await.unwrap();
+            std::fs::remove_file(&html).unwrap();
+        }
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(local_sub.join("reviews.sqlite3")),
+        )
+        .await
+        .unwrap();
+        sqlx::query("DROP TABLE storage_mode")
+            .execute(&db)
+            .await
+            .unwrap();
+        db.close().await;
+        let err = Store::open_hosted(&local_sub)
+            .await
+            .err()
+            .expect("should reject local workspace registrations");
+        assert!(
+            err.to_string()
+                .contains("registrations from a different Scena mode")
+        );
+
+        let hosted_dir = tempfile::tempdir().unwrap();
+        let store = Store::open_hosted(hosted_dir.path()).await.unwrap();
+        let err = build_hosted_app(store, "http://127.0.0.1:8787", "http://127.0.0.1:8787")
+            .err()
+            .expect("should reject identical preview origin");
+        assert!(err.to_string().contains("different host/origin"));
+    }
+
+    #[tokio::test]
+    async fn hosted_separate_origin_full_run_and_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app_origin = format!("http://127.0.0.1:{port}");
+        let preview_origin = format!("http://localhost:{port}");
+
+        let store = Store::open_hosted(dir.path()).await.unwrap();
+        let app = build_hosted_app(store, &app_origin, &preview_origin).unwrap();
+        let shutdown = app.shutdown.clone();
+        let mut stopped = app.shutdown.subscribe();
+        let router = hosted_router(app);
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async move {
+                    let _ = stopped.changed().await;
+                })
+                .await
+                .unwrap();
+        });
+
+        let remote = Remote::new(&app_origin).unwrap();
+        let http = reqwest::Client::new();
+        assert_eq!(
+            http.get(format!("{app_origin}/healthz"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        let html = "<!doctype html><html><head><title>Test Doc</title></head><body><h1 data-scena-anchor=\"hero\">Hi</h1></body></html>";
+        let published = remote.publish(html, None, None).await.unwrap();
+        let review_id = published["review_id"].as_str().unwrap().to_owned();
+        let review_uuid = Uuid::parse_str(&review_id).unwrap();
+        let revision = published["revision"].as_str().unwrap().to_owned();
+        assert_eq!(published["title"], "Test Doc");
+        assert_eq!(published["version"], 1);
+        assert_eq!(
+            published["review_url"],
+            format!("{app_origin}/reviews/{review_id}")
+        );
+
+        let list = remote.list().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].review, review_id);
+        assert_eq!(remote.export(review_uuid).await.unwrap(), html);
+
+        let page_res = http
+            .get(format!("{app_origin}/reviews/{review_id}"))
+            .send()
+            .await
+            .unwrap();
+        let shell_csp = page_res
+            .headers()
+            .get("content-security-policy")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(shell_csp.contains(&format!("frame-src {preview_origin}")));
+        let page = page_res.text().await.unwrap();
+        assert!(page.contains("<meta name=\"scena-access\" content=\"hosted\">"));
+        assert!(page.contains(&format!(
+            "<meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
+        )));
+
+        let snapshot: serde_json::Value = http
+            .get(format!("{app_origin}/api/reviews/{review_id}"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let preview_url = snapshot["preview"].as_str().unwrap();
+        assert!(preview_url.starts_with(&format!("{preview_origin}/preview/")));
+
+        // Preview path is rejected on app origin; API path is rejected on preview origin.
+        let preview_path = preview_url.strip_prefix(&preview_origin).unwrap();
+        assert_eq!(
+            http.get(format!("{app_origin}{preview_path}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            http.get(format!("{preview_origin}/api/reviews"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        let preview_res = http.get(preview_url).send().await.unwrap();
+        assert_eq!(preview_res.status(), StatusCode::OK);
+        let preview_csp = preview_res
+            .headers()
+            .get("content-security-policy")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(preview_csp.contains(&format!("frame-ancestors {app_origin}")));
+        assert!(preview_csp.contains("sandbox allow-scripts"));
+
+        // Browser-like thread creation
+        let attempt_id = Uuid::new_v4().to_string();
+        let thread_res = http
+            .post(format!("{app_origin}/api/reviews/{review_id}/threads"))
+            .header("origin", &app_origin)
+            .json(&serde_json::json!({
+                "attempt": attempt_id,
+                "revision": revision,
+                "body": "Please refine the hero",
+                "target": {
+                    "anchor": "hero",
+                    "label": "Hero",
+                    "quote": "Hi",
+                    "before": "",
+                    "after": "",
+                    "truncated": false
+                }
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(thread_res.status(), StatusCode::OK);
+        let created_thread: serde_json::Value = thread_res.json().await.unwrap();
+        let thread_id = Uuid::parse_str(created_thread["thread"].as_str().unwrap()).unwrap();
+
+        // Remote CLI show + reply
+        let shown = remote.thread_show(review_uuid, thread_id).await.unwrap();
+        let shown_json: serde_json::Value = serde_json::from_str(&shown).unwrap();
+        assert_eq!(
+            shown_json["quoted_content"]["body"],
+            "Please refine the hero"
+        );
+        let reply_attempt = Uuid::new_v4().to_string();
+        remote
+            .thread_reply(review_uuid, thread_id, &reply_attempt, "Updated!")
+            .await
+            .unwrap();
+
+        // Republish new revision on the same review
+        let html_v2 = "<!doctype html><html><head><title>Test Doc</title></head><body><h1 data-scena-anchor=\"hero\">Updated</h1></body></html>";
+        let expected_rev2 = format!("{:x}", Sha256::digest(html_v2.as_bytes()));
+        let republished = remote
+            .publish(html_v2, None, Some(review_uuid))
+            .await
+            .unwrap();
+        assert_eq!(republished["review_id"], review_id);
+        assert_eq!(republished["revision"], expected_rev2);
+
+        // Restart server on the same data directory and verify persistence
+        shutdown.send_replace(true);
+        server.await.unwrap();
+
+        let listener2 = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        let store2 = Store::open_hosted(dir.path()).await.unwrap();
+        let app2 = build_hosted_app(store2, &app_origin, &preview_origin).unwrap();
+        let shutdown2 = app2.shutdown.clone();
+        let mut stopped2 = app2.shutdown.subscribe();
+        let router2 = hosted_router(app2);
+        let server2 = tokio::spawn(async move {
+            axum::serve(listener2, router2)
+                .with_graceful_shutdown(async move {
+                    let _ = stopped2.changed().await;
+                })
+                .await
+                .unwrap();
+        });
+
+        let snap_after_restart: serde_json::Value =
+            serde_json::from_str(&remote.review_snapshot(review_uuid).await.unwrap()).unwrap();
+        assert_eq!(snap_after_restart["revision"], expected_rev2);
+        assert_eq!(snap_after_restart["threads"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            snap_after_restart["threads"][0]["replies"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(remote.export(review_uuid).await.unwrap(), html_v2);
+
+        shutdown2.send_replace(true);
+        server2.await.unwrap();
+    }
+}

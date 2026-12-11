@@ -93,6 +93,18 @@ pub struct Review {
     pub threads: Vec<SnapshotThread>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ReviewSummary {
+    pub review: String,
+    pub title: String,
+    pub revision: String,
+    pub version: i64,
+    pub open_threads: i64,
+    pub total_threads: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(untagged)]
@@ -422,6 +434,50 @@ impl Store {
                 && metadata.uid() == rustix::process::geteuid().as_raw(),
             "review storage requires a private directory"
         );
+        ensure!(
+            !directory.join("hosted.json").try_exists()?,
+            "refusing to open hosted storage as a local Scena profile"
+        );
+        Self::init_database(directory, false).await
+    }
+
+    pub(super) async fn open_hosted(directory: &Path) -> anyhow::Result<Self> {
+        let mut local_candidates = Vec::new();
+        if let Some(p) = std::env::var_os("SCENA_PROFILE") {
+            local_candidates.push(PathBuf::from(p));
+        }
+        if let Some(xdg) = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            local_candidates.push(xdg.join("scena"));
+        } else if let Some(home) = std::env::var_os("HOME") {
+            local_candidates.push(PathBuf::from(home).join(".local/state/scena"));
+        }
+        let target_canon = directory
+            .canonicalize()
+            .unwrap_or_else(|_| directory.to_path_buf());
+        for candidate in local_candidates {
+            let cand_canon = candidate.canonicalize().unwrap_or(candidate);
+            ensure!(
+                target_canon != cand_canon,
+                "refusing to open local Scena profile as hosted data directory; use a dedicated --data-dir"
+            );
+        }
+
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(directory)?;
+        let metadata = directory.symlink_metadata()?;
+        ensure!(
+            metadata.is_dir() && metadata.uid() == rustix::process::geteuid().as_raw(),
+            "hosted storage directory must be owned by the running user"
+        );
+        Self::init_database(directory, true).await
+    }
+
+    async fn init_database(directory: &Path, hosted: bool) -> anyhow::Result<Self> {
         let path = directory.join("reviews.sqlite3");
         let database = OpenOptions::new()
             .read(true)
@@ -435,7 +491,7 @@ impl Store {
             path.symlink_metadata()?.is_file()
                 && metadata.is_file()
                 && metadata.nlink() == 1
-                && metadata.mode() & 0o077 == 0
+                && (hosted || metadata.mode() & 0o077 == 0)
                 && metadata.uid() == rustix::process::geteuid().as_raw(),
             "review database must be a private, owner-owned regular file"
         );
@@ -447,8 +503,54 @@ impl Store {
             .max_connections(1)
             .connect_with(options)
             .await?;
-        let mut tx = pool.begin().await?;
+        // Claim the mode in the same write transaction as schema initialization.
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS storage_mode (
+                 id INTEGER PRIMARY KEY CHECK(id = 1),
+                 mode TEXT NOT NULL CHECK(mode IN ('local', 'hosted'))
+             )",
+        )
+        .execute(&mut *tx)
+        .await?;
+        let mode = if hosted { "hosted" } else { "local" };
+        let stored_mode: Option<String> =
+            sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id = 1")
+                .fetch_optional(&mut *tx)
+                .await?;
+        if let Some(stored_mode) = &stored_mode {
+            ensure!(
+                stored_mode == mode,
+                "refusing to open {stored_mode} storage in {mode} mode"
+            );
+        } else if hosted {
+            for entry in std::fs::read_dir(directory)? {
+                let name = entry?.file_name();
+                let name = name.to_string_lossy();
+                ensure!(
+                    !matches!(name.as_ref(), "owner.json" | "owner.lock" | "start.lock")
+                        && !name.ends_with(".html"),
+                    "refusing to open local Scena profile as hosted data directory; use a dedicated --data-dir"
+                );
+            }
+        }
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        if stored_mode.is_none() {
+            let has_other_registrations: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM registrations WHERE (CAST(path AS TEXT) LIKE 'published/%') != ?)",
+            )
+            .bind(hosted)
+            .fetch_one(&mut *tx)
+            .await?;
+            ensure!(
+                !has_other_registrations,
+                "database contains registrations from a different Scena mode; use a dedicated directory"
+            );
+            sqlx::query("INSERT INTO storage_mode(id, mode) VALUES (1, ?)")
+                .bind(mode)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
         // Pre-Inspect databases keep their original attempt payload untouched.
         let upgraded: bool = sqlx::query_scalar(
@@ -492,6 +594,21 @@ impl Store {
                 "replies",
                 "actor",
                 "ALTER TABLE replies ADD COLUMN actor TEXT",
+            ),
+            (
+                "registrations",
+                "title",
+                "ALTER TABLE registrations ADD COLUMN title TEXT",
+            ),
+            (
+                "registrations",
+                "created_at",
+                "ALTER TABLE registrations ADD COLUMN created_at TEXT",
+            ),
+            (
+                "registrations",
+                "updated_at",
+                "ALTER TABLE registrations ADD COLUMN updated_at TEXT",
             ),
         ] {
             let exists: bool = sqlx::query_scalar(
@@ -556,6 +673,133 @@ impl Store {
         let changed = sqlx::query("UPDATE registrations SET source_status=?,version=version+1 WHERE review=? AND source_status!=?")
             .bind(status).bind(review).bind(status).execute(&self.0).await?;
         Ok(changed.rows_affected() != 0)
+    }
+
+    pub async fn publish(
+        &self,
+        doc: Document,
+        review_id: Option<&str>,
+        title: Option<&str>,
+    ) -> Result<(String, String, i64, String, bool)> {
+        let explicit_title = match title {
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if raw.chars().any(char::is_control) || trimmed.chars().count() > 160 {
+                    return Err(StoreError::Invalid);
+                }
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            }
+            None => None,
+        };
+        let revision = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
+        let extracted_title = crate::portable::extract_title(&doc.html);
+        let mut tx = self.0.begin().await?;
+        let (artifact, review, version, resolved_title, changed) = if let Some(id) = review_id {
+            let row = sqlx::query(
+                "SELECT artifact, title, revision, version FROM registrations WHERE review=?",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let artifact: String = row.try_get("artifact")?;
+            let existing_title: Option<String> = row.try_get("title")?;
+            let existing_revision: String = row.try_get("revision")?;
+            let existing_version: i64 = row.try_get("version")?;
+            let resolved_title = explicit_title
+                .or_else(|| existing_title.clone())
+                .or(extracted_title)
+                .unwrap_or_else(|| "Untitled artifact".to_owned());
+            let changed = existing_revision != revision
+                || existing_title.as_deref() != Some(resolved_title.as_str());
+            let version = if changed {
+                sqlx::query(
+                    "UPDATE registrations SET revision=?, title=?, source_status='available',
+                     version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                     WHERE review=?",
+                )
+                .bind(&revision)
+                .bind(&resolved_title)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+                existing_version + 1
+            } else {
+                existing_version
+            };
+            (artifact, id.to_owned(), version, resolved_title, changed)
+        } else {
+            let artifact = Uuid::new_v4().to_string();
+            let review = Uuid::new_v4().to_string();
+            let resolved_title = explicit_title
+                .or(extracted_title)
+                .unwrap_or_else(|| "Untitled artifact".to_owned());
+            let path = format!("published/{review}").into_bytes();
+            sqlx::query(
+                "INSERT INTO registrations(artifact,review,path,revision,title,created_at,updated_at)
+                 VALUES(?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+            )
+            .bind(&artifact)
+            .bind(&review)
+            .bind(&path)
+            .bind(&revision)
+            .bind(&resolved_title)
+            .execute(&mut *tx)
+            .await?;
+            (artifact, review, 1, resolved_title, true)
+        };
+        sqlx::query(
+            "INSERT INTO revisions VALUES(?,?,?,?) ON CONFLICT(artifact,digest) DO NOTHING",
+        )
+        .bind(&artifact)
+        .bind(&revision)
+        .bind(doc.html.as_bytes())
+        .bind(doc.bridge_offset as i64)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok((review, revision, version, resolved_title, changed))
+    }
+
+    pub async fn list_reviews(&self) -> Result<Vec<ReviewSummary>> {
+        let rows = sqlx::query(
+            "SELECT r.review, COALESCE(r.title, 'Untitled artifact') AS title, r.revision, r.version,
+                    COALESCE(r.created_at, '') AS created_at, COALESCE(r.updated_at, '') AS updated_at,
+                    COUNT(t.thread) AS total_threads,
+                    COALESCE(SUM(CASE WHEN t.lifecycle='open' THEN 1 ELSE 0 END), 0) AS open_threads
+             FROM registrations r
+             LEFT JOIN threads t ON t.review = r.review
+             GROUP BY r.review
+             ORDER BY COALESCE(r.updated_at, '') DESC, r.rowid DESC",
+        )
+        .fetch_all(&self.0)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(ReviewSummary {
+                    review: row.try_get("review")?,
+                    title: row.try_get("title")?,
+                    revision: row.try_get("revision")?,
+                    version: row.try_get("version")?,
+                    open_threads: row.try_get("open_threads")?,
+                    total_threads: row.try_get("total_threads")?,
+                    created_at: row.try_get("created_at")?,
+                    updated_at: row.try_get("updated_at")?,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn export_html(&self, review: &str) -> Result<(String, String)> {
+        let (title, html): (String, String) = sqlx::query_as(
+            "SELECT COALESCE(r.title, r.review), CAST(rev.html AS TEXT)
+             FROM registrations r
+             JOIN revisions rev ON rev.artifact = r.artifact AND rev.digest = r.revision
+             WHERE r.review = ?",
+        )
+        .bind(review)
+        .fetch_one(&self.0)
+        .await?;
+        Ok((title, html))
     }
 
     pub async fn snapshot(&self, id: &str) -> Result<Review> {
@@ -928,10 +1172,12 @@ fn canonical_attempt(attempt: &str) -> Result<String> {
 }
 
 async fn bump_version(conn: &mut SqliteConnection, review: &str) -> Result<()> {
-    sqlx::query("UPDATE registrations SET version=version+1 WHERE review=?")
-        .bind(review)
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "UPDATE registrations SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=?",
+    )
+    .bind(review)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -985,6 +1231,46 @@ async fn snapshot_in(conn: &mut SqliteConnection, id: &str) -> Result<Review> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn storage_mode_survives_reopen_and_rejects_the_other_mode() {
+        let parent = tempfile::tempdir().unwrap();
+        let local = parent.path().join("local");
+        let hosted = parent.path().join("hosted");
+        drop(Store::open_directory(&local).await.unwrap());
+        drop(Store::open_hosted(&hosted).await.unwrap());
+
+        let err = Store::open_hosted(&local).await.err().unwrap();
+        assert!(err.to_string().contains("local storage in hosted mode"));
+        let err = Store::open_directory(&hosted).await.err().unwrap();
+        assert!(err.to_string().contains("hosted storage in local mode"));
+
+        // An attempted owner startup takes these locks before opening the store.
+        std::fs::write(hosted.join("start.lock"), "").unwrap();
+        std::fs::write(hosted.join("owner.lock"), "").unwrap();
+        assert!(Store::open_hosted(&hosted).await.is_ok());
+        assert!(Store::open_directory(&local).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn legacy_hosted_storage_cannot_be_opened_as_local() {
+        let parent = tempfile::tempdir().unwrap();
+        let directory = parent.path().join("hosted");
+        let store = Store::open_hosted(&directory).await.unwrap();
+        sqlx::query("DROP TABLE storage_mode")
+            .execute(&store.0)
+            .await
+            .unwrap();
+        drop(store);
+        std::fs::write(directory.join("hosted.json"), "{}").unwrap();
+
+        let err = Store::open_directory(&directory).await.err().unwrap();
+        assert!(
+            err.to_string()
+                .contains("hosted storage as a local Scena profile")
+        );
+        assert!(Store::open_hosted(&directory).await.is_ok());
+    }
 
     #[test]
     fn bounds_rendered_targets_and_rejects_mixed_shapes() {

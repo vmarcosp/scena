@@ -3,7 +3,7 @@ import type { RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
 import { buttonClass, Icon, IconButton } from '../ui/review-controls'
 import { guest } from './guest-access'
-import { readOnly } from './use-review'
+import { hosted, readOnly } from './use-review'
 import type { Snapshot } from './use-review'
 
 export const menuPopup = 'review-menu grid min-w-[154px] max-w-[min(19rem,calc(100vw-16px))] rounded-surface border border-solid ' +
@@ -75,6 +75,8 @@ export function ReviewToolbar({ bridge, expanded, inspectButton, expandButton, t
               <Menu.Popup className={menuPopup}>
                 {!canWrite && <div className="px-2.5 py-1 text-xs text-muted">{readOnly ? 'Read-only access' : 'Reviewer access'}</div>}
                 {!guest && !readOnly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
+                {hosted && <Menu.Item className={menuItem} onClick={() => { location.href = '/' }}>All reviews</Menu.Item>}
+                {hosted && <Menu.Item className={menuItem} onClick={() => { location.href = '/api' + location.pathname + '/export' }}>Download HTML</Menu.Item>}
                 <Menu.Item className={menuItem} onClick={bridge.reload}>
                   {bridge.closed ? 'Open preview' : 'Reload preview'}
                 </Menu.Item>

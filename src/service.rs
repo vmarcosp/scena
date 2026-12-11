@@ -1,4 +1,7 @@
 mod guest;
+mod hosted;
+
+pub use hosted::serve_hosted;
 
 use crate::{
     owner::{Owner, lock_file},

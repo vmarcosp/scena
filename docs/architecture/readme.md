@@ -61,12 +61,12 @@ The service assigns message attribution from the author capability or verified o
 | --- | --- | --- |
 | **Local** | The author starts Scena on their computer and opens the review in a browser. File saves drive preview updates. | Editable files in the workspace. Threads and review metadata in local app data. |
 | **Peer link** | The same process adds a guest listener for a specific review. A tunnel forwards that listener. A revocable invite grants view and comment access while the author’s instance runs. The owner session and CLI stay on the private interface. | The author’s machine remains responsible for the review and its comments. |
-| **Team instance** | One server runs behind HTTPS with workspace accounts and roles. The CLI explicitly publishes an immutable artifact revision. The team instance keeps serving it with the author offline. | The author keeps the editable source. The team instance owns the published revisions and shared threads. Start with SQLite and a persistent file volume. |
+| **Team instance** | One server serves a trusted private network. The CLI explicitly publishes an immutable artifact revision. The instance keeps serving it with the author offline. Team sign-in and roles follow. | The author keeps the editable source. The team instance owns the published revisions and shared threads. Start with SQLite and a persistent file volume. |
 
-Treat a review as having one server responsible for its state. The same preview, revision, and thread operations carry across the modes. Add a dedicated content origin for remote artifacts before serving arbitrary executable uploads.
+Treat a review as having one server responsible for its state. The same preview, revision, and thread operations carry across the modes. Hosted mode serves executable HTML from a dedicated preview origin.
 
 ## Evidence and open work
 
-The installed skill and CLI passed a real two-conversation Codex walkthrough. Chromium covered general element and text picking. The implementation record captures the operator review and the remaining Safari device checks. Invite redemption, remote publishing, and team permissions belong to later milestones. [Roadmap](../product/roadmap.md)
+The installed skill and CLI passed a real two-conversation Codex walkthrough. Chromium covered general element and text picking. The implementation record captures the operator review and the remaining Safari device checks. Peer invites and private-network publishing are available. Team sign-in and local review transfer are the next milestones. [Roadmap](../product/roadmap.md)
 
 See the [accepted decisions](adr/readme.md) and the [local review implementation](../delivery/local-review/implementation.md).

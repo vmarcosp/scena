@@ -2,6 +2,7 @@ mod dispatch;
 mod owner;
 mod portable;
 mod quick_tunnel;
+mod remote;
 mod service;
 mod sources;
 mod store;
@@ -21,6 +22,9 @@ use uuid::Uuid;
 #[derive(Parser)]
 #[command(version, about = "Browse portable HTML in a private local review")]
 struct Cli {
+    /// Remote hosted Scena URL (or set SCENA_REMOTE).
+    #[arg(long, global = true)]
+    remote: Option<String>,
     #[command(subcommand)]
     command: Operation,
 }
@@ -73,7 +77,46 @@ enum Operation {
         #[arg(long, requires = "review", value_parser = share_ttl)]
         ttl: Option<i64>,
     },
-    Serve,
+    /// Publish a portable HTML artifact to a hosted Scena instance.
+    Publish {
+        file_or_folder: PathBuf,
+        /// Publish a new revision to an existing review ID.
+        #[arg(long)]
+        review: Option<Uuid>,
+        /// Override the artifact title shown in the catalog.
+        #[arg(long)]
+        title: Option<String>,
+        /// Print the publish result as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List reviews on a hosted Scena instance.
+    List {
+        /// Print the review list as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Download the current portable HTML of a hosted review.
+    Export {
+        review: Uuid,
+        /// Write HTML to this file instead of stdout.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    Serve {
+        /// Listen address for hosted mode (for example 0.0.0.0:8787).
+        #[arg(long)]
+        listen: Option<String>,
+        /// Dedicated persistent storage directory for hosted mode (or set SCENA_DATA_DIR).
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+        /// Public base URL for the hosted review app (or set SCENA_PUBLIC_URL, for example https://scena.example.com).
+        #[arg(long)]
+        public_url: Option<String>,
+        /// Separate origin serving sandboxed HTML previews (or set SCENA_PREVIEW_ORIGIN, for example https://scena-preview.example.com).
+        #[arg(long)]
+        preview_origin: Option<String>,
+    },
     Stop,
     /// Update the binary and restart the current profile, interrupting running previews.
     Update,
@@ -198,28 +241,142 @@ async fn update(profile: &Path) -> Result<()> {
     Ok(())
 }
 
+fn resolve_remote(cli_remote: Option<String>) -> Result<Option<remote::Remote>> {
+    let raw = cli_remote.or_else(|| {
+        std::env::var("SCENA_REMOTE")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+    });
+    raw.as_deref().map(remote::Remote::new).transpose()
+}
+
+fn require_remote(cli_remote: Option<String>) -> Result<remote::Remote> {
+    resolve_remote(cli_remote)?.context("missing --remote <URL> (or set SCENA_REMOTE)")
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let command = Cli::parse().command;
+    let cli = Cli::parse();
+    let remote_arg = cli.remote;
+    let command = cli.command;
+    if let Operation::Serve {
+        listen,
+        data_dir,
+        public_url,
+        preview_origin,
+    } = command
+    {
+        let listen = listen.or_else(|| {
+            std::env::var("SCENA_LISTEN")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        });
+        if let Some(listen) = listen {
+            let data_dir = data_dir
+                .or_else(|| {
+                    std::env::var_os("SCENA_DATA_DIR")
+                        .filter(|v| !v.is_empty())
+                        .map(PathBuf::from)
+                })
+                .context("hosted mode requires --data-dir or SCENA_DATA_DIR")?;
+            let public_url = public_url
+                .or_else(|| {
+                    std::env::var("SCENA_PUBLIC_URL")
+                        .ok()
+                        .filter(|v| !v.trim().is_empty())
+                })
+                .context("hosted mode requires --public-url or SCENA_PUBLIC_URL")?;
+            let preview_origin = preview_origin
+                .or_else(|| {
+                    std::env::var("SCENA_PREVIEW_ORIGIN")
+                        .ok()
+                        .filter(|v| !v.trim().is_empty())
+                })
+                .context("hosted mode requires --preview-origin or SCENA_PREVIEW_ORIGIN")?;
+            service::serve_hosted(&listen, &data_dir, &public_url, &preview_origin).await?;
+            return Ok(());
+        }
+        let profile = owner::profile()?;
+        let detached = std::env::var_os("SCENA_DETACH").is_some();
+        if detached {
+            rustix::process::setsid()?;
+        }
+        service::serve(&profile, detached).await?;
+        return Ok(());
+    }
     let profile = owner::profile()?;
     match command {
-        Operation::Serve => {
-            let detached = std::env::var_os("SCENA_DETACH").is_some();
-            if detached {
-                rustix::process::setsid()?;
+        Operation::Serve { .. } => unreachable!(),
+        Operation::Publish {
+            file_or_folder,
+            review,
+            title,
+            json,
+        } => {
+            let remote = require_remote(remote_arg)?;
+            let path = portable::registration_path(&file_or_folder)?;
+            let doc = portable::load(&path)?;
+            let published = remote.publish(&doc.html, title.as_deref(), review).await?;
+            if json {
+                println!("{published}");
+            } else {
+                let id = published["review_id"].as_str().unwrap_or("");
+                let url = published["review_url"].as_str().unwrap_or("");
+                let doc_title = published["title"].as_str().unwrap_or("");
+                let version = published["version"].as_i64().unwrap_or(1);
+                println!("Review {id}\nTitle {doc_title}\nVersion {version}\nReview URL {url}");
             }
-            service::serve(&profile, detached).await?
+        }
+        Operation::List { json } => {
+            let remote = require_remote(remote_arg)?;
+            let reviews = remote.list().await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&reviews)?);
+            } else if reviews.is_empty() {
+                println!("No reviews published.");
+            } else {
+                for item in reviews {
+                    println!(
+                        "{}  v{}  {}/{} open  {}  {}/reviews/{}",
+                        item.review,
+                        item.version,
+                        item.open_threads,
+                        item.total_threads,
+                        item.title,
+                        remote.base_url(),
+                        item.review
+                    );
+                }
+            }
+        }
+        Operation::Export { review, output } => {
+            let remote = require_remote(remote_arg)?;
+            let html = remote.export(review).await?;
+            if let Some(path) = output {
+                std::fs::write(&path, html.as_bytes())?;
+            } else {
+                std::io::stdout().write_all(html.as_bytes())?;
+            }
         }
         Operation::Threads { command } => {
+            let remote = resolve_remote(remote_arg)?;
             let result = match command {
                 ThreadCommand::Show { reference, json: _ } => {
                     let (review, thread) = thread_reference(&reference)?;
-                    owner::start(&profile)
-                        .await?
-                        .operation(&format!("threads/{review}/{thread}"), b"")
-                        .await?
+                    if let Some(remote) = &remote {
+                        remote.thread_show(review, thread).await?
+                    } else {
+                        owner::start(&profile)
+                            .await?
+                            .operation(&format!("threads/{review}/{thread}"), b"")
+                            .await?
+                    }
                 }
                 ThreadCommand::Watch { review, follow } => {
+                    anyhow::ensure!(
+                        remote.is_none(),
+                        "remote agent watch is not supported yet; use local mode"
+                    );
                     let owner = owner::start(&profile).await?;
                     let watch = format!("reviews/{review}/threads/watch");
                     let mut operation = watch.clone();
@@ -247,8 +404,18 @@ async fn main() -> Result<()> {
                         operation = next;
                     }
                 }
-                ThreadCommand::Dispatch(dispatch) => return dispatch.run(&profile).await,
+                ThreadCommand::Dispatch(dispatch) => {
+                    anyhow::ensure!(
+                        remote.is_none(),
+                        "remote agent dispatch is not supported yet; use local mode"
+                    );
+                    return dispatch.run(&profile).await;
+                }
                 ThreadCommand::Ack { reference } => {
+                    anyhow::ensure!(
+                        remote.is_none(),
+                        "remote agent ack is not supported yet; use local mode"
+                    );
                     let (review, thread) = thread_reference(&reference)?;
                     owner::start(&profile)
                         .await?
@@ -263,13 +430,19 @@ async fn main() -> Result<()> {
                     attempt,
                 } => {
                     let attempt = attempt.unwrap_or_else(Uuid::new_v4).to_string();
-                    owner::start(&profile)
-                        .await?
-                        .operation_json(
-                            &format!("reviews/{review}/threads"),
-                            json!({"attempt":attempt, "anchor":anchor, "body":body}),
-                        )
-                        .await?
+                    if let Some(remote) = &remote {
+                        remote
+                            .thread_comment(review, &attempt, &anchor, &body)
+                            .await?
+                    } else {
+                        owner::start(&profile)
+                            .await?
+                            .operation_json(
+                                &format!("reviews/{review}/threads"),
+                                json!({"attempt":attempt, "anchor":anchor, "body":body}),
+                            )
+                            .await?
+                    }
                 }
                 ThreadCommand::Reply {
                     reference,
@@ -278,13 +451,17 @@ async fn main() -> Result<()> {
                 } => {
                     let (review, thread) = thread_reference(&reference)?;
                     let attempt = attempt.unwrap_or_else(Uuid::new_v4).to_string();
-                    owner::start(&profile)
-                        .await?
-                        .operation_json(
-                            &format!("threads/{review}/{thread}/replies"),
-                            json!({"attempt":attempt, "body":body}),
-                        )
-                        .await?
+                    if let Some(remote) = &remote {
+                        remote.thread_reply(review, thread, &attempt, &body).await?
+                    } else {
+                        owner::start(&profile)
+                            .await?
+                            .operation_json(
+                                &format!("threads/{review}/{thread}/replies"),
+                                json!({"attempt":attempt, "body":body}),
+                            )
+                            .await?
+                    }
                 }
             };
             println!("{result}");
