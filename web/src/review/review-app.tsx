@@ -59,12 +59,15 @@ export function ReviewApp() {
   const revision = review?.revision
   const selected = 'thread' in view ? view.thread : undefined
   const thread = review?.threads.find(thread => thread.thread === selected)
+  const activeAttachment = !phone && view.page === 'conversation' ? view.thread : undefined
   const numbered = useMemo(() => review?.threads.map((thread, index) => ({ thread, number: index + 1 })) ?? [],
     [review?.threads])
   const geometryTargets = useMemo(() => numbered
     .filter(({ thread }) => thread.lifecycle === 'open' || thread.thread === selected)
     .map(({ thread }) => ({ thread: thread.thread, target: thread.current_target,
-      sameRevision: thread.current_revision === revision })), [numbered, selected, revision])
+      sameRevision: thread.current_revision === revision,
+      outline: thread.thread === activeAttachment && 'kind' in thread.current_target &&
+        thread.current_target.kind === 'range' })), [numbered, selected, revision, activeAttachment])
   const validPick = pick?.revision === revision ? pick : null
   const validReplacement = replacement?.revision === revision ? replacement : null
   const composer = useCommentComposer({
@@ -181,7 +184,7 @@ export function ReviewApp() {
     } else if (view.page === 'reveal' || view.page === 'pick-replacement') {
       returnButton.current?.focus({ preventScroll: true })
     } else if (drawer) {
-      const field = view.page === 'compose' && focusComment.current
+      const field = !phone && view.page === 'compose' && focusComment.current
         ? drawerElement.current?.querySelector<HTMLTextAreaElement>('textarea') : null
       ;(field ?? heading.current)?.focus({ preventScroll: true })
       focusComment.current = false
@@ -428,6 +431,7 @@ export function ReviewApp() {
         </header>
         <div ref={previewRegion} className="relative min-h-0 flex-1">
           <ArtifactPreview src={previewSrc} bridge={preview} threads={numbered} activeThread={selected}
+            attachmentOutline={activeAttachment ? preview.geometry.get(activeAttachment)?.outline : undefined}
             space={space} showPins={!inspecting && view.page !== 'compose' && view.page !== 'replace'}
             selectionAction={canPick && inspecting && preview.selection ? {
               kind: view.page === 'pick-replacement' ? 'replacement' : 'comment', activate: () => openComment(preview.selection),
@@ -443,8 +447,7 @@ export function ReviewApp() {
         className="absolute right-3 bottom-[72px] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:bottom-16">
         {view.page === 'reveal' && preview.attachment && <span role="status" className="px-1.5 text-muted">{preview.attachment}</span>}
         <ReviewButton ref={returnButton} onClick={() => {
-          if (view.page === 'reveal') setView({ page: 'conversation', thread: view.thread })
-          else if (view.page === 'pick-replacement') {
+          if (view.page === 'reveal' || view.page === 'pick-replacement') {
             preview.changeMode('browse', false)
             setView({ page: 'conversation', thread: view.thread })
           }

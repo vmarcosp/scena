@@ -45,6 +45,7 @@ type ArtifactPreviewProps = {
   bridge: PreviewBridge
   threads: NumberedThread[]
   activeThread?: string
+  attachmentOutline?: Box[]
   space: PreviewSpace
   showPins: boolean
   selectionAction?: { kind: 'comment' | 'replacement', activate: () => void }
@@ -52,7 +53,7 @@ type ArtifactPreviewProps = {
   onPinLost: () => void
 }
 
-export function ArtifactPreview({ src, bridge, threads, activeThread, space, showPins, selectionAction,
+export function ArtifactPreview({ src, bridge, threads, activeThread, attachmentOutline, space, showPins, selectionAction,
                                   onOpenThread, onPinLost }: ArtifactPreviewProps) {
   const { closed, generation, frame, loaded, phase, highlight } = bridge
   const switching = bridge.modePending || (bridge.mode !== 'browse' && phase.state !== 'ready')
@@ -73,6 +74,12 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, space, sho
       className={'artifact-frame block size-full border-0 bg-[Canvas]' + (switching ? ' pointer-events-none' : '')}
       title="Artifact preview" src={src + '&generation=' + generation}
       referrerPolicy="no-referrer" onLoad={loaded} />}
+    {!closed && phase.state === 'ready' && !highlight && !!attachmentOutline?.length &&
+      <div aria-hidden="true" className="inspect-overlay pointer-events-none absolute inset-0 z-[1]">
+        {attachmentOutline.map(([left, top, width, height], index) =>
+          <div key={index} data-scena-attachment-outline style={{ left, top, width, height }}
+            className="attachment-outline absolute" />)}
+      </div>}
     {!closed && phase.state === 'ready' && highlight &&
       <div aria-hidden="true" data-glide={highlight.glide || undefined}
         className="inspect-overlay pointer-events-none absolute inset-0 z-[1]">

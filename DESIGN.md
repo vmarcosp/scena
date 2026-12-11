@@ -92,7 +92,7 @@ Use the [approved Margin prototype](docs/design/review-directions.html) to compa
 
 Cream and Espresso define the light interface. Warm browns and Cream define the dark interface. Apply the tokens in [theme.css](web/src/theme.css) to the review, hosted catalog, and access dialogs. The theme follows the system until the reviewer chooses Light or Dark. Keep the artifact's color scheme independent of that choice.
 
-Reserve blue for Inspect. Use the same blue outline, translucent fill, dark inset edge, and blue target label in both themes. The overlay must read over light and dark artifacts. Use the shell's warm colors for pins, buttons, filters, and keyboard focus.
+Use a blue outline, translucent fill, dark inset edge, and blue target label for Inspect. Give a verified passage a blue underline and a translucent fill while its desktop thread is open. Use the same colors in both themes so the marks read over light and dark artifacts. Use the shell's warm colors for pins, buttons, filters, and keyboard focus.
 
 ## Typography
 
@@ -120,7 +120,7 @@ Keep the toolbar collapsible, with a 44 px hit area for each control. **Comment*
 
 Show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
 
-Show the original target above the conversation. Set a quote inside a tinted box with a full border so it stays easy to distinguish from messages. The reply composer stays at the bottom where room allows. Put **Resolve** or **Reopen** and the thread menu in the header. Give **Post reply** its own row and keep it in place while disabled.
+Show the current attachment above the conversation. Keep the original quote or target below it when the attachment changes. Set a quote inside a tinted box with a full border so it stays easy to distinguish from messages. The reply composer stays at the bottom where room allows. Put **Resolve** or **Reopen** and the thread menu in the header. Give **Post reply** its own row and keep it in place while disabled.
 
 When the reviewer reveals a target, close the drawer and offer **Back to thread**. Restore focus to the visible toolbar control or the pin that opened the drawer. Display name and thread menus use the same palette and motion as the Inbox.
 

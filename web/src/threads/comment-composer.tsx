@@ -110,13 +110,14 @@ type CommentComposerProps = {
 export function CommentComposer({ composer, scrollClass, onPick }: CommentComposerProps) {
   const { target, body, manualLabel, readOnly, excess, attempt, canSubmit, notice,
     sendToAgent, setBody, setManualLabel, setSendToAgent, submit } = composer
+  const isQuote = target && 'kind' in target && target.kind === 'range'
   return <>
     <div className={scrollClass + ' phone:max-h-32 phone:flex-none'}>
       {target ? (target.quote || target.label) &&
         <div className="review-attachment flex items-start gap-2.5 rounded-control border px-3 py-2.5 text-[.875rem]">
-          <span className="mt-0.5 text-muted"><Icon name={target.quote ? 'quote' : 'file'} /></span>
+          <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
           <span className="min-w-0">
-            <span className="mb-0.5 block text-xs font-semibold text-muted">{target.quote ? 'Selected text' : 'Selected element'}</span>
+            <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
             <span>{target.quote || target.label}</span>
           </span>
         </div>

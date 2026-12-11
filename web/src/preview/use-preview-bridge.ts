@@ -2,7 +2,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import type { Snapshot } from '../review/use-review'
 import { geometryBatchSize, observationQuery, previewMessage } from './preview-protocol'
-import type { AttachmentStatus, Box, GeometryTarget, PreviewCommand, Target, TargetGeometry } from './preview-protocol'
+import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, Target, TargetGeometry } from './preview-protocol'
 
 export type PreviewMode = 'browse' | 'element' | 'text'
 type Phase = { state: 'loading' | 'ready' | 'timeout' } | { state: 'blocked', resource: string }
@@ -12,7 +12,7 @@ type Session = {
 }
 type Highlight = { boxes: Box[], hint: string, glide: boolean }
 type Observation = { request: string, revision: string, status: AttachmentStatus | 'unavailable' }
-export type MeasurementTarget = GeometryTarget & { thread: string }
+export type MeasurementTarget = GeometryMeasurement & { thread: string }
 type Measurement = {
   key: string
   remaining: MeasurementTarget[]
@@ -157,7 +157,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     active.request = requestId()
     const batch = active.remaining.slice(0, geometryBatchSize)
     // Reserve room for the bridge envelope and split long, escaped quotes.
-    const entries = () => batch.map(({ target, sameRevision }) => ({ target, sameRevision }))
+    const entries = () => batch.map(({ target, sameRevision, outline }) => ({ target, sameRevision, outline }))
     while (batch.length > 1 && JSON.stringify(entries()).length > 30_000) batch.pop()
     active.batch = batch
     active.remaining = active.remaining.slice(batch.length)
@@ -292,7 +292,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
             current.batch.length !== msg.results.length) break
         current.batch.forEach((entry, index) => {
           const result = msg.results[index]
-          if (result) current.results.set(entry.thread, result)
+          if (result && (!result.outline || entry.outline)) current.results.set(entry.thread, result)
         })
         sendBatch(current)
         break

@@ -388,6 +388,11 @@
     background: var(--inspect-fill);
     box-shadow: inset 0 0 0 1px #122c5477;
   }
+  .attachment-outline {
+    border-radius: 2px;
+    background: var(--inspect-fill);
+    box-shadow: inset 0 -1px var(--inspect-blue);
+  }
   .inspect-label {
     background: var(--inspect-label);
     color: var(--inspect-label-ink);

@@ -1487,8 +1487,22 @@
     if (resolved.projection) return { status: 'hidden', box: null }
     // A pin's 44 px hit area has to fit without moving its exposed center.
     const box = resolved.el ? visibleTargetBox(resolved.el, resolved.range, innerHeight, 22) : null
-    return { status: resolved.status, box }
+    const outline = entry.outline && resolved.status === 'attached' && resolved.range
+      ? visibleRangeOutline(resolved.range) : []
+    return { status: resolved.status, box, ...(outline.length ? { outline } : {}) }
   }
+
+  function visibleRangeOutline(range) {
+    const owner = rangeContainer(range)
+    if (!owner) return []
+    const rule = measurementSheet.insertRule(`*, *::before, *::after {pointer-events:auto!important}`)
+    try {
+      return rangeBoxes(range).filter(([left, top, width, height]) =>
+        [.1, .5, .9].every(x => [.1, .5, .9].every(y =>
+          owner.contains(document.elementFromPoint(left + x * width, top + y * height)))))
+    } finally { measurementSheet.deleteRule(rule) }
+  }
+
   function visibleTargetBox(el, range, visibleHeight, margin = 0) {
     const fragments = range ? rangeBoxes(range) : Array.from(anchorFragments(el, false),
       ({ rect, clip }) => {
@@ -1567,7 +1581,8 @@
     }
     if (msg.type === 'measure' && typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
         Array.isArray(msg.targets) && msg.targets.length > 0 && msg.targets.length <= 4 &&
-        msg.targets.every(entry => entry && typeof entry.sameRevision === 'boolean' && validStoredTarget(entry.target))) {
+        msg.targets.every(entry => entry && typeof entry === 'object' && typeof entry.sameRevision === 'boolean' &&
+          (!('outline' in entry) || typeof entry.outline === 'boolean') && validStoredTarget(entry.target))) {
       watchGeometry()
       send({ type: 'geometry', request: msg.request, results: msg.targets.map(measureTarget) })
     }

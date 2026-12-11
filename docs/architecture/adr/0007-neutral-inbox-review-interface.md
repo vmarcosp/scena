@@ -1,6 +1,6 @@
 # ADR 0007 — Neutral Inbox review interface
 
-**Status** Accepted. Supersedes [ADR 0006](0006-linen-review-interface.md).
+**Status** Accepted. Supersedes [ADR 0006](0006-linen-review-interface.md). [ADR 0009](0009-margin-review-interface.md) replaces the desktop layout and palette.
 
 ## Context
 

@@ -57,6 +57,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
     targetName(pane.thread.original_target)
+  const title = pane.page === 'conversation' && number ? `Thread #${number}` : targetTitle
   return <dialog ref={drawerRef} id="inbox-drawer" role={modal ? undefined : 'complementary'}
     aria-labelledby="inbox-title" data-review-occluder data-size={size}
     onCancel={event => { event.preventDefault(); onClose() }}
@@ -83,9 +84,9 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
         label={pane.page === 'replace' ? 'Back to conversation' : 'Back to inbox'}
         className="-ms-2 me-0.5" onClick={onBack} />}
       <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle}
-        aria-label={pane.page === 'conversation' ? targetTitle : undefined}
+        aria-label={title !== targetTitle ? `${title}: ${targetTitle}` : undefined}
         className={'inbox-heading m-0 min-w-0 flex-1 outline-none ' + (pane.page === 'conversation' ? 'truncate' : 'line-clamp-2')}>
-        {pane.page === 'conversation' && number ? `Thread #${number}` : targetTitle}
+        {title}
       </h1>
       {pane.page === 'conversation' && <>
         {!guest && !readOnly && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
@@ -189,7 +190,10 @@ function ThreadActions({ thread, review, canWrite, canReplace, container, onCopy
 function Conversation({ thread, review, replies, canWrite, attachment, manualReference, onReveal }:
   Extract<Pane, { page: 'conversation' }> & { canWrite: boolean, attachment?: TargetGeometry }) {
   const original = thread.original_target
-  const isQuote = 'kind' in original && original.kind === 'range'
+  const current = thread.current_target
+  const isQuote = 'kind' in current && current.kind === 'range'
+  const currentText = current.quote || targetName(current)
+  const originalText = original.quote || targetName(original)
   return <>
     <div className={drawerScroll}>
       <ReviewButton onClick={onReveal}
@@ -197,9 +201,13 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
         <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
         <span className="min-w-0">
           <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
-          <span className="block text-[.875rem] text-ink">{original.quote || targetName(original)}</span>
+          <span className="block text-[.875rem] text-ink">{currentText}</span>
         </span>
       </ReviewButton>
+      {currentText !== originalText && <div className="mb-5 px-3 text-muted">
+        <span className="mb-0.5 block text-xs font-semibold">Original attachment</span>
+        <p className="m-0 text-[.875rem]">{originalText}</p>
+      </div>}
       {attachment && !attachment.box && attachment.status !== 'attached' &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
       {thread.lifecycle === 'resolved' && <p className="my-1 text-xs text-muted">
