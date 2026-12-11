@@ -76,6 +76,7 @@ To use a bind mount, create the host directory first. The image runs as UID and 
 
    ```sh
    scena list
+   scena threads list "$review_id" --json
    scena threads show "$thread_ref" --json
    scena threads reply "$thread_ref" --body "Updated in the next revision."
    ```

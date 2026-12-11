@@ -63,7 +63,6 @@ impl Remote {
         Ok(serde_json::from_str(&text)?)
     }
 
-    #[cfg(test)]
     pub async fn review_snapshot(&self, review: Uuid) -> Result<String> {
         let res = self
             .client

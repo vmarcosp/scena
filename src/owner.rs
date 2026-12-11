@@ -153,6 +153,23 @@ impl Owner {
         );
         Ok(tx)
     }
+    pub async fn review_snapshot(&self, review: Uuid) -> Result<String> {
+        timeout(Duration::from_secs(10), async {
+            let mut tx = self.verified_connection().await?;
+            let request = Request::builder()
+                .uri(format!("/api/reviews/{review}"))
+                .header("Host", self.host())
+                .body(Full::new(Bytes::new()))?;
+            let response = tx.send_request(request).await?;
+            if !response.status().is_success() {
+                return response_text(response).await;
+            }
+            let bytes = response.into_body().collect().await?.to_bytes();
+            Ok(String::from_utf8(bytes.to_vec())?)
+        })
+        .await?
+    }
+
     pub async fn operation(&self, name: &str, body: &[u8]) -> Result<String> {
         self.post(name, body, false).await
     }

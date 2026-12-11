@@ -153,6 +153,13 @@ fn share_ttl(value: &str) -> std::result::Result<i64, String> {
 
 #[derive(Subcommand)]
 enum ThreadCommand {
+    /// List all comments and replies in a review, including resolved threads.
+    List {
+        review: Uuid,
+        /// Print compact JSON for scripts and agents.
+        #[arg(long)]
+        json: bool,
+    },
     /// Show the current conversation and evidence for a thread.
     Show {
         reference: String,
@@ -361,6 +368,28 @@ async fn main() -> Result<()> {
         Operation::Threads { command } => {
             let remote = resolve_remote(remote_arg)?;
             let result = match command {
+                ThreadCommand::List { review, json } => {
+                    let snapshot = if let Some(remote) = &remote {
+                        remote.review_snapshot(review).await?
+                    } else {
+                        owner::start(&profile)
+                            .await?
+                            .review_snapshot(review)
+                            .await?
+                    };
+                    let snapshot: store::Review = serde_json::from_str(&snapshot)?;
+                    let result = json!({
+                        "schema_version": 1,
+                        "review": snapshot.review,
+                        "revision": snapshot.revision,
+                        "threads": snapshot.threads,
+                    });
+                    if json {
+                        result.to_string()
+                    } else {
+                        serde_json::to_string_pretty(&result)?
+                    }
+                }
                 ThreadCommand::Show { reference, json: _ } => {
                     let (review, thread) = thread_reference(&reference)?;
                     if let Some(remote) = &remote {
