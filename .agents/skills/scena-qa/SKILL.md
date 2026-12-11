@@ -1,6 +1,8 @@
 ---
 name: scena-qa
 description: Test Scena review flows in a real browser. Use for reproducing a UI bug, checking a fix, or validating a new review flow with a generated HTML artifact.
+metadata:
+  internal: "true"
 ---
 
 # Scena QA

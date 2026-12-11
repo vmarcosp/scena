@@ -41,6 +41,13 @@ curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | ba
 
 The binary goes in `~/.local/bin`. With `--with-skill`, the skill goes in
 `~/.agents/skills/scena`. Add `~/.local/bin` to `PATH` if prompted.
+
+To install only the public Scena skill with the Skills CLI:
+
+```sh
+npx skills add vmarcosp/scena
+```
+
 See the [installation guide](docs/misc/howto-install.md) for platform requirements and skill options.
 
 ## Start a review

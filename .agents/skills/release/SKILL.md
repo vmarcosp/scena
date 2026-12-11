@@ -2,6 +2,8 @@
 name: release
 description: Prepare a Scena release pull request and verify publication.
 disable-model-invocation: true
+metadata:
+  internal: "true"
 ---
 
 # Release Scena

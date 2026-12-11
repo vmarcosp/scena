@@ -17,8 +17,9 @@ The installer uses your home directory by default and runs without sudo.
 ## Choose how to manage the skill
 
 By default, `install.sh` installs or updates only `~/.local/bin/scena`.
-Use `npx skills add vmarcosp/scena --skill scena` to choose an agent and project
-or global scope. The explicit name selects the Scena skill.
+Use `npx skills add vmarcosp/scena` to install the public `scena` skill. Choose your
+agent and install scope when prompted. The QA and release skills stay available
+to maintainers in the checkout and are hidden from default Skills CLI discovery.
 Use `npx skills update` for subsequent skill updates.
 See the [Skills CLI documentation](https://github.com/vercel-labs/skills/blob/main/docs/commands.md).
 
