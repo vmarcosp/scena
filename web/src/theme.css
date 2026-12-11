@@ -157,6 +157,7 @@
     gap: 6px;
     pointer-events: none;
   }
+  .review-dock[data-expanded="false"] { bottom: env(safe-area-inset-bottom); }
 
   .review-toolbar {
     --toolbar-duration: var(--motion-exit);

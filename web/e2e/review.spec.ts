@@ -632,8 +632,8 @@ test('keeps the desktop artifact full size and live through theme changes and In
     await expect(page.locator('#review-toolbar-tools')).toHaveAttribute('inert', '')
     await expect.poll(async () => {
       const arrow = await expand.boundingBox()
-      return arrow && Math.abs(arrow.x + arrow.width / 2 - viewport.width / 2)
-    }).toBeLessThan(1)
+      return arrow && [Math.round(arrow.x + arrow.width / 2), arrow.y + arrow.height]
+    }).toEqual([viewport.width / 2, viewport.height])
     expect(await frame.boundingBox()).toEqual(viewport)
     await page.keyboard.press('Enter')
     await expect(collapse).toBeVisible()
@@ -859,6 +859,10 @@ test.describe('touch review', () => {
       const identity = page.getByRole('dialog', { name: 'Your display name' })
       await expect(identity).toBeVisible()
       await expect(identity.getByRole('textbox')).not.toBeFocused()
+      await identity.getByRole('button', { name: 'Skip' }).tap()
+      await expect(identity).toHaveCount(0)
+      const arrow = await page.getByRole('button', { name: 'Expand review controls' }).boundingBox()
+      expect(arrow && [arrow.x + arrow.width / 2, arrow.y + arrow.height]).toEqual([195, 844])
       await prepareControls(page)
       expect(await page.locator('iframe[title="Artifact preview"]').boundingBox()).toEqual({
         x: 0, y: 0, width: 390, height: 844,

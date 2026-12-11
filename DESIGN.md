@@ -119,7 +119,7 @@ Use rounded controls and circular pins. Use 13 px corners on the desktop toolbar
 
 Use Lucide for review icons. Set the default icon size to 18 px with a 1.55 px stroke.
 
-Put **Comment**, **Threads**, and **Preview options** in a floating toolbar. The toolbar starts open on desktop and collapsed on mobile. Collapse it to a centered chevron near the bottom edge. Use a 44 px hit area for each control. **Comment** toggles Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
+Put **Comment**, **Threads**, and **Preview options** in a floating toolbar. The toolbar starts open on desktop and collapsed on mobile. Center the collapsed chevron against the bottom edge of the safe area. Use a 44 px hit area for each control. **Comment** toggles Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
 
 Show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
 
