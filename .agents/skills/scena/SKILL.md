@@ -1,9 +1,15 @@
 ---
 name: scena
 description: Author and revise standalone HTML artifacts and open their Scena review preview in the browser. Use when the author asks for a Scena review, a portable HTML memo or simulator for Scena, or work on a Scena thread reference.
+argument-hint: "[--taste] <request>"
 ---
 
 # Scena
+
+## Optional taste
+
+Read the [Paper visual direction](references/taste.md) only when the author invokes this skill with `--taste` or asks to apply Paper or the Scena taste. For example, use `$scena --taste Draft a project brief` or `/scena --taste Draft a project brief`.
+Use its palette, typography, and surface treatment when the taste is active. Choose a layout and controls that fit the artifact. Apply the direction to freeform HTML, a starter, or a revision as requested.
 
 ## Create or open an artifact
 

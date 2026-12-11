@@ -13,6 +13,10 @@ Each starter is a copyable `index.html` with local CSS, real example content, an
 
 The examples show the level of finish we want. The skill uses the parts that fit the request. A migration memo might keep the decision block and drop the table. A rehearsal might use the same control logic with a completely different visual direction.
 
+## Optional visual direction
+
+Add `--taste` when you invoke the Scena skill to apply [Paper](../../.agents/skills/scena/references/taste.md). Try `$scena --taste Draft a project brief` in Codex. Paper uses the palette and thin rules from *The River Returns*, the README example. It uses Fraunces for headings and Instrument Sans for body text. Choose the layout and controls for the artifact's content.
+
 ## What authors can change
 
 The copy belongs to the author. The agent can rewrite the entire DOM, styles, script, layout, and content. The local release opens a self-contained HTML document with inline CSS and optional JavaScript. It can also open a hand-written file or HTML exported by the author’s tools.
