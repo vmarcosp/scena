@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
 
-- Reviews fill the viewport on desktop and mobile. The bottom toolbar collapses to a chevron.
-- Comment toggles target selection. Press Escape to return to the artifact controls.
-- Preview options holds the controls theme and revision on both layouts.
+- Reviews fill the viewport on desktop and mobile. Collapse the toolbar to a chevron centered along the bottom edge.
+- Choose **Comment** to select a target. Choose it again or press Escape to return to the artifact controls.
+- Use **Preview options** to change the controls theme or check the revision on any screen.
+- Invoke the Scena skill with `--taste` to use the Paper visual style in an artifact.
+
+Run `scena update` to upgrade. Reopen any active reviews after the server restarts.
 
 ## v0.1.1
 
