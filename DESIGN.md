@@ -116,6 +116,8 @@ Use rounded controls and circular pins. Keep the canvas and panel corners larger
 
 ## Components
 
+Use Lucide for review icons. Set the default icon size to 18 px with a 1.55 px stroke.
+
 Keep the toolbar collapsible, with a 44 px hit area for each control. **Comment** turns on Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
 
 Show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
