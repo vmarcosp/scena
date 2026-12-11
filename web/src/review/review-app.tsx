@@ -431,7 +431,7 @@ export function ReviewApp() {
         </header>
         <div ref={previewRegion} className="relative min-h-0 flex-1">
           <ArtifactPreview src={previewSrc} bridge={preview} threads={numbered} activeThread={selected}
-            attachmentOutline={activeAttachment ? preview.geometry.get(activeAttachment)?.outline : undefined}
+            attachmentOutline={preview.attachmentOutline}
             space={space} showPins={!inspecting && view.page !== 'compose' && view.page !== 'replace'}
             selectionAction={canPick && inspecting && preview.selection ? {
               kind: view.page === 'pick-replacement' ? 'replacement' : 'comment', activate: () => openComment(preview.selection),

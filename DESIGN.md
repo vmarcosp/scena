@@ -120,7 +120,7 @@ Keep the toolbar collapsible, with a 44 px hit area for each control. **Comment*
 
 Show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
 
-Show the current attachment above the conversation. Keep the original quote or target below it when the attachment changes. Set a quote inside a tinted box with a full border so it stays easy to distinguish from messages. The reply composer stays at the bottom where room allows. Put **Resolve** or **Reopen** and the thread menu in the header. Give **Post reply** its own row and keep it in place while disabled.
+Show the current attachment above the conversation. Show the original label or quote below it when the text differs. Set a quote inside a tinted box with a full border so it stays easy to distinguish from messages. The reply composer stays at the bottom where room allows. Put **Resolve** or **Reopen** and the thread menu in the header. Give **Post reply** its own row and keep it in place while disabled.
 
 When the reviewer reveals a target, close the drawer and offer **Back to thread**. Restore focus to the visible toolbar control or the pin that opened the drawer. Display name and thread menus use the same palette and motion as the Inbox.
 

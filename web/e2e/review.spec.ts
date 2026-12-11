@@ -14,6 +14,9 @@ type MeasureCommand = { generation: string, document: string, request: string, t
 type GeometryProbe = Window & { probe: {
   pause: boolean, latest?: MeasureCommand, held?: string, staleDelivered: boolean,
 } }
+type OutlineProbe = Window & { outlineProbe: {
+  paused: boolean, dirty: number, held?: MessageEvent, release: () => void,
+} }
 
 function openReview(html: string) {
   const run = mkdtempSync(join(tmpdir(), 'scena-e2e-'))
@@ -598,8 +601,34 @@ test('keeps the artifact live when changing the review theme or opening the desk
 })
 
 test('captures a native desktop drag across inline elements', async ({ page }) => {
-  const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Select these <strong>visible words</strong> and this ending.</p>'))
+  const review = openReview(fixture
+    .replace('</nav>', '</nav><p id="passage">Select these <strong>visible words</strong> and this ending.</p>')
+    .replace('</body>', '<div style="height:1200px"></div></body>'))
   try {
+    await page.addInitScript(() => {
+      if (window !== window.top) return
+      const probe: OutlineProbe['outlineProbe'] = {
+        paused: false, dirty: 0,
+        release() {
+          const held = probe.held
+          probe.held = undefined
+          if (!held) return
+          const paused = probe.paused
+          probe.paused = false
+          window.dispatchEvent(new MessageEvent('message', { data: held.data, origin: held.origin, source: held.source }))
+          probe.paused = paused
+        },
+      }
+      ;(window as unknown as OutlineProbe).outlineProbe = probe
+      window.addEventListener('message', event => {
+        if (!event.source || typeof event.data !== 'string' || !event.data.startsWith('{')) return
+        const message = JSON.parse(event.data)
+        if (message.type === 'geometry-dirty') probe.dirty++
+        if (!probe.paused || message.type !== 'geometry') return
+        probe.held = event
+        event.stopImmediatePropagation()
+      }, true)
+    })
     await page.goto(review.launcher)
     await expand(page)
     await page.getByRole('button', { name: 'Comment', exact: true }).click()
@@ -629,6 +658,33 @@ test('captures a native desktop drag across inline elements', async ({ page }) =
     await expect(outline).toHaveCSS('background-color', 'rgba(67, 136, 252, 0.133)')
     await expect(outline).toHaveCSS('pointer-events', 'none')
     expect(await passage.evaluate(() => window.scrollY)).toBe(scrollBefore)
+
+    await page.evaluate(() => { (window as unknown as OutlineProbe).outlineProbe.paused = true })
+    await passage.evaluate(() => window.scrollTo(0, 8))
+    await expect(outline).toHaveCount(0)
+    const held = () => page.evaluate(() => Boolean((window as unknown as OutlineProbe).outlineProbe.held))
+    await expect.poll(held).toBe(true)
+    const dirtyCount = await page.evaluate(() => (window as unknown as OutlineProbe).outlineProbe.dirty)
+    await passage.evaluate(() => window.scrollTo(0, 34))
+    await expect.poll(() => page.evaluate(() => (window as unknown as OutlineProbe).outlineProbe.dirty))
+      .toBeGreaterThan(dirtyCount)
+    await page.evaluate(() => { (window as unknown as OutlineProbe).outlineProbe.release() })
+    await expect.poll(held).toBe(true)
+    await expect(outline).toHaveCount(0)
+    await page.evaluate(() => {
+      const probe = (window as unknown as OutlineProbe).outlineProbe
+      probe.paused = false
+      probe.release()
+    })
+    const frameBox = await page.locator('iframe').boundingBox()
+    const rangeTop = await passage.evaluate(element => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      return range.getBoundingClientRect().top
+    })
+    await expect(outline).toBeVisible()
+    expect((await outline.boundingBox())?.y).toBeCloseTo((frameBox?.y ?? 0) + rangeTop, 0)
+    await passage.evaluate(() => window.scrollTo(0, 0))
     const cutover = page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' })
     await cutover.click()
     await expect(cutover).toHaveAttribute('aria-pressed', 'true')

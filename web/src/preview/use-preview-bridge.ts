@@ -19,8 +19,10 @@ type Measurement = {
   results: Map<string, TargetGeometry>
   batch: MeasurementTarget[]
   request: string
+  outline?: Box[]
+  outlineInvalidated?: true
 }
-type Geometry = { key: string, results: ReadonlyMap<string, TargetGeometry> }
+type Geometry = { key: string, results: ReadonlyMap<string, TargetGeometry>, outline?: Box[] }
 
 const initialPhase: Phase = { state: 'loading' }
 const noGeometry = new Map<string, TargetGeometry>()
@@ -145,7 +147,8 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   function sendBatch(active: Measurement) {
     clearTimeout(batchTimeout.current)
     if (!active.remaining.length) {
-      setGeometry({ key: active.key, results: active.results })
+      setGeometry({ key: active.key, results: active.results,
+        outline: active.outlineInvalidated ? undefined : active.outline })
       measurement.current = null
       if (measureAgain.current) {
         measureAgain.current = false
@@ -284,6 +287,8 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
         if (mode === 'element' && !active.modeRequest) events.onPick(msg.target)
         break
       case 'geometry-dirty':
+        if (measurement.current) measurement.current.outlineInvalidated = true
+        setGeometry(previous => previous?.outline ? { ...previous, outline: undefined } : previous)
         scheduleMeasurement(90)
         break
       case 'geometry': {
@@ -292,7 +297,10 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
             current.batch.length !== msg.results.length) break
         current.batch.forEach((entry, index) => {
           const result = msg.results[index]
-          if (result && (!result.outline || entry.outline)) current.results.set(entry.thread, result)
+          if (!result) return
+          const { outline, ...pin } = result
+          current.results.set(entry.thread, pin)
+          if (entry.outline && !current.outlineInvalidated) current.outline = outline
         })
         sendBatch(current)
         break
@@ -329,9 +337,10 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     setReload(value => value + 1)
   }
 
+  const currentGeometry = !closed && phase.state === 'ready' && geometry?.key === geometryKey ? geometry : undefined
   return {
-    attachment, changeMode, closed, close: () => setClosed(true), frame, generation, highlight,
-    geometry: !closed && phase.state === 'ready' && geometry?.key === geometryKey ? geometry.results : noGeometry,
+    attachment, attachmentOutline: currentGeometry?.outline, changeMode, closed, close: () => setClosed(true),
+    frame, generation, highlight, geometry: currentGeometry?.results ?? noGeometry,
     loaded, mode, modePending: modeTransition.pending, observe, phase, reload: reloadPreview, reveal, selection, sessionId,
   }
 }
