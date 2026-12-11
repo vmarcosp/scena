@@ -4,7 +4,7 @@
 
 ## Context
 
-Authors need to keep, copy, and run an artifact outside Scena. The artifact range includes documents, clickable explanations, mockups, and small interactive tools. Standalone HTML and Astro output both worked in the same review preview. [Authoring comparison](../../product/artifact-authoring.md#portable-output)
+Authors need to keep, copy, and run an artifact outside Scena. The artifact range includes documents, clickable explanations, mockups, and small interactive tools. Standalone HTML and Astro output both worked in the same review preview. The Astro default build used a separate stylesheet, so the page lost its styling when copied alone. Inlining the stylesheet and script made the copy portable.
 
 ## Decision
 

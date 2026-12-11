@@ -13,7 +13,7 @@ Ship one Rust binary that runs the CLI and serves the React review UI. Start wit
 
 This milestone is ready when an author completes that loop on a real proposal using their usual agent, can comment on an unmarked element and a passage, and can copy the resulting HTML and use its main interaction offline. [Review interface](review-ui.md) · [Architecture](../architecture/readme.md)
 
-The local review run is complete. The [implementation record](../delivery/local-review/implementation.md) covers the installed loop and general Inspect. The [architecture tour comments](../delivery/local-review/implementation.md#architecture-tour-comments) record the operator’s feedback.
+The local review workflow shipped in v0.1.0. Try it with [the example artifact](../../README.md#start-a-review).
 
 ## 2. Share one review by link
 

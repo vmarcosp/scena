@@ -25,9 +25,7 @@ An authored anchor is an optional promise about one target. Keep its ID when the
 
 ## Portable output
 
-We built the same migration memo and rollout simulator in standalone HTML and Astro. Both versions passed desktop and mobile Chromium checks. Both simulators worked as offline copies and accepted a comment on the health gate in the first review prototype.
-
-Astro’s default build loaded a separate stylesheet. The simulator lost its styling when we copied the HTML alone. Inlining the CSS and script produced a portable file. The compared layouts differed and we did not measure comparable authoring effort. We ship standalone HTML starters so authors can edit and open them without a build step. Authors who use a generator can verify the export by opening a copy of the HTML offline.
+If you generate HTML, inline the styles and scripts and embed the assets. Copy the exported HTML to another folder and open it offline. Check the styling and the main interaction there. [Portable HTML decision](../architecture/adr/0001-portable-html.md)
 
 ## What the skill teaches
 

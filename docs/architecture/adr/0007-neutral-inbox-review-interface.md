@@ -14,4 +14,4 @@ Amber builds on the Graphite layout with warm black surfaces, Instrument Sans, a
 
 ## Consequences
 
-The [design system](../../../DESIGN.md), [review behavior](../../product/review-ui.md), and [Neutral Inbox prototype](../../design/neutral-inbox/readme.md) document the current interface and the original layout decision. Local replies use the same review authority as comments. Preview isolation and review authority follow [ADR 0003](0003-isolated-preview.md) and [ADR 0005](0005-deployment-modes.md).
+The [design system](../../../DESIGN.md) and [review interface](../../product/review-ui.md) describe the current behavior. Local replies use the same review authority as comments. Preview isolation and review authority follow [ADR 0003](0003-isolated-preview.md) and [ADR 0005](0005-deployment-modes.md).

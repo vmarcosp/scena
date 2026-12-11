@@ -2,18 +2,18 @@
 
 A reviewer should be able to point to what they mean. A comment keeps the target or quote with its conversation. Opening the thread takes the reviewer back to the same context when Scena can still find it.
 
-The desktop toolbar keeps **Browse**, **Comment**, **Threads**, and **Preview options** visible at the bottom. The mobile toolbar expands on demand. Scena follows the system theme until you choose a theme in desktop **Preview options** or the mobile header. Scena remembers the setting for this browser and review origin. The artifact keeps its own appearance. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
+The artifact fills the viewport. The floating toolbar holds **Comment**, **Threads**, and **Preview options**. Use the chevron to collapse it to a single button centered at the bottom. The toolbar starts open on desktop and collapsed on mobile. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
 
-Set an optional display name when opening a review. Use **Preview options** to change the name, check the desktop preview revision, or reload the preview. The browser remembers the name for the same review origin.
+Set an optional display name when opening a review. In **Preview options**, you can change the name or controls theme, check the revision, and reload the preview. Scena follows the system theme until you choose one. It remembers the name and theme for this browser and review origin. The artifact keeps its own appearance.
 
 ## Use the artifact and select a target
 
 With Comment mode off, the artifact behaves like an ordinary web page. The reviewer can use its controls, step through a diagram, scroll, or copy text.
 
-1. Turn on **Comment**. Scena draws a translucent blue highlight and a label on the best visible target under the pointer. The highlight moves between targets, or snaps to each one when reduced motion is on. A heading, paragraph, or diagram shape can be selected inside a larger section. A button's icon selects the button itself.
+1. Click or tap **Comment** to turn it on. With a keyboard, use Tab to reach the button and Enter or Space to activate it. Scena draws a translucent blue highlight and a label on the best visible target under the pointer. The highlight moves between targets, or snaps to each one when reduced motion is on. A heading, paragraph, or diagram shape can be selected inside a larger section. A button's icon selects the button itself.
 2. Click, tap, or press Enter on a focusable target to open the comment draft. The click selects the target while Comment mode is active. Scroll gestures continue to work.
 3. To comment on a passage, drag across the text or use the native touch selection handles, then choose **Comment**. On touch, use **Pick text** if the handles are hard to reach. Scena keeps the quote and outlines each line it can measure.
-4. Press Escape to leave Comment mode and return focus to the toolbar. Turning Comment mode off restores the artifact’s normal controls.
+4. Select **Comment** again or press Escape to leave Comment mode. Focus returns to **Comment**, and the artifact’s controls work normally.
 
 In the comment field, press **Enter** or select **Post comment** to post. Press **Shift+Enter** to add a line break. Posting closes the draft. On mobile, it also collapses the toolbar.
 
@@ -43,7 +43,7 @@ On desktop, the artifact fills the viewport. The Inbox and comment draft open ov
 
 Keep a thread attached when the revised artifact still provides enough evidence for its target. If several targets match, preserve the original label or quote and show **Needs review**. If the target disappears, show **Target removed**. Keep the draft text through revisions and ask the reviewer to pick a target in the current revision when necessary. [Selector evidence and resolution](../architecture/readme.md#comment-anchors)
 
-## What we need to verify in the implementation
+## Review checks
 
 - Pick a nested control, unmarked element, multiline passage, and SVG node without activating the artifact.
 - Verify tap, scroll, native selection handles, keyboard focus, and Escape in Chromium and on iOS Safari.

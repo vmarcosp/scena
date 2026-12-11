@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Reviews fill the viewport on desktop and mobile. The bottom toolbar collapses to a chevron.
+- Comment toggles target selection. Press Escape to return to the artifact controls.
+- Preview options holds the controls theme and revision on both layouts.
+
 ## v0.1.1
 
 - Desktop reviews give the artifact the full viewport. Browse, Comment, and Threads float at the bottom.

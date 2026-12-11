@@ -16,8 +16,6 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-![The River Returns, an illustrated riverfront proposal open in Scena with a review comment on the floodable steps.](docs/examples/the-river-returns-review.webp)
-
 Open a proposal, prototype, or dashboard in Scena and use it in the browser.
 Select a passage or control, leave a comment, and give your agent the thread reference.
 Scena refreshes the open review when the file changes.
@@ -47,15 +45,15 @@ See the [installation guide](docs/misc/howto-install.md) for platform requiremen
 
 ## Start a review
 
-Open an HTML file you already have, or download the riverfront proposal above:
+Open an HTML file you already have, or download the example, *The River Returns*.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/vmarcosp/scena/main/docs/examples/the-river-returns.html
 scena open ./the-river-returns.html
 ```
 
-Try the controls in the artifact. Choose **Comment** in the review toolbar
-and select a target. Copy the thread reference and send it to your agent
+Try the controls in the artifact. Use the bottom chevron to expand the toolbar
+if it is collapsed. Choose **Comment** and select a target. Copy the thread reference and send it to your agent
 with the change you want. Restart your agent after installing the Scena skill
 so it can look up the thread.
 

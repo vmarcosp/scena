@@ -16,12 +16,12 @@ An author can step through a migration diagram, comment on the cutover step, and
 
 ## Operating Context
 
-The local review runs on the author's machine. The author opens an artifact with `/scena` and asks their usual agent to answer a comment, propose a change, or edit the artifact. Scena reloads the open review when the files change. [Local review implementation](docs/delivery/local-review/implementation.md)
+The local review runs on the author's machine. The author opens an artifact with `/scena` and asks their usual agent to answer a comment, propose a change, or edit the artifact. Scena reloads the open review when the files change. [Local review guide](docs/misc/howto-local-review.md)
 
 ## Capabilities and Constraints
 
 - Artifact files and local review comments stay on the author's machine. The author can copy or version the files and open the artifact outside Scena.
-- Browse mode preserves the artifact's normal interactions. Inspect mode lets the reviewer attach a comment to a rendered element or a passage of text.
+- The artifact's controls work by default. Comment mode lets the reviewer attach a comment to an element or a passage.
 - When a revision removes a target or makes it ambiguous, keep the thread and its original context available.
 - The review shell leaves the artifact in control of its own layout, type, colors, and color scheme. [Review interface](docs/product/review-ui.md)
 - Browser-link sharing and team-hosted reviews are roadmap milestones. [Roadmap](docs/product/roadmap.md)

@@ -12,4 +12,4 @@ Use Linen for the Scena shell. The light frame is `#EEECE4`, primary text is `#2
 
 ## Consequences
 
-Tokens and chrome belong to the review interface. The starters still take their cues from the artifact’s subject. Test the shell against light and dark content, including outline contrast, visible focus, and touch controls. The brand can come after we validate the interaction. [Review mockups and tokens](../visual/mockups.html) · [UI specification](../../product/review-ui.md)
+Tokens and chrome belong to the review interface. The starters still take their cues from the artifact’s subject. Test the shell against light and dark content, including outline contrast, visible focus, and touch controls. The brand can come after we validate the interaction. [Current review interface](../../product/review-ui.md)

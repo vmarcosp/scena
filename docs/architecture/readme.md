@@ -69,4 +69,4 @@ Treat a review as having one server responsible for its state. The same preview,
 
 The installed skill and CLI passed a real two-conversation Codex walkthrough. Chromium covered general element and text picking. The implementation record captures the operator review and the remaining Safari device checks. Peer invites and private-network publishing are available. Team sign-in and local review transfer are the next milestones. [Roadmap](../product/roadmap.md)
 
-See the [accepted decisions](adr/readme.md) and the [local review implementation](../delivery/local-review/implementation.md).
+See the [architecture decisions](adr/readme.md) and the [local review guide](../misc/howto-local-review.md).

@@ -68,7 +68,7 @@ Describe what a person can do with an artifact. Start with a familiar object, su
 | Artifact | The document or interactive work under review. | Open the migration proposal. |
 | Review | The place where people see the artifact and discuss it. | Share the review with your team. |
 | Thread | A comment and its replies, tied to a part of the artifact. | Reply to the thread on the cutover step. |
-| Browse and Inspect | The named review modes. Browse uses the artifact. Inspect lets people select a review target. | Use Inspect to comment on the diagram. |
+| Comment | The toolbar control that starts or stops target selection. | Turn on Comment and select the diagram. |
 
 For a short product description, use “Scena is a local-first tool for making and reviewing portable artifacts with coding agents.” For longer copy, show a concrete review, including what the person opens and the change they want to make.
 

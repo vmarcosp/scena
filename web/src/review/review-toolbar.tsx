@@ -17,20 +17,17 @@ type ReviewToolbarProps = {
   phone: boolean
   expanded: boolean
   revision?: string
-  browseButton: RefObject<HTMLButtonElement | null>
   inspectButton: RefObject<HTMLButtonElement | null>
   expandButton: RefObject<HTMLButtonElement | null>
   threadsButton: RefObject<HTMLButtonElement | null>
   optionsButton: RefObject<HTMLButtonElement | null>
   drawer: boolean
-  browsing: boolean
   composing: boolean
   openCount: number
   canWrite: boolean
   canPick: boolean
   hasDraft: boolean
   onExpand: () => void
-  onBrowse: () => void
   onThreads: () => void
   onIdentity: () => void
   onInspect: () => void
@@ -52,21 +49,19 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
   }
 }
 
-export function ReviewToolbar({ bridge, phone, expanded, revision, browseButton, inspectButton, expandButton,
-                                threadsButton, optionsButton, drawer, browsing, composing, openCount, canWrite, canPick, hasDraft,
-                                onExpand, onBrowse, onThreads, onIdentity, onInspect, onText, onResume }: ReviewToolbarProps) {
+export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
+                                threadsButton, optionsButton, drawer, composing, openCount, canWrite, canPick, hasDraft,
+                                onExpand, onThreads, onIdentity, onInspect, onText, onResume }: ReviewToolbarProps) {
   const { theme, choose } = useReviewTheme()
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const inspecting = bridge.mode !== 'browse'
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
   return <footer aria-label="Review controls" data-review-occluder data-reveal-boundary
     className="review-toolbar pointer-events-auto flex shrink-0 items-center text-[.875rem]">
-    <div className="review-toolbar-tools" inert={!expanded}>
+    <div id="review-toolbar-tools" className="review-toolbar-tools" inert={!expanded}>
       <div className="flex min-w-0 items-center gap-0.5 whitespace-nowrap [&>*]:max-w-none [&>*]:shrink-0">
-        {!phone && <IconButton ref={browseButton} icon="browse" label="Browse" aria-pressed={browsing}
-          className="px-2.5" onClick={onBrowse}>Browse</IconButton>}
         <IconButton ref={inspectButton} icon="comment" label="Comment" tooltip={phone ? 'Comment' : undefined} aria-pressed={inspecting || composing}
-          aria-busy={bridge.modePending} disabled={!canPick && !inspecting} className="min-[360px]:px-2" onClick={onInspect}>
+          aria-busy={bridge.modePending} disabled={!canPick && !inspecting && !composing} className="min-[360px]:px-2" onClick={onInspect}>
           <span className="hidden min-[360px]:inline">Comment</span>
         </IconButton>
         {inspecting && <IconButton icon="text" label="Pick text" tooltip="Pick text"
@@ -86,9 +81,9 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, browseButton,
             <Menu.Positioner side="top" align="end" sideOffset={6} className="z-20">
               <Menu.Popup className={menuPopup}>
                 {!canWrite && <div className="px-2.5 py-1 text-xs text-muted">{readOnly ? 'Read-only access' : 'Reviewer access'}</div>}
-                {!phone && <Menu.Item className={menuItem} onClick={() => choose(nextTheme)}>
+                <Menu.Item className={menuItem} onClick={() => choose(nextTheme)}>
                   {nextTheme === 'dark' ? 'Dark controls' : 'Light controls'}
-                </Menu.Item>}
+                </Menu.Item>
                 {!guest && !readOnly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
                 {hosted && <Menu.Item className={menuItem} onClick={() => { location.href = '/' }}>All reviews</Menu.Item>}
                 {hosted && <Menu.Item className={menuItem} onClick={() => { location.href = '/api' + location.pathname + '/export' }}>Download HTML</Menu.Item>}
@@ -98,7 +93,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, browseButton,
                 {!bridge.closed && <Menu.Item className={menuItem} onClick={bridge.close}>
                   Close preview
                 </Menu.Item>}
-                {!phone && revision && <div className="px-2.5 py-1 text-xs text-muted" title={revision}>
+                {revision && <div className="px-2.5 py-1 text-xs text-muted" title={revision}>
                   Revision <span aria-hidden="true">{revision.slice(0, 8)}</span><span className="sr-only">{revision}</span>
                 </div>}
               </Menu.Popup>
@@ -107,10 +102,10 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, browseButton,
         </Menu.Root>
       </div>
     </div>
-    {phone && <IconButton ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
-      onClick={onExpand} aria-expanded={expanded} className={expanded ? 'review-toolbar-toggle' :
+    <IconButton ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
+      onClick={onExpand} aria-expanded={expanded} aria-controls="review-toolbar-tools" className={expanded ? 'review-toolbar-toggle' :
         'w-12 items-end border-0 pb-0 enabled:hover:bg-transparent [&>svg]:h-[21px] [&>svg]:w-11 [&>svg]:rounded-t-control ' +
         '[&>svg]:border [&>svg]:border-solid [&>svg]:border-border [&>svg]:bg-panel [&>svg]:px-3 ' +
-        'hover:[&>svg]:bg-active motion-safe:[&>svg]:transition-colors'} />}
+        'hover:[&>svg]:bg-active motion-safe:[&>svg]:transition-colors'} />
   </footer>
 }
