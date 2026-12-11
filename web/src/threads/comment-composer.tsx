@@ -40,7 +40,7 @@ type ComposerOptions = {
   name?: string
   pick: Pick | null
   clearPick: () => void
-  onPosted: (thread: string | null, sentToAgent: boolean) => void
+  onPosted: (sentToAgent: boolean) => void
   refresh: () => Promise<unknown>
   reportUnavailable: () => void
 }
@@ -77,11 +77,12 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
         setNotice('Could not save the comment.')
         if (response.status >= 400 && response.status < 500) update(() => ({ body, sendToAgent }))
       } else {
-        const next: unknown = await response.json()
+        const receipt: unknown = await response.json()
+        if (!isRecord(receipt) || typeof receipt.thread !== 'string') throw Error('Invalid comment receipt')
         update(() => emptyDraft)
         clearPick()
         await refresh().catch(reportUnavailable)
-        onPosted(isRecord(next) && typeof next.thread === 'string' ? next.thread : null, payload.send_to_agent === true)
+        onPosted(payload.send_to_agent === true)
       }
     } catch {
       setNotice('Submission unconfirmed. Retry this comment.')
@@ -135,7 +136,13 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
       <textarea id="comment-body" aria-describedby={excess > 0 ? 'comment-limit' : undefined} aria-invalid={excess > 0}
         className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}
         value={body} readOnly={readOnly} rows={2}
-        placeholder="What should change?" onChange={event => setBody(event.target.value)} />
+        placeholder="What should change?" onChange={event => setBody(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
+            event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+          event.preventDefault()
+          if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
+        }} />
       {excess > 0 && <small id="comment-limit" className="block text-muted">
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}

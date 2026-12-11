@@ -14,6 +14,8 @@ const glyphs = {
   threads: 'M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5',
   up: 'm6 15 6-6 6 6',
   down: 'm6 9 6 6 6-6',
+  maximize: 'M8 4H4v4m12-4h4v4M4 16v4h4m12 0h4v-4',
+  minimize: 'M4 8h4V4m12 4h-4V4M4 16h4v4m12-4h-4v4',
   left: 'm14 6-6 6 6 6',
   right: 'm10 6 6 6-6 6',
   close: 'm6 6 12 12M18 6 6 18',

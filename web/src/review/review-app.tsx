@@ -74,11 +74,13 @@ export function ReviewApp() {
     name: identity.name,
     pick: validPick,
     clearPick: () => setPick(null),
-    onPosted: (id, sentToAgent) => {
+    onPosted: sentToAgent => {
       setNotice(sentToAgent ? 'Comment posted and queued for an agent.' : 'Comment posted.')
-      setView(previous => previous.page === 'compose'
-        ? id ? { page: 'conversation', thread: id } : { page: 'list' }
-        : previous)
+      if (priorView.current.page !== 'compose') return
+      opener.current = null
+      setSize('medium')
+      setExpanded(false)
+      setView({ page: 'closed' })
     },
     refresh, reportUnavailable,
   })

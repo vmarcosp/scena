@@ -15,6 +15,8 @@ With Comment mode off, the artifact behaves like an ordinary web page. The revie
 3. To comment on a passage, drag across the text or use the native touch selection handles, then choose **Comment**. On touch, use **Pick text** if the handles are hard to reach. Scena keeps the quote and outlines each line it can measure.
 4. Press Escape to leave Comment mode and return focus to the toolbar. Turning Comment mode off restores the artifact’s normal controls.
 
+In the comment field, press **Enter** or select **Post comment** to post. Press **Shift+Enter** to add a line break. When the comment posts, the drawer closes and the toolbar collapses.
+
 ## Follow a conversation
 
 The toolbar’s **Threads** control shows the number of open threads. When the Inbox opens, show search, Open and Resolved filters, and excerpts that help the reviewer choose a thread. Show numbered pins for visible open threads. Skip pins covered by review chrome. The list still reaches threads below the fold or with missing targets.

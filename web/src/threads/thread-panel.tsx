@@ -92,7 +92,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
         {!guest && !readOnly && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
         <ThreadActions {...pane} canWrite={canWrite} container={modal ? drawerRef : undefined} />
       </>}
-      {modal && <IconButton icon={size === 'expanded' ? 'down' : 'up'}
+      {modal && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
         label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
         onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
       <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
@@ -126,11 +126,11 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
         placeholder="Search threads…" autoComplete="off" value={query} onChange={event => onQuery(event.target.value)} />
     </label>
     <div role="group" aria-label="Thread status" className="mb-1 flex items-center gap-3 border-0 border-b border-solid border-border">
-      <ReviewButton className="inbox-filter px-1" aria-pressed={filter === 'open'} onClick={() => onFilter('open')}>
-        Open <span className="ml-1 rounded-control bg-active px-1.5 py-0.5 text-xs tabular-nums text-muted">{openCount}</span>
+      <ReviewButton className="inbox-filter rounded-b-none px-1" aria-pressed={filter === 'open'} onClick={() => onFilter('open')}>
+        Open <span className="ml-1 text-xs tabular-nums text-muted">{openCount}</span>
       </ReviewButton>
-      <ReviewButton className="inbox-filter px-1" aria-pressed={filter === 'resolved'} onClick={() => onFilter('resolved')}>
-        Resolved <span className="ml-1 rounded-control bg-active px-1.5 py-0.5 text-xs tabular-nums text-muted">{threads.length - openCount}</span>
+      <ReviewButton className="inbox-filter rounded-b-none px-1" aria-pressed={filter === 'resolved'} onClick={() => onFilter('resolved')}>
+        Resolved <span className="ml-1 text-xs tabular-nums text-muted">{threads.length - openCount}</span>
       </ReviewButton>
     </div>
     {matches.length ? <ul className="m-0 list-none p-0">

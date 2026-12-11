@@ -251,17 +251,6 @@
     font-variation-settings: "SOFT" 85, "WONK" 1;
     letter-spacing: -.025em;
   }
-  .inbox-filter {
-    border-radius: 5px 5px 0 0;
-    font-size: .875rem;
-    font-weight: 650;
-  }
-  .inbox-filter[aria-pressed="true"] {
-    background-color: transparent;
-    border-color: transparent transparent var(--margin-accent);
-    box-shadow: inset 0 -1px var(--margin-accent);
-  }
-
   @keyframes drawer-enter {
     from { opacity: 0; }
     to { opacity: 1; }
@@ -333,6 +322,17 @@
     background-color: var(--margin-pressed);
     transition-duration: 70ms;
   }
+  .review-button.inbox-filter {
+    color: var(--margin-muted);
+    font-size: .875rem;
+    font-weight: 650;
+  }
+  .review-button.inbox-filter:enabled:is(:hover, :active, [aria-pressed="true"]) {
+    background-color: transparent;
+    color: var(--margin-text);
+  }
+  .review-button.inbox-filter[aria-pressed="true"] { border-bottom-color: var(--margin-focus); }
+
   .review-button[aria-busy="true"] { cursor: progress; }
   .review-button:is(:disabled, [data-disabled]) {
     cursor: not-allowed;
