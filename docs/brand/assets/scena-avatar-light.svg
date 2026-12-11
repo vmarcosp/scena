@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <title>Scena avatar — light</title>
+  <defs>
+    <linearGradient id="dobra" gradientUnits="userSpaceOnUse" x1="112" y1="139" x2="209" y2="177">
+      <stop stop-color="#593628" stop-opacity=".84" />
+      <stop offset=".53" stop-color="#593628" stop-opacity=".47" />
+      <stop offset="1" stop-color="#593628" stop-opacity=".045" />
+    </linearGradient>
+    <clipPath id="contorno-da-fita" clipPathUnits="userSpaceOnUse">
+      <path d="M90 0H406C424 0 434 17 425 33L351 156C343 170 327 170 319 156L280 89Q275 80.5 265 80.5H180C171.5 80.5 167.5 86 171.5 93L207 154C214 166 205.5 180 192 180H90A90 90 0 0 1 90 0Z" />
+    </clipPath>
+  </defs>
+  <rect width="192" height="192" fill="#F7EFE2" />
+  <g id="simbolo" fill="#593628" transform="translate(40.75 51) scale(.25)">
+    <g clip-path="url(#contorno-da-fita)">
+      <path d="M163.6 79.75H220V181H105.3Z" fill="url(#dobra)" />
+      <path d="M-2 -2H444V182H240V80H164L106.4 181H-2Z" />
+    </g>
+    <g transform="rotate(180 221 180)" clip-path="url(#contorno-da-fita)">
+      <path d="M163.6 79.75H220V181H105.3Z" fill="url(#dobra)" />
+      <path d="M-2 -2H444V182H240V80H164L106.4 181H-2Z" />
+    </g>
+  </g>
+</svg>

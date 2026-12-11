@@ -12,6 +12,7 @@
 | [Local review implementation](delivery/local-review/implementation.md) | What shipped, how to run it, and what passed verification. |
 | [Local review design](delivery/local-review/design.md) | Initial commands, boundaries, data, and implementation slices. |
 | [Artifact authoring](product/artifact-authoring.md) | The two starters, what authors can change, and what the Scena skill teaches. |
+| [Brandbook](brand/readme.md) · [Interactive brandbook](brand/brandbook.html) | Approved artwork, light and dark variants, and usage guidance. |
 | [Review interface](product/review-ui.md) | Amber, Inspect, Inbox, and pin behavior. |
 | [Neutral Inbox prototype](design/neutral-inbox/readme.md) | Runnable reference for the original Inbox layout. |
 | [Neutral Inbox implementation](design/neutral-inbox/implementation-plan.md) | Delivery plan, runtime contracts, and verification for the approved design. |

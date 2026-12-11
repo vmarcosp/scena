@@ -85,6 +85,8 @@ components:
 
 Amber styles the review controls. The artifact fills the viewport and controls its own type, colors, layout, and color scheme.
 
+The [Scena brandbook](docs/brand/readme.md) defines the signature, brand palette, and typography for branded materials.
+
 Use the toolbar to inspect the artifact or open the Inbox. Pins and Inbox rows open the same conversation. [Decision](docs/architecture/adr/0007-neutral-inbox-review-interface.md) · [Review behavior](docs/product/review-ui.md)
 
 ## Colors
