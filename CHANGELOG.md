@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1
+
+- Desktop reviews give the artifact the full viewport. Browse, Comment, and Threads float at the bottom.
+- The Inbox and conversations float over the artifact. Opening them keeps the artifact's size and scroll position.
+- Preview options holds the review theme and the current revision on desktop.
+
 ## v0.1.0
 
 First public release of Scena. Download the CLI for Linux or macOS on x86-64 or ARM64.
