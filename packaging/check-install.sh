@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Exercise the public installer against a locally built release archive.
+set -euo pipefail
+
+archive=$1
+archive_name=${archive##*/}
+if [[ ! $archive_name =~ ^scena-([0-9]+\.[0-9]+\.[0-9]+)-(linux|macos)-(x86_64|aarch64)\.tar\.gz$ ]]; then
+  printf 'Unexpected release archive name: %s\n' "$archive_name" >&2
+  exit 1
+fi
+version=${BASH_REMATCH[1]}
+work=$(mktemp -d "${TMPDIR:-/tmp}/scena-check-install.XXXXXXXX")
+export SCENA_BIN_DIR="$work/bin"
+export SCENA_SKILLS_DIR="$work/skills"
+export SCENA_PROFILE="$work/profile"
+export SCENA_TEST_TAG="v$version"
+export SCENA_TEST_ASSET="$archive_name"
+export SCENA_TEST_RELEASE="$work/release"
+unset SCENA_REF
+
+cleanup() {
+  if [[ -x "$SCENA_BIN_DIR/scena" ]]; then
+    "$SCENA_BIN_DIR/scena" stop >/dev/null 2>&1 || true
+  fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+mkdir -p "$SCENA_TEST_RELEASE" "$SCENA_SKILLS_DIR/other" "$work/mock" "$work/managed"
+cp "$archive" "$SCENA_TEST_RELEASE/"
+(
+  cd "$SCENA_TEST_RELEASE"
+  if [[ $(uname -s) = Darwin ]]; then
+    shasum -a 256 "$archive_name"
+  else
+    sha256sum "$archive_name"
+  fi
+) > "$SCENA_TEST_RELEASE/SHA256SUMS"
+cp "$SCENA_TEST_RELEASE/SHA256SUMS" "$work/good-checksums"
+touch "$work/managed/keep" "$SCENA_SKILLS_DIR/other/keep"
+ln -s "$work/managed" "$SCENA_SKILLS_DIR/scena"
+cat > "$work/mock/curl" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+output=''
+url=''
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    -o) output=$2; shift ;;
+    -w|--retry) shift ;;
+    https://*) url=$1 ;;
+    -*) ;;
+    *) exit 2 ;;
+  esac
+  shift
+done
+base=https://github.com/vmarcosp/scena/releases
+case "$url" in
+  "$base/latest") printf '%s/tag/%s' "$base" "$SCENA_TEST_TAG" ;;
+  "$base/download/$SCENA_TEST_TAG/$SCENA_TEST_ASSET"|"$base/download/$SCENA_TEST_TAG/SHA256SUMS")
+    cp "$SCENA_TEST_RELEASE/${url##*/}" "$output"
+    ;;
+  *) printf 'Unexpected URL: %s\n' "$url" >&2; exit 1 ;;
+esac
+MOCK
+chmod +x "$work/mock/curl"
+
+install_scena() {
+  PATH="$work/mock:$PATH" NO_COLOR=1 bash ./install.sh "$@"
+}
+
+install_scena
+test "$("$SCENA_BIN_DIR/scena" --version)" = "scena $version"
+test -L "$SCENA_SKILLS_DIR/scena"
+test -f "$work/managed/keep"
+
+if install_scena --with-skill > "$work/symlink-error" 2>&1; then
+  printf 'Installer replaced a managed symlink.\n' >&2
+  exit 1
+fi
+grep -q 'Skill destination is a symlink' "$work/symlink-error"
+test -L "$SCENA_SKILLS_DIR/scena"
+
+cp "$SCENA_BIN_DIR/scena" "$work/original-binary"
+printf '%064d  %s\n' 0 "$archive_name" > "$SCENA_TEST_RELEASE/SHA256SUMS"
+if install_scena > "$work/checksum-error" 2>&1; then
+  printf 'Installer accepted an invalid checksum.\n' >&2
+  exit 1
+fi
+grep -q 'Checksum verification failed' "$work/checksum-error"
+cmp "$work/original-binary" "$SCENA_BIN_DIR/scena"
+test -L "$SCENA_SKILLS_DIR/scena"
+cp "$work/good-checksums" "$SCENA_TEST_RELEASE/SHA256SUMS"
+
+rm -- "$SCENA_SKILLS_DIR/scena"
+mkdir "$SCENA_SKILLS_DIR/scena"
+touch "$SCENA_SKILLS_DIR/scena/obsolete"
+SCENA_REF="$SCENA_TEST_TAG" install_scena --with-skill
+test ! -e "$SCENA_SKILLS_DIR/scena/obsolete"
+test -f "$SCENA_SKILLS_DIR/other/keep"
+skill="$SCENA_SKILLS_DIR/scena"
+cmp .agents/skills/scena/SKILL.md "$skill/SKILL.md"
+cmp .agents/skills/scena/assets/document/index.html "$skill/assets/document/index.html"
+cmp .agents/skills/scena/assets/interactive/index.html "$skill/assets/interactive/index.html"
+
+cp tests/fixtures/proposal.html "$work/proposal.html"
+"$SCENA_BIN_DIR/scena" open "$work/proposal.html" --no-browser > "$work/open"
+grep -q '^Review URL http://' "$work/open"
+"$SCENA_BIN_DIR/scena" stop
+printf 'Installation and local review passed for %s.\n' "$archive_name"

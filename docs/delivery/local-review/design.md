@@ -20,7 +20,7 @@ It installs the binary in `~/.local/bin`. With `--with-skill`, it also installs 
 in `~/.agents/skills`. Otherwise, a skill manager handles skill installation and updates.
 Repeating the command with the same options updates the selected components.
 Linux and macOS support native x86-64 and ARM64 builds.
-Build dependencies remain user-managed. See the [installation instructions](../../../README.md#install-or-update).
+Build dependencies remain user-managed. See the [installation instructions](../../../README.md#install).
 
 Package the compiled review UI with the Rust deliverable so the installed user needs the binary and skill. The build pipeline runs Vite before packaging Rust assets. A clean profile needs one install path and a way to discover the binary through the skill.
 

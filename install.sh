@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Install or update Scena from source. Compatible with macOS Bash 3.2.
+# Install or update Scena from a GitHub release. Compatible with macOS Bash 3.2.
 set -euo pipefail
 
-# Keep build output in a log; show it automatically if a step fails.
 reset='' bold='' cyan='' green='' red=''
 if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-dumb} != dumb ]]; then
   reset=$'\033[0m' bold=$'\033[1m' cyan=$'\033[36m'
@@ -14,9 +13,8 @@ usage() {
   cat <<'HELP'
 Usage: bash install.sh [--with-skill] [--help]
 
-Install or update Scena from the latest main branch, built on this machine.
+Install or update Scena from a GitHub release.
 Installs the binary only by default.
-Requires Git, Rust 1.98+, Node.js (22.12+), npm, and a C toolchain.
 
 Options:
   --with-skill     Also install or update the global Scena skill
@@ -25,8 +23,8 @@ Options:
 Environment:
   SCENA_BIN_DIR     Binary destination (default: ~/.local/bin)
   SCENA_SKILLS_DIR  Skills parent directory for --with-skill (default: ~/.agents/skills)
-  SCENA_REF         Git branch or tag (default: main)
-  NO_COLOR         Disable colors
+  SCENA_REF         Release tag, such as v0.1.0 (default: latest)
+  NO_COLOR          Disable colors
 HELP
 }
 with_skill=false
@@ -39,30 +37,43 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-printf '\n  %sScena%s\n  Build locally. Review anywhere.\n\n' "$bold" "$reset"
+printf '\n  %sScena%s\n' "$bold" "$reset"
 case $(uname -s) in
-  Linux) platform=Linux ;;
-  Darwin) platform=macOS ;;
+  Linux) platform=linux; checksum=(sha256sum) ;;
+  Darwin) platform=macos; checksum=(shasum -a 256) ;;
   *) fail 'Supported systems: Linux and macOS.' ;;
 esac
 case $(uname -m) in
-  x86_64|arm64|aarch64) ;;
+  x86_64) architecture=x86_64 ;;
+  arm64|aarch64) architecture=aarch64 ;;
   *) fail 'Supported architectures: x86-64 and ARM64.' ;;
 esac
-for command in git cargo rustc node npm cc; do
-  command -v "$command" >/dev/null 2>&1 || fail "Missing $command. Install Git, Rust 1.98+, Node.js/npm, and a C toolchain first."
+for command in curl tar "${checksum[0]}"; do
+  command -v "$command" >/dev/null 2>&1 || fail "Missing $command."
 done
-node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 12) ? 0 : 1)' \
-  || fail 'Node.js 22.12 or newer is required.'
 
 bin_dir=${SCENA_BIN_DIR:-"$HOME/.local/bin"}
 skills_dir=${SCENA_SKILLS_DIR:-"$HOME/.agents/skills"}
-ref=${SCENA_REF:-main}
 [[ $bin_dir = /* ]] || fail 'SCENA_BIN_DIR must be an absolute path.'
 if $with_skill; then
   [[ $skills_dir = /* ]] || fail 'SCENA_SKILLS_DIR must be an absolute path.'
   [[ ! -L "$skills_dir/scena" ]] || fail "Skill destination is a symlink: $skills_dir/scena. Update it through its skill manager or choose SCENA_SKILLS_DIR."
 fi
+
+release_url=https://github.com/vmarcosp/scena/releases
+tag=${SCENA_REF:-latest}
+if [[ $tag = latest || $tag = main ]]; then
+  tag_url=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "$release_url/latest") \
+    || fail "Could not find the latest Scena release. See $release_url."
+  tag=${tag_url#"$release_url/tag/"}
+fi
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+  || fail "Expected a Scena release tag such as v0.1.0. See $release_url."
+version=${tag#v}
+package="scena-${version}-${platform}-${architecture}"
+archive="$package.tar.gz"
+download_url="$release_url/download/$tag"
+
 work=$(mktemp -d "${TMPDIR:-/tmp}/scena-install.XXXXXXXX")
 binary_stage=''
 skill_stage=''
@@ -75,54 +86,42 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-step=0
-run() {
-  step=$((step + 1))
-  printf '  %s[%s/4]%s %s\n' "$bold" "$step" "$reset" "$1"
-  shift
-  if ! "$@" >"$work/build.log" 2>&1; then
-    cat "$work/build.log" >&2
-    fail 'Installation failed. Existing installation stays available until the build succeeds.'
-  fi
-}
-info "$platform · $(uname -m) · $ref"
-printf '\n'
-run 'Fetch source' git clone --quiet --depth 1 --branch "$ref" -- https://github.com/vmarcosp/scena.git "$work/source"
-# Resolve both rustc and cargo from Scena's checkout, outside the caller's project.
-rust_minimum=$(sed -n 's/^rust-version = "\([^"]*\)".*/\1/p' "$work/source/Cargo.toml")
-if [[ -n $rust_minimum ]]; then
-  rust_release=$(cd "$work/source" && rustc --version) || fail 'Could not run rustc in the Scena checkout.'
-  read -r _ rust_version _ <<< "$rust_release"
-  rust_version=${rust_version%%-*}
-  IFS=. read -r rust_major rust_minor rust_patch <<< "$rust_version"
-  IFS=. read -r min_major min_minor min_patch <<< "$rust_minimum"
-  if (( rust_major < min_major ||
-        (rust_major == min_major && rust_minor < min_minor) ||
-        (rust_major == min_major && rust_minor == min_minor && ${rust_patch:-0} < ${min_patch:-0}) )); then
-    fail "Scena requires Rust $rust_minimum or newer (found $rust_version). Run rustup update stable or install a newer toolchain. If your project pins Rust, retry from your home directory."
-  fi
-fi
-run 'Build browser interface' bash -c 'cd "$1" && npm --prefix web ci && npm --prefix web run build' _ "$work/source"
-# A stable cache makes repeated updates faster, without retaining a source checkout.
-export CARGO_TARGET_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/scena/target"
-run 'Compile native binary (first build can take a few minutes)' bash -c 'cd "$1" && cargo build --locked --release' _ "$work/source"
-run 'Check binary' "$CARGO_TARGET_DIR/release/scena" --version
 
-mkdir -p "$bin_dir"
+info "Downloading $archive"
+curl -fsSL --retry 3 -o "$work/$archive" "$download_url/$archive" \
+  || fail "Could not download $archive. See $release_url."
+curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$download_url/SHA256SUMS" \
+  || fail "Could not download checksums for $tag."
+expected=$(awk -v archive="$archive" '$2 == archive { print $1 }' "$work/SHA256SUMS")
+actual=$("${checksum[@]}" "$work/$archive")
+[[ $expected =~ ^[0-9a-f]{64}$ && ${actual%% *} = "$expected" ]] \
+  || fail "Checksum verification failed for $archive."
+tar -xzf "$work/$archive" -C "$work" || fail "Could not extract $archive."
+binary="$work/$package/bin/scena"
+installed_version=$("$binary" --version) || fail "Could not run the Scena binary for $platform/$architecture."
+[[ $installed_version = "scena $version" ]] || fail "The archive did not contain Scena $version."
+
+mkdir -p -- "$bin_dir"
+[[ ! -d "$bin_dir/scena" ]] || fail "Binary destination is a directory: $bin_dir/scena."
 binary_stage=$(mktemp "$bin_dir/.scena.XXXXXXXX")
-install -m 755 "$CARGO_TARGET_DIR/release/scena" "$binary_stage"
+install -m 755 "$binary" "$binary_stage"
 if $with_skill; then
-  mkdir -p "$skills_dir"
+  skill="$work/$package/skills/scena"
+  for file in SKILL.md assets/document/index.html assets/interactive/index.html; do
+    [[ -f "$skill/$file" ]] || fail "The archive is missing skills/scena/$file."
+  done
+  mkdir -p -- "$skills_dir"
   skill_stage=$(mktemp -d "$skills_dir/.scena.XXXXXXXX")
-  cp -R "$work/source/.agents/skills/scena/." "$skill_stage/"
-  # Stage complete assets before replacing the existing skill and executable.
+  cp -R "$skill/." "$skill_stage/"
+  chmod 755 "$skill_stage"
+  [[ ! -L "$skills_dir/scena" ]] || fail "Skill destination is a symlink: $skills_dir/scena."
   rm -rf -- "$skills_dir/scena"
   mv -- "$skill_stage" "$skills_dir/scena"
   skill_stage=''
 fi
 mv -f -- "$binary_stage" "$bin_dir/scena"
 binary_stage=''
-printf '\n  %sInstalled %s%s\n' "$green" "$("$bin_dir/scena" --version)" "$reset"
+printf '\n  %sInstalled %s%s\n' "$green" "$installed_version" "$reset"
 printf '  Binary  %s\n' "$bin_dir/scena"
 if $with_skill; then
   printf '  Skill   %s/scena\n' "$skills_dir"
