@@ -1057,6 +1057,8 @@ async fn agent_watch_waits_for_scoped_requests_until_explicit_acknowledgement() 
         |review, thread: &Value| format!("{review}/{}", thread["thread"].as_str().unwrap());
     let event = |reference: &str| json!({"schema_version":1,"thread":reference});
 
+    let list = |review| parse(cli(&["list", review, "--json"]));
+    assert_eq!(list(review)["threads"], json!([]));
     let regular = post_json(&host, &route, &author, &input(), 200);
     let regular_ref = reference(review, &regular);
     assert!(!cli(&["ack", &regular_ref]).status.success());
@@ -1077,10 +1079,21 @@ async fn agent_watch_waits_for_scoped_requests_until_explicit_acknowledgement() 
         200,
     );
 
+    post_json(
+        &host,
+        &format!("{route}/{}/resolve", regular["thread"].as_str().unwrap()),
+        &author,
+        &json!({"if_status_version": regular["status_version"]}),
+        200,
+    );
+
     let watch_route = format!("/owner/reviews/{review}/threads/watch");
     post_json(&host, &watch_route, &author, &json!(null), 401);
     let unknown = uuid::Uuid::new_v4().to_string();
     assert!(String::from_utf8_lossy(&watch_output(watch(&unknown)).await.stderr).contains("404"));
+    let missing = cli(&["list", &unknown, "--json"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("404"));
     let mut waiting = watch(review);
     // The CLI must continue after the owner's empty five-second response.
     tokio::time::sleep(Duration::from_millis(5300)).await;
@@ -1094,6 +1107,20 @@ async fn agent_watch_waits_for_scoped_requests_until_explicit_acknowledgement() 
     let first_ref = reference(review, &first);
     let second = post_json(&host, &route, &author, &queued(), 200);
     let second_ref = reference(review, &second);
+    let listed = list(review);
+    assert_eq!(listed["schema_version"], 1);
+    assert_eq!(listed["review"], review);
+    assert_eq!(listed["revision"], revision);
+    assert_eq!(listed["threads"], snapshot(&host, &path)["threads"]);
+    assert_eq!(listed["threads"].as_array().unwrap().len(), 4);
+    assert_eq!(listed["threads"][0]["thread"], regular["thread"]);
+    assert_eq!(listed["threads"][0]["lifecycle"], "resolved");
+    assert_eq!(listed["threads"][0]["replies"][0]["body"], "Agent reply.");
+    assert_eq!(listed["threads"][2]["thread"], first["thread"]);
+    assert_eq!(
+        list(other_review)["threads"],
+        snapshot(&host, &other_path)["threads"]
+    );
     assert_eq!(parse(watch_output(waiting).await), event(&first_ref));
     assert_eq!(parse(watch_output(watch(review)).await), event(&first_ref));
     assert_eq!(

@@ -53,6 +53,20 @@ To check portability, copy `proposal.html` to a different directory. Run `scena 
 same profile and disable browser network access. Open the copied file directly and try its controls. Check that the page still responds
 without Scena or a network connection.
 
+## Read all comments in a review
+
+Use the review ID from `scena open` and the same profile.
+
+```sh
+scena threads list "$review_id" --json
+```
+
+The output has `schema_version` (currently 1), `review`, `revision`, and
+`threads`. Each thread includes its ID, status, original comment, and replies.
+The list includes open and resolved threads, with or without **Send to agent**.
+Combine `review` and a thread's `thread` ID as `<review>/<thread>` for
+`scena threads show REF --json`. Omit `--json` to indent the output.
+
 ## Send a comment to your agent
 
 Open the artifact with your agent and ask it to watch the review. In the
