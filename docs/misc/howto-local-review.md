@@ -55,14 +55,14 @@ without Scena or a network connection.
 
 ## Read all comments in a review
 
-Use the review ID from `scena open` and the same profile.
+Replace `REVIEW_ID` with the ID printed by `scena open`. Use the same profile.
 
 ```sh
-scena threads list "$review_id" --json
+scena threads list REVIEW_ID --json
 ```
 
 The output has `schema_version` (currently 1), `review`, `revision`, and
-`threads`. Each thread includes its ID, status, original comment, and replies.
+`threads`. Each thread includes its ID, `lifecycle` status, original comment, and replies.
 The list includes open and resolved threads, with or without **Send to agent**.
 Combine `review` and a thread's `thread` ID as `<review>/<thread>` for
 `scena threads show REF --json`. Omit `--json` to indent the output.
