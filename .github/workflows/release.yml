@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - CHANGELOG.md
+      - Cargo.toml
+      - Cargo.lock
+      - install.sh
+      - package.sh
+      - packaging/**
+  push:
+    branches: [main]
+    paths:
+      - CHANGELOG.md
+      - Cargo.toml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    name: Check release metadata
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      tag: ${{ steps.metadata.outputs.tag }}
+      rust-version: ${{ steps.metadata.outputs.rust-version }}
+      publish: ${{ steps.metadata.outputs.publish }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: metadata
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: ./packaging/release-metadata.sh
+
+  build:
+    name: Build and test (${{ matrix.platform }})
+    if: github.event_name == 'pull_request' || needs.prepare.outputs.publish == 'true'
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux-x86_64
+          - runner: ubuntu-22.04-arm
+            platform: linux-aarch64
+          - runner: macos-15-intel
+            platform: macos-x86_64
+          - runner: macos-15
+            platform: macos-aarch64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Set up Rust
+        env:
+          RUST_VERSION: ${{ needs.prepare.outputs.rust-version }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup override set "$RUST_VERSION"
+      - name: Package and verify installation
+        id: archive
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [[ $RUNNER_OS = macOS ]]; then
+            export MACOSX_DEPLOYMENT_TARGET=11.0
+          fi
+          ./package.sh
+          archive="target/scena-$VERSION-$PLATFORM.tar.gz"
+          ./packaging/check-install.sh "$archive"
+          printf 'path=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scena-${{ matrix.platform }}
+          path: ${{ steps.archive.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ needs.prepare.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: scena-*
+          path: release-assets
+          merge-multiple: true
+      - name: Prepare release assets
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          ./packaging/release-metadata.sh
+          cd release-assets
+          sha256sum "scena-$VERSION-linux-x86_64.tar.gz" "scena-$VERSION-linux-aarch64.tar.gz" \
+            "scena-$VERSION-macos-x86_64.tar.gz" "scena-$VERSION-macos-aarch64.tar.gz" > SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: ./packaging/publish-release.sh "$TAG" release-notes.md release-assets
