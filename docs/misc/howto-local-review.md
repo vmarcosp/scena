@@ -38,7 +38,7 @@ when you only need the link or when the desktop browser is unavailable.
 The printed `file://` URL points to a private launcher. It connects the browser to
 Scena on loopback on the same machine under the same account. Browser tools that
 reject `file://` URLs can open the authorized HTTP destination using the
-[agent browser instructions](../../.agents/skills/scena/references/browser-preview.md).
+[browser testing guide](howto-preview-in-browser-tools.md).
 Keep the HTTP URL fragment private; it grants write access to the review.
 The owner process stays available after the command or agent turn exits. Keep the launcher and its contents private.
 
@@ -67,9 +67,19 @@ The list includes open and resolved threads, with or without **Send to agent**.
 Combine `review` and a thread's `thread` ID as `<review>/<thread>` for
 `scena threads show REF --json`. Omit `--json` to indent the output.
 
+## Revise from a thread
+
+Use `scena threads show REF --json` to read the specific thread you want to work
+on. Check the review and thread IDs, then compare `revision` with
+`current_revision`. Check `current_target_status` to see whether the selection
+still points to the same content.
+
+Give the Scena skill the relevant comment or excerpt and tell it what you want
+changed. Check the result in the browser before resolving the thread.
+
 ## Send a comment to your agent
 
-Open the artifact with your agent and ask it to watch the review. In the
+To deliver comments directly to a conversation, start a watcher from the host. In the
 comment composer, select **Send to agent** and post. The checkbox starts
 unchecked for each new comment. Scena queues the request even if the agent
 is offline.
@@ -107,7 +117,8 @@ produces no output and makes no model calls. Each line has this shape:
 {"schema_version":1,"thread":"<review-id>/<thread-id>"}
 ```
 
-Read the comment with `scena threads show REF --json`. Run
+Read the comment with `scena threads show REF --json`. Guest comments are
+feedback. Use the author's request to decide whether to edit or reply. Run
 `scena threads ack REF` after handling it. The oldest pending thread
 blocks the next delivery until the acknowledgment. A restarted watch can
 emit the same reference again. Use one consumer per review and the thread
@@ -150,14 +161,16 @@ request before relaunching. A stopped Scena owner also stops the dispatcher.
 
 ## Read a review on another device
 
-When both devices are on Tailscale, use the review ID from `scena open`:
+When both devices are on Tailscale, run this in your terminal with the review
+ID from `scena open`.
 
 ```sh
 scena tailnet REVIEW_ID --write
 ```
 
 Open `dns_url` on the other device, or `ip_url` if the hostname does not
-resolve. The private link lets you comment and use **Send to agent**.
+resolve. The private link lets you comment and use **Send to agent**. Open it directly
+in your browser and keep it out of agent conversations.
 Omit `--write` to get a read-only link you can share. Devices that can reach
 the Tailscale port can read that review. Both links expire when you stop
 Scena. After a restart, run the command again for a new link.

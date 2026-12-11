@@ -35,8 +35,8 @@ The skill’s main instructions should fit on a short read. They should help an 
 2. **Choose the form.** Pick a document when the reader mainly needs to understand or decide. Pick the interactive starter when manipulating something teaches or tests it. Start freeform or adapt an existing artifact when its structure already fits.
 3. **Choose a visual direction from the subject.** Decide what the reader sees first, how they move through it, and where emphasis belongs. Use the author’s style and constraints when supplied. Treat the starter’s type and color variables as editable defaults.
 4. **Make it work.** Use real data where available and label assumptions or fixtures. Give each control a result the reader can see. Use native controls where they fit, and include keyboard, touch, and reduced-motion behavior as needed.
-5. **Check the artifact as a reader.** Open it, check phone and desktop widths, exercise the main interaction, and reopen a copy outside Scena. Use a screenshot or rendered inspection for visual review where the environment supports it. When revising from a thread, check the edited passage or element in the live review.
-6. **Open and hand back the result.** Open the Scena review preview in the desktop browser by default. Check for **Ready** when browser tools are available. Give the author the local HTTP review link first. Follow it with the browser verification result, review ID, and HTML path. Include the thread or target addressed when relevant. The author decides what to do with review feedback.
+5. **Check the artifact as a reader.** Open it, check phone and desktop widths, exercise the main interaction, and reopen a copy outside Scena. Use a screenshot or rendered inspection for visual review where the environment supports it. When revising from feedback, check the edited passage or element in the live review.
+6. **Open and hand back the result.** Open the Scena review preview in the desktop browser by default. Check for **Ready** when browser tools are available. Give the author the local HTTP review link first. Follow it with the browser verification result, review ID, and HTML path. Name the target you edited when relevant. The author decides what to do with review feedback.
 
 ## What the skill loads on demand
 
@@ -45,10 +45,9 @@ The skill’s main instructions should fit on a short read. They should help an 
 | Writing and layout | A substantial document, a dense report, or a request to change the visual direction. |
 | Diagrams and charts | The reader needs to understand a relationship, a sequence, or a pattern in data. |
 | Mockups and interaction | The reader needs to try a flow, change inputs, or step through an explanation. |
-| Review and revisions | The author refers to a thread, asks for changes, or has an artifact with existing anchors. |
 
 Keep the CLI commands and the authoring workflow in the main skill. Put examples, checklists by artifact type, and review edge cases in the linked references. The package ships the starter files with the skill assets.
 
 ## Evaluating changes to the skill
 
-Compare freeform authoring, a starter alone, and a starter with the proposed guidance. Reuse the same model, prompt, source material, and tool budget. Check whether the reader can complete the main task, whether the file works offline and at phone widths, and whether the agent can act on one thread while preserving surrounding content.
+Compare freeform authoring, a starter alone, and a starter with the proposed guidance. Reuse the same model, prompt, source material, and tool budget. Check whether the reader can complete the main task, whether the file works offline and at phone widths, and whether the agent can apply feedback from a supplied excerpt while preserving surrounding content.

@@ -45,7 +45,7 @@ SCENA_PROFILE="$qa_run/profile" ./target/debug/scena open "$qa_run/artifacts/pro
 
 ## Test in the browser
 
-Follow [Open the served review in a browser tool](../scena/references/browser-preview.md).
+Follow [Open the served review in a browser tool](../../../docs/misc/howto-preview-in-browser-tools.md).
 Use Playwright MCP `browser_tabs` with `action: "new"` and a unique `isolatedContext` for this run.
 Wait for the preview status to show **Ready** before interacting.
 
