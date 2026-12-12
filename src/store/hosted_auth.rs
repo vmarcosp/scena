@@ -590,3 +590,6 @@ async fn insert_credential(
         .execute(&mut **tx).await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

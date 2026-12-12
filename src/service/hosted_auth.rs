@@ -832,3 +832,6 @@ async fn cli_exchange(
         .ok_or(StatusCode::UNAUTHORIZED)?;
     Ok(Json(CliCredential { token }))
 }
+
+#[cfg(test)]
+mod tests;

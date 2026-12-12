@@ -1,0 +1,189 @@
+use super::*;
+
+#[test]
+fn return_paths_and_loopback_urls_allow_only_expected_destinations() {
+    let valid = "/reviews/64e56c64-a131-46d6-bfec-9c2f28d70e80?panel=discussion#thread";
+    assert_eq!(safe_return(Some(valid)), valid);
+    for invalid in [
+        "https://outside.test/",
+        "//outside.test/",
+        "/\\outside.test",
+        "/reviews/..",
+        "/reviews/%2Foutside.test",
+        "/reviews/id/../../",
+        "/reviews/id\r\nSet-Cookie:abc",
+    ] {
+        assert_eq!(safe_return(Some(invalid)), "/");
+    }
+    assert!(loopback_callback("http://127.0.0.1:30211/auth/callback").is_some());
+    for invalid in [
+        "http://localhost:30211/auth/callback",
+        "https://127.0.0.1:30211/auth/callback",
+        "http://127.0.0.1:0/auth/callback",
+        "http://127.0.0.1:30211/auth/callback?code=code",
+        "http://127.0.0.1:30211/auth/callback#secret",
+        "http://127.0.0.1:30211@outside.test/auth/callback",
+    ] {
+        assert!(loopback_callback(invalid).is_none(), "{invalid}");
+    }
+}
+
+#[tokio::test]
+async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions() {
+    let directory = tempfile::tempdir().unwrap();
+    hosted_auth::init(directory.path()).await.unwrap();
+    let store = Store::open_protected(directory.path()).await.unwrap();
+    let app = HostedAuth::test_app(
+        store,
+        "https://app.example.test",
+        "https://preview.example.test",
+    )
+    .unwrap();
+    let mut cookies = Vec::new();
+    for user in ["first", "second"] {
+        let login = app
+            .store
+            .complete_oidc_login(
+                hosted_auth::Identity {
+                    issuer: "https://issuer.example.test".to_owned(),
+                    subject: user.to_owned(),
+                    email: None,
+                    display_name: user.to_owned(),
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        cookies.push(format!("{SESSION_COOKIE}={}", login.browser_token.unwrap()));
+    }
+    let private = Router::new()
+        .route("/preview/fixture", get(|| async { "Preview" }))
+        .route("/api/write", post(|| async { StatusCode::NO_CONTENT }));
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", server.local_addr().unwrap());
+    let running = tokio::spawn(async move {
+        axum::serve(server, protected_router(app, private))
+            .await
+            .unwrap()
+    });
+    // Install the same TLS provider used by the runtime before building the test client.
+    secure_http(None).unwrap();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let request = |method, host: &str, path: &str| {
+        client
+            .request(method, format!("{base}{path}"))
+            .header(header::HOST, host)
+    };
+    let app_host = "app.example.test";
+    let app_origin = "https://app.example.test";
+    let preview_host = "preview.example.test";
+    assert_eq!(
+        request(Method::GET, "wrong.example.test", "/api/auth/session")
+            .header("x-forwarded-host", app_host)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    for (host, path) in [
+        (app_host, "/preview/fixture"),
+        (preview_host, "/api/auth/session"),
+        (app_host, "/api/reviews/device-review"),
+        (app_host, "/api/publish"),
+    ] {
+        assert_eq!(
+            request(Method::GET, host, path)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    let preview = request(Method::GET, preview_host, "/preview/fixture")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(preview.status(), StatusCode::OK);
+    assert!(
+        preview
+            .headers()
+            .get("content-security-policy")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors https://app.example.test")
+    );
+
+    let bootstrap = request(Method::GET, app_host, "/auth/bootstrap")
+        .header(header::COOKIE, &cookies[0])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bootstrap.status(), StatusCode::OK);
+    assert_eq!(bootstrap.headers()[header::REFERRER_POLICY], "same-origin");
+
+    let state = request(Method::GET, app_host, "/api/auth/session")
+        .header(header::COOKIE, &cookies[0])
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    let csrf = state["csrf_token"].as_str().unwrap();
+    assert_eq!(state["user"]["name"], "first");
+    for (origin, header_csrf) in [
+        (None, Some(csrf)),
+        (Some(app_origin), None),
+        (Some("https://preview.example.test"), Some(csrf)),
+        (Some(app_origin), Some("wrong")),
+    ] {
+        let mut call =
+            request(Method::POST, app_host, "/api/write").header(header::COOKIE, &cookies[0]);
+        if let Some(origin) = origin {
+            call = call.header(header::ORIGIN, origin)
+        }
+        if let Some(csrf) = header_csrf {
+            call = call.header(CSRF_HEADER, csrf)
+        }
+        assert_eq!(call.send().await.unwrap().status(), StatusCode::FORBIDDEN);
+    }
+    let authorized = |path| {
+        request(Method::POST, app_host, path)
+            .header(header::COOKIE, &cookies[0])
+            .header(header::ORIGIN, app_origin)
+            .header(CSRF_HEADER, csrf)
+    };
+    assert_eq!(
+        authorized("/api/write").send().await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    let logout = authorized("/api/auth/logout").send().await.unwrap();
+    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+    let cleared = logout
+        .headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert_eq!(
+        cleared,
+        "__Host-scena-session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"
+    );
+    for (index, expected) in [false, true].into_iter().enumerate() {
+        let session = request(Method::GET, app_host, "/api/auth/session")
+            .header(header::COOKIE, &cookies[index])
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+        assert_eq!(session["authenticated"], expected);
+    }
+    running.abort();
+}
