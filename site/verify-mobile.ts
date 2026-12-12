@@ -91,8 +91,14 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     assert.match(await page.locator(".result").innerText(), /stays open/);
     await page.tap("#server");
     assert.equal(await page.locator("#access").innerText(), "Offline");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.getByRole("button", { name: "Private IP" }).tap();
+    assert.match(await page.locator("#recipe code").innerText(), /--accept-full-access/);
+    assert(await page.isVisible("#private-steps"));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.getByRole("button", { name: "Fly.io" }).tap();
-    assert.match(await page.locator("#recipe code").innerText(), /--target fly/);
+    assert.equal(await page.locator("#recipe code").innerText(), "scena hosted setup");
+    assert(await page.isVisible("#authenticated-steps"));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto("/docs/");

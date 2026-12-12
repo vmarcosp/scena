@@ -26,7 +26,9 @@ the author's machine. [Choose a deployment](howto-self-host.md) for the setup wi
 1. Point both hostnames at the proxy. Use valid certificates for both.
 2. Register a confidential web client in one of the identity providers below.
    Save its client ID and secret. Use an exact redirect URI.
-3. Use the directory from `scena hosted setup`, or extract the matching
+3. Choose authenticated hosting in `scena hosted setup` or use the
+   [headless flags](howto-self-host.md#generate-a-compose-directory). Use the
+   generated directory, or extract the matching
    `scena-hosting-vX.Y.Z.tar.gz` from [Releases](https://github.com/vmarcosp/scena/releases)
    into a private directory. Check its SHA-256 against SHA256SUMS. The archive
    pins the image in `.env.example`. For a checkout, run

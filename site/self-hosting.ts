@@ -8,7 +8,7 @@ import markup from "./src/samples/self-hosting.html?raw";
 
 export const title = "A home for your reviews";
 export const description =
-  "Try a self-hosted Scena review. Turn off your laptop, see what stays online and choose where to run your server.";
+  "Try a self-hosted Scena review. Turn off your laptop, see what stays online and compare private-IP and authenticated hosting.";
 export const fonts =
   fontStyles
     .split(/(?=@font-face)/)

@@ -1,24 +1,31 @@
 # Deploy Scena
 
-Use one server, one persistent volume and two HTTPS hostnames. Reviewers sign
-in on the app host. Their browser renders the artifact on the preview host.
-Scena stores the HTML, revisions, threads and accounts in SQLite.
+Run one Scena server with persistent storage. Run `scena hosted setup` on the
+server to open the terminal wizard. It can generate files or start Compose
+and wait for the server. Use `--headless` with flags in a script or agent
+session.
+
+Choose [private IP](howto-hosted-review.md) on a network where everyone who
+can connect can have full access. Scena serves HTTP on two ports of one IP.
+Choose [authenticated hosting](howto-authenticated-hosting.md) for accounts
+and access controls. Reviewers sign in on one HTTPS hostname. Their browsers
+load the artifact from a second hostname. Both modes store reviews in SQLite.
 
 | Where do you want to run it? | Start here | Validation |
 | --- | --- | --- |
+| Trusted LAN or VPN with Docker Compose | [Private IP](howto-hosted-review.md) | Two HTTP ports on one private IPv4 address |
 | Linux server or VPS with Docker | [Compose](howto-authenticated-hosting.md) with Caddy or your own proxy | Local configuration and login tests |
 | Docker Standalone with a web console | [Portainer](howto-portainer.md) | Local Compose runtime test, web console unverified |
 | Managed Machine with a local disk | [Fly.io](howto-fly.md) | Offline configuration only |
-| A trusted private network where everyone can edit | [Private server](howto-hosted-review.md) | No accounts or access controls |
 
-Keep the private server off public networks. Use authenticated hosting for
-shared instances. Plan for downtime during updates. A single volume gives
-you persistence across restarts, not redundancy.
+Keep private-IP instances off public networks. Plan for downtime during
+updates. A single volume keeps reviews across restarts. Keep a backup on
+separate storage.
 
 ## Install the CLI
 
 For Docker Compose, install Docker with the Compose plugin on your host.
-Install Scena v0.5.0 or later on the same host. The wizard uses the matching
+Install Scena v0.6.0 or later on the same host. The wizard uses the matching
 image from GitHub Container Registry by default.
 
 ```sh
@@ -27,8 +34,16 @@ scena --version
 ```
 
 If your shell cannot find Scena, add `$HOME/.local/bin` to `PATH`.
-Continue to [generate a Compose directory](#generate-a-compose-directory)
-or [choose a managed host](#generate-files-for-a-managed-host).
+Run the wizard on a host with a terminal.
+
+```sh
+scena hosted setup
+```
+
+Choose Private network or authenticated hosting. To script the setup, use the
+[private-IP command](howto-hosted-review.md#run-setup-headless) or
+[generate an authenticated Compose directory](#generate-a-compose-directory).
+See [managed hosts](#generate-files-for-a-managed-host) for Portainer and Fly.io.
 
 ## Build from a checkout
 
@@ -51,29 +66,33 @@ the full image reference. Never use a local-only tag on Fly.io.
 
 ## Start with an agent
 
-Install the [CLI](howto-install.md) and the operator skill separately.
+Install the [Scena skill](howto-install.md), restart your coding agent and ask
+it to open your first review. It can install the CLI and start the server.
+For maintenance and recovery, add the optional operator skill.
 
 ```sh
 npx skills add vmarcosp/scena --skill scena-self-host
 ```
 
-Ask your agent to prepare a deployment. For example, “Set up Scena on this
-VPS using our existing proxy and Google. Check the two hosts and show me
-where to put the secret.” Register the OAuth client and complete sign-in
-yourself. Keep the client secret and bootstrap code out of chat.
+For private IP, tell your agent which host to use and who can reach it.
+For example, "Set up Scena on this home server over our private network.
+Anyone on that network can have full access."
+For authenticated hosting, give the agent your proxy, two hostnames, and
+sign-in provider. Register the OAuth client and complete sign-in yourself.
+Keep the client secret and bootstrap code out of chat.
 
 ## Generate a Compose directory
 
 Use the same release for the CLI and image. For a source build, follow the
 [checkout instructions](#build-from-a-checkout).
 
-Run `scena hosted setup` for prompts. The wizard shows the callback before
-asking for your client ID. To preview a plan in a terminal or CI, replace
+Choose authenticated hosting in `scena hosted setup`. The wizard shows the
+callback before asking for your client ID. To preview a headless plan, replace
 the two names and client ID below. Use DNS names your reviewers can resolve.
 Choose public DNS names for automatic public certificates.
 
 ```sh
-scena hosted setup --app scena.example.lan --preview scena-preview.example.lan \
+scena hosted setup --headless --app scena.example.lan --preview scena-preview.example.lan \
   --issuer https://accounts.google.com --client-id YOUR_CLIENT_ID \
   --output scena-hosted --dry-run --json
 ```
@@ -81,6 +100,20 @@ scena hosted setup --app scena.example.lan --preview scena-preview.example.lan \
 Remove `--dry-run` to write the files. The output directory must be new.
 For generic OIDC, use the exact issuer URL from the discovery document.
 The plan prints the callback to register, the secret path and the next steps.
+
+## Use managed HTTPS names
+
+You can use hostnames issued by a hosting provider or managed proxy. Get
+two stable names, one for the app and another for the preview. Confirm the
+provider serves a valid TLS certificate for each and forwards the original
+Host to the same Scena instance. For an existing proxy on the Docker host,
+choose the external proxy option in the wizard or pass `--external-proxy`.
+
+Choose whether reviewers reach the proxy over the public internet or only
+through your private network. Scena still requires sign-in and checks review
+permissions in either case. Register the exact app callback shown by setup
+with your sign-in provider. Confirm the provider accepts that hostname
+before deploying.
 
 ## Start Compose from the CLI
 
@@ -90,7 +123,7 @@ and the proxy before starting. This example uses an existing host proxy
 that forwards both names to `127.0.0.1:8787` and preserves Host.
 
 ```sh
-scena hosted setup --app reviews.example.org --preview preview.example.org \
+scena hosted setup --headless --app reviews.example.org --preview preview.example.org \
   --issuer https://accounts.google.com --client-id YOUR_CLIENT_ID \
   --output scena-hosted --external-proxy \
   --deploy --secret-file "$HOME/.config/scena/client-secret"
@@ -112,6 +145,11 @@ run `docker compose up -d --wait` there. A new directory can create a different
 database. Keep the original directory and project name during upgrades.
 
 Complete [administrator bootstrap](howto-authenticated-hosting.md#bootstrap-and-share-a-review).
+If you choose **New server** in `scena start`, the wizard can issue the
+one-time code after Compose starts. Sign in through the browser before
+requesting the code. Enter it at the app's `/auth/bootstrap` page.
+To resume on your workstation, run `scena start --remote https://reviews.example.org`
+with your app URL and choose or create an organization.
 Sign in from your CLI and publish a sample.
 
 ```sh
@@ -134,7 +172,7 @@ the same app, image, region and volume. Follow the platform guide to
 provision storage and transfer the provider files. Neither target creates
 cloud resources or sends credentials to the provider.
 
-## Check an installation
+## Check an authenticated installation
 
 Run the first check as the service user on the server. Run the second from
 a reviewer's network. With a private CA, set `SSL_CERT_FILE` to its PEM bundle.

@@ -10,6 +10,7 @@ mod quick_tunnel;
 mod remote;
 mod service;
 mod sources;
+mod start;
 mod store;
 mod tailnet;
 mod terminal;
@@ -39,6 +40,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Operation {
+    /// Start a first review locally, on a private network, or on a hosted instance.
+    Start(start::Start),
     /// Open a local artifact or reopen an existing review.
     Open {
         #[arg(required_unless_present = "review", conflicts_with = "review")]
@@ -57,9 +60,12 @@ enum Operation {
         #[command(subcommand)]
         command: ThreadCommand,
     },
-    /// Create a link to one review on this machine's Tailscale IP.
+    /// Share one review on Tailscale or a selected private interface.
     Tailnet {
         review: Uuid,
+        /// Use a trusted LAN or VPN address instead of detecting Tailscale.
+        #[arg(long)]
+        ip: Option<std::net::Ipv4Addr>,
         /// Generate a private link that lets the author comment and reply.
         #[arg(long)]
         write: bool,
@@ -182,9 +188,15 @@ enum AuthCommand {
 
 #[derive(Subcommand)]
 enum HostedCommand {
+    /// List active private IPv4 addresses on this machine without opening a listener.
+    Interfaces {
+        /// Output address suggestions as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Publish a built-in sample to a signed-in team instance.
     FirstReview(first_review::FirstReview),
-    /// Generate a Compose, Portainer, or Fly.io deployment for authenticated hosting.
+    /// Set up private HTTP or authenticated HTTPS hosting. Run without flags for the wizard.
     Setup(hosted_setup::Setup),
     /// Check authenticated storage or HTTPS routing without changing deployment settings.
     Doctor(hosted_doctor::Doctor),
@@ -530,6 +542,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 args.run(require_remote(remote_arg, &owner::profile()?)?)
                     .await?;
             }
+            HostedCommand::Interfaces { json } => hosted_setup::private::list_interfaces(json)?,
             HostedCommand::Setup(args) => hosted_setup::run(args)?,
             HostedCommand::Doctor(args) => hosted_doctor::run(args).await?,
             HostedCommand::Init { data_dir } => {
@@ -576,8 +589,18 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         return Ok(());
     }
     let profile = owner::profile()?;
+    let mut share = None;
+    let (command, remote_arg) = if let Operation::Start(args) = command {
+        let Some(next) = args.prepare(remote_arg, &profile).await? else {
+            return Ok(());
+        };
+        share = next.share;
+        (next.command, next.remote)
+    } else {
+        (command, remote_arg)
+    };
     match command {
-        Operation::Serve { .. } | Operation::Hosted { .. } => unreachable!(),
+        Operation::Start(_) | Operation::Serve { .. } | Operation::Hosted { .. } => unreachable!(),
         Operation::Auth { command } => {
             let remote = require_remote(remote_arg, &profile)?;
             let auth = hosted_cli::AuthRemote::new(remote.base_url())?;
@@ -905,48 +928,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 }
             }
         }
-        Operation::Tailnet { review, write } => {
-            let node = tailnet::local_node().await?;
-            let owner = owner::start(&profile).await?;
-            let links = owner
-                .operation_json(
-                    &format!("tailnet/{review}?write={write}"),
-                    serde_json::to_value(node)?,
-                )
-                .await?;
-            let parsed = (write || terminal.interactive())
-                .then(|| serde_json::from_str::<serde_json::Value>(&links))
-                .transpose()?;
-            if let (true, Some(response)) = (write, &parsed) {
-                let authority = format!("#{}", owner.review_authority(&review.to_string()));
-                anyhow::ensure!(
-                    response["ip_url"]
-                        .as_str()
-                        .is_some_and(|url| url.ends_with(&authority)),
-                    "owner does not support author links; run scena stop and retry"
-                );
-            }
-            if terminal.interactive() {
-                let response = parsed.as_ref().context("missing Tailscale links")?;
-                println!(
-                    "{}",
-                    terminal.heading(if write {
-                        "Tailscale author link"
-                    } else {
-                        "Tailscale review link"
-                    })
-                );
-                println!(
-                    "{}",
-                    terminal.field("IP URL", response["ip_url"].as_str().unwrap_or(""))
-                );
-                if let Some(dns) = response["dns_url"].as_str() {
-                    println!("{}", terminal.field("DNS URL", dns));
-                }
-                println!("{}", terminal.close());
-            } else {
-                println!("{links}");
-            }
+        Operation::Tailnet { review, write, ip } => {
+            let node = tailnet::resolve(ip).await?;
+            share_private(&profile, review, node, write, false, terminal).await?;
         }
         Operation::Open {
             file_or_folder,
@@ -971,6 +955,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
             let review: Registration = serde_json::from_str(&body)?;
             let id = Uuid::parse_str(&review.review)?;
+            if let Some((node, write)) = share {
+                return share_private(&profile, id, node, write, json, terminal).await;
+            }
             let handoff = PathBuf::from(std::ffi::OsString::from_vec(review.launcher));
             let browser_url = url::Url::from_file_path(&handoff)
                 .map_err(|_| anyhow::anyhow!("invalid browser handoff path"))?;
@@ -1030,5 +1017,59 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+async fn share_private(
+    profile: &Path,
+    review: Uuid,
+    node: tailnet::Node,
+    write: bool,
+    json: bool,
+    terminal: Terminal,
+) -> Result<()> {
+    let owner = owner::start(profile).await?;
+    let links = owner
+        .operation_json(
+            &format!("tailnet/{review}?write={write}"),
+            serde_json::to_value(node)?,
+        )
+        .await?;
+    let parsed = (write || terminal.interactive())
+        .then(|| serde_json::from_str::<serde_json::Value>(&links))
+        .transpose()?;
+    if let (true, Some(response)) = (write, &parsed) {
+        let authority = format!("#{}", owner.review_authority(&review.to_string()));
+        anyhow::ensure!(
+            response["ip_url"]
+                .as_str()
+                .is_some_and(|url| url.ends_with(&authority)),
+            "owner does not support author links; run scena stop and retry"
+        );
+    }
+    if terminal.interactive() && !json {
+        let response = parsed.as_ref().context("missing Private network links")?;
+        println!(
+            "{}",
+            terminal.heading(if write {
+                "Private network author link"
+            } else {
+                "Private network review link"
+            })
+        );
+        println!(
+            "{}",
+            terminal.field("IP URL", response["ip_url"].as_str().unwrap_or(""))
+        );
+        if let Some(dns) = response["dns_url"].as_str() {
+            println!("{}", terminal.field("DNS URL", dns));
+        }
+        println!("{}", terminal.close());
+    } else {
+        let mut result: serde_json::Value = serde_json::from_str(&links)?;
+        result["review_id"] = json!(review);
+        println!("{result}");
+    }
+
     Ok(())
 }

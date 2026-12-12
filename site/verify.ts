@@ -86,18 +86,36 @@ try {
   for (const [label, target] of [["Portainer", "portainer"], ["Fly.io", "fly"], ["Compose", "compose"]]) {
     await page.getByRole("button", { name: label }).click();
     assert.equal(await page.locator("#guide").getAttribute("href"), "/docs/" + (target === "compose" ? "deploy" : target) + "/");
-    assert.equal(await page.locator("#recipe code").innerText(), "scena hosted setup --target " + target);
+    assert.equal(await page.locator("#recipe code").innerText(), "scena hosted setup");
   }
+  await page.click('[data-host="private"]');
+  assert.equal(await page.locator("#guide").getAttribute("href"), "/docs/self-hosting/");
+  assert.match(await page.locator("#recipe code").innerText(), /--headless --private-ip .* --accept-full-access/);
+  assert.equal(await page.locator("#app-address").innerText(), "192.168.1.20:8787");
+  assert.equal(await page.locator("#preview-address").innerText(), "192.168.1.20:8788");
+  assert(await page.isHidden("#authenticated-steps"));
   const saved = page.waitForEvent("download");
   await page.click("a[download]");
   const copy = await saved;
   assert.equal(copy.suggestedFilename(), "self-hosting.html");
-  const offline = await browser.newContext({ offline: true });
+  const offline = await browser.newContext({
+    offline: true,
+    viewport: { width: 320, height: 640 },
+  });
   const artifact = await offline.newPage();
   await artifact.setContent(readFileSync(await copy.path(), "utf8"));
   await artifact.click("#laptop", { timeout: 3500 });
   assert.match(await artifact.locator(".result").innerText(), /stays open/);
   assert(await artifact.locator("img").evaluate((img) => img instanceof HTMLImageElement && img.naturalWidth > 0));
+  await artifact.click('[data-host="private"]');
+  assert.match(await artifact.locator("#recipe code").innerText(), /--accept-full-access/);
+  assert.match(await artifact.locator("#app-access").innerText(), /download all reviews/);
+  assert(await artifact.isVisible("#private-steps"));
+  assert.equal(await artifact.locator("#guide-address").innerText(), "scena.marcos.id/docs/self-hosting/");
+  assert(await artifact.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await artifact.click('[data-host="fly"]');
+  assert(await artifact.isVisible("#authenticated-steps"));
+  assert(await artifact.isHidden("#private-steps"));
   await offline.close();
 
   await page.goto("/docs/deploy/");
@@ -180,7 +198,7 @@ try {
   await page.locator(".example button").first().click();
   assert.match(
     await page.evaluate(() => navigator.clipboard.readText()),
-    /docker build/,
+    /scena hosted setup --headless --private-ip/,
   );
   await page.fill(
     "#origins input:first-of-type >> nth=0",

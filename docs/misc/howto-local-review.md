@@ -1,5 +1,13 @@
 # How to run a local review
 
+If you have the Scena skill, ask your agent to open a sample review. Give
+it an HTML file if you already have one. It can open the review on this
+computer, share it on your LAN or VPN, or publish to a server you run.
+
+To choose in a terminal, run `scena start`. Pass a path to use your own
+HTML. A local review follows the file on your computer. Shared local links
+need that computer and Scena to stay online.
+
 For an isolated trial, create a private absolute profile path in the terminal that launches Codex. Keep the value for both
 conversations and any manual Scena commands during the trial.
 

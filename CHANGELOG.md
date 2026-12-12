@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.0
+
+- Ask the Scena skill to open your first review, or run `scena start` to try the built-in sample. Pass a file or folder to review your own HTML. The terminal wizard and headless commands support local reviews, private links and hosted instances.
+- Share one review over a LAN, VPN or Tailscale while your computer stays online. Keep author links on your own devices. For a guest who needs to comment, create a named invite with `scena share`.
+- Run `scena hosted setup` to keep reviews on a private server with one IPv4 address and two HTTP ports. Anyone who can connect has full access to every review. Keep both ports off the public internet.
+- For sign-in on a private or public network, use two HTTPS hostnames with Google or OIDC. Provider-assigned names work when TLS and callback registration allow them. Compose can deploy directly. Portainer and Fly.io generate files for deployment on the platform.
+- Existing instances keep their current storage and authentication. Use **Existing server** to publish to one. Trusted reverse proxies must preserve the original Host header. The CLI no longer follows HTTP redirects when uploading reviews.
+
+[Choose a setup for your first review](https://scena.marcos.id/docs/start/)
+
 ## v0.5.0
 
 - Run `scena hosted setup` to generate files for Docker Compose, Portainer or Fly.io. Choose Caddy or your own proxy. With Compose, add `--deploy` to start a new local instance.

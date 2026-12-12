@@ -147,7 +147,8 @@ async fn expose_tailnet(
     if !authorized(&headers, &app) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if !tailnet::is_tailnet_ipv4(node.ip)
+    if !tailnet::private_address(node.ip)
+        || (node.name.is_some() && !tailnet::is_tailnet_ipv4(node.ip))
         || node
             .name
             .as_deref()
@@ -172,7 +173,7 @@ async fn expose_tailnet(
         if link.node.ip != node.ip || link.node.name != node.name {
             return (
                 StatusCode::CONFLICT,
-                "Reopen Scena after a Tailscale address change.",
+                "Run scena stop and reopen the review to change the sharing address.",
             )
                 .into_response();
         }
@@ -183,7 +184,7 @@ async fn expose_tailnet(
         Err(error) => {
             return (
                 StatusCode::SERVICE_UNAVAILABLE,
-                format!("Could not listen on the Tailscale IP: {error}"),
+                format!("Could not listen on the private IP: {error}"),
             )
                 .into_response();
         }

@@ -1,7 +1,10 @@
 # Deploy Scena
 
+[Choose how to start your first review](docs/misc/howto-start.md) with the agent, wizard or headless CLI.
+
 The `SCENA_IMAGE` file records the full image reference for this release.
 
+- [Private network](docs/misc/howto-self-host.md) uses one IPv4 address and two HTTP ports. Run `scena hosted setup` to generate a dedicated Compose project from `deploy/private/compose.yaml`. Anyone who can connect has full access.
 - [Docker Compose](docs/misc/howto-authenticated-hosting.md) uses the files
   in this directory. Start with `.env.example`.
 - [Portainer](docs/misc/howto-portainer.md) uses `deploy/portainer/compose.yaml`.

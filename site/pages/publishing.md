@@ -9,11 +9,11 @@ These commands target a [trusted-network instance](/docs/self-hosting/). If your
 Set the app URL in your shell or pass `--remote` on an individual command.
 
 ```sh
-export SCENA_REMOTE=https://scena.example.lan
+export SCENA_REMOTE=http://192.168.1.20:8787
 scena publish ./proposal.html --title "Rollout proposal"
 ```
 
-Replace the example hostname with your instance URL. Save the printed review ID and open the printed review URL. People who can reach the instance can find the review in its catalog. See [authentication](/docs/authentication/) for the current access model.
+Replace the example URL with your instance URL. Save the printed review ID and open the printed review URL. People who can reach the instance can find the review in its catalog. See [authentication](/docs/authentication/) for the current access model.
 
 ## Publish another revision
 

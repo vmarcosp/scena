@@ -34,7 +34,7 @@ export const install = {
     "curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash -s -- --with-skill",
   "CLI only":
     "curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash",
-  "Skill only": "npx skills add vmarcosp/scena",
+  "Skill only": "npx skills add vmarcosp/scena --skill scena",
 };
 export const stories = {
   proposal: {

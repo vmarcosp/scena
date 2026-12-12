@@ -1,6 +1,6 @@
 // Keep provider configuration in the same templates as the downloadable recipes.
-use super::{Plan, input, prompt, write_file};
-use anyhow::{Result, bail, ensure};
+use super::{Plan, input, write_file};
+use anyhow::{Result, ensure};
 use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -13,20 +13,20 @@ pub(super) enum Target {
     Fly,
 }
 
-#[derive(Args, Default)]
+#[derive(Args, Clone, Default)]
 pub(super) struct Options {
     /// Generate files for this platform. Only local Compose supports --deploy.
     #[arg(long, value_enum)]
-    target: Option<Target>,
+    pub(super) target: Option<Target>,
     /// Fly application name.
     #[arg(long)]
-    fly_app: Option<String>,
+    pub(super) fly_app: Option<String>,
     /// Three-letter Fly region.
     #[arg(long)]
-    region: Option<String>,
+    pub(super) region: Option<String>,
     /// Existing Docker network shared with the Portainer proxy.
     #[arg(long)]
-    proxy_network: Option<String>,
+    pub(super) proxy_network: Option<String>,
 }
 
 pub(super) enum Recipe {
@@ -36,19 +36,8 @@ pub(super) enum Recipe {
 }
 
 impl Options {
-    pub(super) fn resolve(self, guided: bool, interactive: bool) -> Result<Recipe> {
-        let target = match self.target {
-            Some(t) => t,
-            None if guided => {
-                match prompt("Target (1. Docker Compose, 2. Portainer, 3. Fly.io) [1]")?.as_str() {
-                    "" | "1" => Target::Compose,
-                    "2" => Target::Portainer,
-                    "3" => Target::Fly,
-                    _ => bail!("enter 1, 2 or 3"),
-                }
-            }
-            None => Target::Compose,
-        };
+    pub(super) fn resolve(self) -> Result<Recipe> {
+        let target = self.target.unwrap_or_default();
         ensure!(
             target == Target::Fly || (self.fly_app.is_none() && self.region.is_none()),
             "--fly-app and --region require --target fly"
@@ -60,12 +49,7 @@ impl Options {
         match target {
             Target::Compose => Ok(Recipe::Compose),
             Target::Portainer => {
-                let network = input(
-                    self.proxy_network,
-                    "proxy-network",
-                    "Docker proxy network",
-                    interactive,
-                )?;
+                let network = input(self.proxy_network, "proxy-network")?;
                 ensure!(
                     network
                         .as_bytes()
@@ -79,8 +63,8 @@ impl Options {
                 Ok(Recipe::Portainer(network))
             }
             Target::Fly => {
-                let name = input(self.fly_app, "fly-app", "Fly app name", interactive)?;
-                let region = input(self.region, "region", "Fly region", interactive)?;
+                let name = input(self.fly_app, "fly-app")?;
+                let region = input(self.region, "region")?;
                 ensure!(
                     !name.is_empty()
                         && name.len() <= 63

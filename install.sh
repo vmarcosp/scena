@@ -17,7 +17,7 @@ Install or update Scena from a GitHub release.
 Installs the binary only by default.
 
 Options:
-  --with-skill     Also install or update the global Scena skill
+  --with-skill     Also install or update the global Scena skill and its starters
   -h, --help       Show this help
 
 Environment:
@@ -134,6 +134,11 @@ case ":$PATH:" in
   *) printf '  Add this to your shell profile:\n    export PATH=%q:"$PATH"\n\n' "$bin_dir" ;;
 esac
 if $with_skill; then
-  printf '  Restart your agent to load the skill.\n'
+  printf '  Restart your agent, then ask it to open a sample Scena review.\n'
+fi
+if "$bin_dir/scena" start --help >/dev/null 2>&1; then
+  printf '  Open the sample in the terminal wizard with scena start.\n'
+else
+  printf '  Open an HTML file with scena open <file>.\n'
 fi
 printf '  Run this installer again with the same options to update.\n\n'

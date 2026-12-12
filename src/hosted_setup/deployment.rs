@@ -142,7 +142,9 @@ impl Docker {
         config.args(["config", "--quiet"]);
         docker_output(&mut config, "validating Docker Compose configuration")?;
 
-        self.prepare_permissions(&root, plan)?;
+        if plan.mode == "authenticated" {
+            self.prepare_permissions(&root, plan)?;
+        }
 
         let mut compose = self.compose(&root, plan)?;
         compose.args(["up", "--wait", "--wait-timeout", "90", "--pull", "missing"]);
@@ -153,6 +155,28 @@ impl Docker {
         Ok(())
     }
 
+    pub(super) fn bootstrap(&self, plan: &Plan) -> Result<String> {
+        let mut cmd = self.compose(&plan.output.canonicalize()?, plan)?;
+        let code = docker_output(
+            cmd.args([
+                "exec",
+                "-T",
+                "scena",
+                "scena",
+                "hosted",
+                "bootstrap",
+                "--data-dir",
+                "/data",
+            ]),
+            "issuing the first administrator code",
+        )?;
+        ensure!(
+            crate::store::hosted_auth::valid_token(code.trim()),
+            "invalid bootstrap response"
+        );
+        Ok(code)
+    }
+
     fn compose(&self, root: &Path, plan: &Plan) -> Result<Command> {
         let mut command = self.command();
         command
@@ -160,7 +184,11 @@ impl Docker {
             .args([
                 "compose",
                 "--env-file",
-                ".env",
+                if plan.mode == "private" {
+                    "/dev/null"
+                } else {
+                    ".env"
+                },
                 "--project-directory",
                 ".",
                 "--project-name",
@@ -173,7 +201,7 @@ impl Docker {
             .args(["--file", "compose.yaml"]);
         if plan.proxy == "external" {
             command.args(["--file", "compose.external.yaml"]);
-        } else {
+        } else if plan.proxy == "caddy" {
             command.args(["--profile", "proxy"]);
         }
         Ok(command)
