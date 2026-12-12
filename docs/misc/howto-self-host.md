@@ -66,7 +66,9 @@ the full image reference. Never use a local-only tag on Fly.io.
 
 ## Start with an agent
 
-Install the [CLI](howto-install.md) and the operator skill separately.
+Install the [Scena skill](howto-install.md), restart your coding agent and ask
+it to open your first review. It can install the CLI and start the server.
+For maintenance and recovery, add the optional operator skill.
 
 ```sh
 npx skills add vmarcosp/scena --skill scena-self-host
@@ -143,6 +145,11 @@ run `docker compose up -d --wait` there. A new directory can create a different
 database. Keep the original directory and project name during upgrades.
 
 Complete [administrator bootstrap](howto-authenticated-hosting.md#bootstrap-and-share-a-review).
+If you choose **New server** in `scena start`, the wizard can issue the
+one-time code after Compose starts. Sign in through the browser before
+requesting the code. Enter it at the app's `/auth/bootstrap` page.
+To resume on your workstation, run `scena start --remote https://reviews.example.org`
+with your app URL and choose or create an organization.
 Sign in from your CLI and publish a sample.
 
 ```sh
