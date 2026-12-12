@@ -179,12 +179,22 @@ impl Recipe {
                         include_str!("../../deploy/fly/fly-prepare.toml"),
                     ),
                 ] {
-                    let contents = template
-                        .replace("https://reviews.example.org", &plan.app_url)
-                        .replace("https://preview.example.org", &plan.preview_origin)
-                        .replace("\"scena-example\"", &format!("\"{name}\""))
-                        .replace("\"iad\"", &format!("\"{region}\""))
-                        .replace("ghcr.io/vmarcosp/scena:vX.Y.Z", &plan.image);
+                    let mut contents = String::new();
+                    for line in template.lines() {
+                        let replacement = line.split_once(" = ").and_then(|(key, _)| {
+                            let value: &str = match key.trim() {
+                                "app" => name,
+                                "primary_region" => region,
+                                "image" => &plan.image,
+                                "SCENA_PUBLIC_URL" => &plan.app_url,
+                                "SCENA_PREVIEW_ORIGIN" => &plan.preview_origin,
+                                _ => return None,
+                            };
+                            Some(format!("{key} = {}", json!(value)))
+                        });
+                        contents.push_str(replacement.as_deref().unwrap_or(line));
+                        contents.push('\n');
+                    }
                     write_file(&root.join(file), contents.as_bytes())?;
                 }
                 Ok(())

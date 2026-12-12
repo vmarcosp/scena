@@ -451,3 +451,28 @@ async fn startup_only_initializes_empty_storage() {
     assert!(init_if_empty(&empty).await.is_err());
     assert_eq!(std::fs::metadata(empty.join(DATABASE)).unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn snapshot_requires_the_tables_used_to_revoke_credentials_on_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let snapshot = dir.path().join("snapshot.sqlite3");
+    init(&data).await.unwrap();
+    backup(&data, &snapshot).await.unwrap();
+    inspect_backup(&snapshot).await.unwrap();
+    let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(&snapshot))
+        .await
+        .unwrap();
+    sqlx::query("DROP TABLE hosted_cli_login")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    assert!(
+        inspect_backup(&snapshot)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("authentication schema")
+    );
+}

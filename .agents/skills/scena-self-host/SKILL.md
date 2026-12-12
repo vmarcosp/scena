@@ -1,6 +1,6 @@
 ---
 name: scena-self-host
-description: Set up, diagnose, upgrade, or recover an authenticated Scena server with Docker Compose, Google or OIDC, and isolated HTML previews.
+description: Set up, diagnose, upgrade, or recover an authenticated Scena server with Compose, Portainer or Fly.io, Google or OIDC, and isolated HTML previews.
 ---
 
 # Run a Scena instance
@@ -22,15 +22,24 @@ trusted server into a public endpoint. Migration is a separate operation.
 
 1. Run `scena hosted setup --app "$APP_HOST" --preview "$PREVIEW_HOST" --issuer "$ISSUER" --client-id "$CLIENT_ID" --output "$NEW_DIR" --dry-run --json`.
    Use hostnames without schemes. Google uses `https://accounts.google.com`.
-   Add `--external-proxy` for an existing proxy on the host.
+   Add `--external-proxy` for an existing proxy on the host. For Caddy,
+   choose a local interface with `--bind-ip`. Use `--ca-file` for a private
+   issuer and `--image` for a trusted local build or a release digest.
+   For Portainer use `--target portainer --proxy-network "$NETWORK"`.
+   For Fly.io use `--target fly --fly-app "$FLY_APP" --region "$REGION"`.
+   Follow the corresponding deployment guide after generation. These
+   targets only write files.
 2. Show the callback from the plan. The operator registers the web client.
-   Repeat without `--dry-run` in a new private directory. The operator writes
+   If authorized to start local Compose, repeat without `--dry-run` and add
+   `--deploy --secret-file "$PRIVATE_FILE"`. The operator must own that
+   file and restrict it to mode 0600. Wait for readiness, then verify.
+   Otherwise generate files without `--dry-run`. The operator writes
    the secret directly to the indicated file. Never request its value in chat,
    print the environment or capture login codes in logs.
 3. Follow the generated permission steps. The image runs as 568:568. Point
    both names at the proxy. Preserve Host and stream events without buffering.
    Caddy binds to loopback until the operator chooses a reachable interface.
-4. In that directory run `docker compose config --quiet`, `docker compose pull`
+4. For manual Compose deployment, run from the generated directory `docker compose config --quiet`, `docker compose pull`
    and `docker compose up -d`. Check `docker compose ps`. Keep port 8787 private.
 
 ## Verify the first review
@@ -46,21 +55,38 @@ their own terminal and submit the code at the app's `/auth/bootstrap`.
 Never issue a new code on an initialized instance.
 
 Set `SCENA_REMOTE` to the app URL. Use `scena auth login` and
-`scena auth status`. With the owner's user ID, run
-`scena org create "Product" --owner "$OWNER_ID"` for a new organization only.
-Publish an approved example with `scena publish ./proposal.html --organization "$ORG_ID"`.
-Verify the preview loads. Have a second account comment, then revoke access
-and verify the change in that session. Remove temporary grants.
+`scena auth status`. For a new organization only, run
+`scena hosted first-review --create-organization Product`. For an existing
+one, use `scena org list` and `scena hosted first-review --organization "$ORG_ID"`.
+Open the printed URL. Repeat the remote doctor command with `--review "$REVIEW_ID"`
+to test event streaming. This sends the CLI credential to the app origin.
+Add `--auth-config "$AUTH_JSON"` to check issuer discovery from a client
+that can read the config and its CA. Have another account comment and
+verify delivery without a reload. Revoke the grant and verify the open tab.
 
 ## Maintain and recover
 
-Record the running image digest and volume before changes. Use
-`scena hosted backup --data-dir /data --backup /backup/new.sqlite3` as the
-service user with a separate writable backup mount. Store the provider
-configuration and secrets separately. Restore with `scena hosted restore`
-into a new private directory, run doctor there and test sign-in and a known
-review before switching traffic. Restored sessions and credentials are revoked.
-Never delete volumes during an update.
+Record the image digest, project name and volume. For Compose, run these
+commands in the project directory before an upgrade. Store the resulting
+snapshot on protected storage outside the host.
+
+```sh
+umask 077
+CHECK=$(mktemp -d)
+SNAP=$(docker compose exec -T scena mktemp -d)/scena.sqlite3
+docker compose exec -T scena scena hosted backup --data-dir /data --backup "$SNAP"
+docker compose cp "scena:$SNAP" "$CHECK/scena.sqlite3"
+chmod 0600 "$CHECK/scena.sqlite3"
+scena hosted doctor --backup "$CHECK/scena.sqlite3"
+scena hosted restore --data-dir "$CHECK/restore" --backup "$CHECK/scena.sqlite3"
+scena hosted doctor --data-dir "$CHECK/restore"
+```
+
+Keep the auth config and secrets separately. Remove the temporary container
+snapshot after checking the export. Test sign-in and a known review on
+isolated storage. Restored sessions and credentials are revoked. Change
+`SCENA_IMAGE` in the original `.env` and run `docker compose up -d --wait`
+only after authorization. Never delete the volume during an update.
 
 Report the hostnames, version, volume, passed checks, untested steps and
 next action. Omit secrets, codes, cookies and private review content.

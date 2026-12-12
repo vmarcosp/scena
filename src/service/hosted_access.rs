@@ -705,6 +705,8 @@ async fn organizations(State(app): State<App>, Signed(p): Signed) -> AccessResul
 }
 #[derive(Deserialize)]
 struct Organization {
+    #[serde(default)]
+    require_new_name: bool,
     name: String,
     owner_id: String,
 }
@@ -714,7 +716,14 @@ async fn create_org(
     Json(input): Json<Organization>,
 ) -> AccessResult<Json<Value>> {
     let mut tx = human(&app, &p).await?;
-    let value = db::create_org(&mut tx, &p, &input.name, &input.owner_id).await?;
+    let value = db::create_org(
+        &mut tx,
+        &p,
+        &input.name,
+        &input.owner_id,
+        input.require_new_name,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(value))
 }

@@ -19,4 +19,5 @@ Visit the [public documentation](https://scena-site.marcosoliveira.workers.dev/d
 | [Review interface](product/review-ui.md) | Margin, theme preferences, Inspect, Inbox, and pins. |
 | [Architecture](architecture/readme.md) | The stack, preview boundary, comment anchors, and the three deployment modes. |
 | [Architecture decisions](architecture/adr/readme.md) | Decisions and the reasoning behind them. |
+| [Portable hosting RFC](architecture/rfc/0003-portable-hosting.md) | Deployment contract and acceptance checks for one authenticated server. |
 | [Self-hosting design RFC](product/self-hosting-design.md) and [security RFC](architecture/rfc/0002-hosted-security.md) | Historical design and implementation contracts for authenticated hosting. |

@@ -178,7 +178,16 @@ impl Bundle {
             "preview",
         )?;
         ensure!(app != preview, "app and preview hostnames must differ");
-        let issuer = input(args.issuer, "issuer", "HTTPS issuer URL", interactive)?;
+        let issuer = if interactive && args.issuer.is_none() {
+            let typed = prompt("HTTPS issuer URL [https://accounts.google.com]")?;
+            if typed.is_empty() {
+                GOOGLE_ISSUER.to_owned()
+            } else {
+                typed
+            }
+        } else {
+            input(args.issuer, "issuer", "HTTPS issuer URL", interactive)?
+        };
         let google = google_provider(&issuer)?;
         let (provider, secret_name) = if google {
             ("google", "google-client-secret")
@@ -211,6 +220,12 @@ impl Bundle {
 
         if guided && compose && !args.external_proxy && args.bind_ip.is_none() {
             args.external_proxy = choose("Proxy (1. Caddy, 2. Existing proxy) [1]")?;
+        }
+        if guided && compose && !args.external_proxy && args.bind_ip.is_none() {
+            let address = prompt("Caddy bind IP on this host [127.0.0.1, local only]")?;
+            if !address.is_empty() {
+                args.bind_ip = Some(address.parse().context("provide an IP address for Caddy")?);
+            }
         }
         if guided && compose && !args.deploy {
             args.deploy = choose("Action (1. Generate files, 2. Deploy with Docker Compose) [1]")?;
@@ -293,7 +308,7 @@ impl Bundle {
             env.push_str("COMPOSE_PROFILES=proxy\n");
             (
                 "caddy",
-                "Point both hostnames at Caddy. Ensure SCENA_BIND_IP in .env is reachable by clients.",
+                "Point both hostnames at Caddy. Ensure SCENA_BIND_IP in .env is reachable by clients. Run docker compose up -d after any change to .env.",
             )
         };
         let mut next_steps = vec![

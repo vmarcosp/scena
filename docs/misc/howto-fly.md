@@ -10,31 +10,34 @@ This recipe still needs a deployment test on Fly.io.
 
 ## Prepare the volume and credentials
 
-1. Install the Fly CLI and sign in. Pick an available app name and region.
-2. Download and extract the hosting archive from the
-   [Scena release](https://github.com/vmarcosp/scena/releases) you want to run.
-   Install the matching Scena CLI on your computer.
-   Set the app name and region in [fly-prepare.toml](../../deploy/fly/fly-prepare.toml)
-   and [fly.toml](../../deploy/fly/fly.toml). Both use the same image digest.
-   If you use files from a checkout, copy the reference from the release
-   archive's `SCENA_IMAGE` file into both TOML files. Set the two HTTPS
-   origins in `fly.toml` with separate hostnames.
-3. Prepare `auth.json` and its secret files using the
-   [OIDC setup guide](howto-authenticated-hosting.md#configure-dns-tls-and-sign-in).
-   Register `https://reviews.example.org/auth/callback/local` for the example
-   OIDC provider. Replace the hostname and use the provider ID from your
-   configuration. Set `client_secret_file` to the full path under
-   `/mnt/scena/secrets`. Adjust `ca_file` too if you use a private CA.
-   Keep these files in a private directory outside the checkout.
-
-Run from the extracted archive or checkout. Change the examples to match
-both TOML files.
+Install the Fly CLI and sign in. Download the hosting archive and matching
+CLI from the [Scena release](https://github.com/vmarcosp/scena/releases).
+Run the wizard from the extracted directory. Replace the sample names,
+region, issuer and client ID.
 
 ```sh
-cd deploy/fly
 FLY_APP=scena-example
 FLY_REGION=iad
-SCENA_AUTH_DIR="$HOME/.config/scena-fly"
+scena hosted setup --target fly --fly-app "$FLY_APP" --region "$FLY_REGION" \
+  --app reviews.example.org --preview preview.example.org \
+  --issuer https://sso.example.org --client-id YOUR_CLIENT_ID \
+  --image "$(cat SCENA_IMAGE)" --output scena-fly
+cd scena-fly
+SCENA_AUTH_DIR="$PWD"
+```
+
+Register the callback shown by the wizard. Save the client secret in the
+indicated file with mode 0600. For Google, use `google-client-secret` in
+both upload and ownership commands below. For a private CA, add `--ca-file`
+during setup. Upload `secrets/issuer-ca.pem` alongside the secret and apply
+the same ownership and permissions.
+
+If you edited the archive templates manually, run the next commands from
+`deploy/fly` instead. Set `FLY_APP` and `FLY_REGION` to match both TOML files
+and `SCENA_AUTH_DIR` to the directory containing your private `auth.json`
+and `secrets/`. Use absolute paths under `/mnt/scena/secrets` in the JSON.
+
+```sh
 fly apps create "$FLY_APP"
 fly volumes create scena_data --app "$FLY_APP" --region "$FLY_REGION" --size 1
 fly deploy --app "$FLY_APP" --config fly-prepare.toml --ha=false --no-public-ips

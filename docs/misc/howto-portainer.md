@@ -9,19 +9,35 @@ The stack starts in Docker Standalone with Docker Compose and Keycloak.
 Both hostnames pass readiness checks after a restart. This recipe still
 needs a deployment test through the Portainer interface.
 
+## Generate a stack
+
+Download the hosting archive and matching CLI from the
+[Scena release](https://github.com/vmarcosp/scena/releases). From the
+extracted directory, replace the sample values and run the wizard.
+
+```sh
+scena hosted setup --target portainer --proxy-network ingress \
+  --app reviews.example.org --preview preview.example.org \
+  --issuer https://sso.example.org --client-id YOUR_CLIENT_ID \
+  --image "$(cat SCENA_IMAGE)" --output scena-portainer
+cd scena-portainer
+```
+
+Register the printed callback and save the secret in the indicated file
+with mode 0600. Transfer the directory privately to the Docker host if
+needed. Run the next commands inside that directory. For Google, replace
+both occurrences of `oidc-client-secret` with `google-client-secret`.
+If you used `--ca-file`, install `secrets/issuer-ca.pem` in
+`/srv/scena/secrets/` with the same ownership and permissions.
+
 ## Prepare the Docker host
 
 Run these commands on the Docker host that Portainer manages. The
 [stack](../../deploy/portainer/compose.yaml) uses absolute host paths.
 Update the bind sources in the stack if you use a different directory.
 
-Use the [OIDC setup guide](howto-authenticated-hosting.md#configure-dns-tls-and-sign-in)
-to prepare the files. Register `https://reviews.example.org/auth/callback/local`
-for the example OIDC provider. Replace the hostname and use the provider
-ID from your configuration. Mount the secret using the filename referenced
-by `client_secret_file`. The examples use paths under `/secrets` in the
-container. If the provider uses a private CA, copy its bundle to the same
-directory and point `ca_file` at the container path.
+If you prepare the files manually, follow the [OIDC setup guide](howto-authenticated-hosting.md#configure-dns-tls-and-sign-in).
+Use absolute paths under `/secrets` for files in the container.
 
 ```sh
 sudo install -d -m 0700 -o 568 -g 568 /srv/scena/data /srv/scena/config /srv/scena/secrets
@@ -31,14 +47,13 @@ sudo install -m 0400 -o 568 -g 568 ./secrets/oidc-client-secret /srv/scena/secre
 
 ## Deploy the stack
 
-1. Download and extract the hosting archive from the
-   [Scena release](https://github.com/vmarcosp/scena/releases) you want to run.
-   Install the matching Scena CLI on your computer.
-   Keep the image reference in its `SCENA_IMAGE` file.
+1. Use `compose.yaml` and `.env` from the generated directory. If you
+   configured the stack manually, use `deploy/portainer/compose.yaml`
+   from the archive and the variables below.
 2. In Portainer, select the Docker Standalone environment. Open **Stacks**
    and choose **Add stack**. Set the name to `scena`.
-3. Paste [compose.yaml](../../deploy/portainer/compose.yaml) into the
-   **Web editor**. Set the following environment variables in Portainer.
+3. Paste the stack into the **Web editor**. Load the generated `.env`
+   or enter the variables manually. Keep the secret on the Docker host.
 4. Choose **Deploy the stack**. Check that the container becomes healthy.
    Inspect the container logs if it exits or stays unhealthy.
    [Portainer stack editor](https://docs.portainer.io/user/docker/stacks/add)

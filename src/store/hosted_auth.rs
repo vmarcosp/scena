@@ -716,6 +716,23 @@ pub(crate) async fn inspect_backup(path: &Path) -> Result<()> {
         mode == AUTHENTICATED || mode == "hosted",
         "Use a snapshot of Scena hosted storage."
     );
+    sqlx::query(
+        "SELECT registrations.review, revisions.html, threads.body, replies.body
+                 FROM registrations, revisions, threads, replies LIMIT 0",
+    )
+    .execute(&pool)
+    .await
+    .context("The snapshot lacks the hosted review schema.")?;
+    if mode == AUTHENTICATED {
+        sqlx::query(
+            "SELECT hosted_credentials.revoked_at, hosted_users.instance_admin
+                     FROM hosted_credentials, hosted_users, hosted_cli_login,
+                          hosted_oidc_login, hosted_bootstrap LIMIT 0",
+        )
+        .execute(&pool)
+        .await
+        .context("The snapshot lacks the authentication schema required for restore.")?;
+    }
     ensure!(
         sqlite_integrity(&pool, "PRAGMA integrity_check").await && sqlite_foreign_keys(&pool).await,
         "The snapshot failed SQLite integrity or foreign key checks."

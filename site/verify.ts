@@ -79,6 +79,10 @@ try {
   assert.match(await page.locator("#callback").innerText(), /callback\/local/);
   const plan = await page.locator("#origins + div code").innerText();
   assert(plan.includes("--external-proxy") && plan.includes("https://sso.team.test/oidc"));
+  const app = page.locator("#origins input").first();
+  await app.fill("my--dry-run.team.test");
+  assert((await page.locator("#origins + div code").innerText()).includes("--app my--dry-run.team.test"));
+  await app.fill("reviews.team.test");
   await page.fill("#origins [name=issuer]", "https://sso.team.test/$(id)");
   assert(await page.locator("#origins + div button").isDisabled());
   await page.selectOption("#origins [name=provider]", "google");

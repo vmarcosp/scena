@@ -56,7 +56,7 @@ impl FirstReview {
                     .operation(
                         Method::POST,
                         "/api/organizations",
-                        Some(json!({"name": name, "owner_id": owner})),
+                        Some(json!({"name": name, "owner_id": owner, "require_new_name": true})),
                     )
                     .await?,
             )?;

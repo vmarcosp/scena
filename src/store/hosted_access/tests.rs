@@ -60,7 +60,7 @@ impl Fixture {
         change_member(&mut tx, &owner, &org, "member", Some("member"))
             .await
             .unwrap();
-        create_org(&mut tx, &owner, "Other", "outsider")
+        create_org(&mut tx, &owner, "Other", "outsider", false)
             .await
             .unwrap();
         let (id, rev, _, _, _) = publish(&mut tx, &owner, doc("private"), None, None, None)
@@ -104,9 +104,13 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
             .await
             .is_err()
     );
-    let second = create_org(&mut tx, &f.owner, "Another", "owner")
+    let second = create_org(&mut tx, &f.owner, "Another", "owner", true)
         .await
         .unwrap();
+    assert!(matches!(
+        create_org(&mut tx, &f.owner, " Another ", "owner", true).await,
+        Err(StoreError::Invalid)
+    ));
     assert!(matches!(
         publish(&mut tx, &f.owner, doc("choose"), None, None, None).await,
         Err(StoreError::Invalid)

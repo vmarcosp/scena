@@ -7,7 +7,7 @@ Scena stores the HTML, revisions, threads and accounts in SQLite.
 | Where do you want to run it? | Start here | Validation |
 | --- | --- | --- |
 | Linux server or VPS with Docker | [Compose](howto-authenticated-hosting.md) with Caddy or your own proxy | Local configuration and login tests |
-| Docker Standalone with a web console | [Portainer](howto-portainer.md) | Compose configuration only |
+| Docker Standalone with a web console | [Portainer](howto-portainer.md) | Local Compose runtime test, web console unverified |
 | Managed Machine with a local disk | [Fly.io](howto-fly.md) | Offline configuration only |
 | A trusted private network where everyone can edit | [Private server](howto-hosted-review.md) | No accounts or access controls |
 
@@ -34,8 +34,10 @@ Use a CLI built from the same release as the image. The first release with
 this workflow will include a hosting archive. For a source build, use the
 [checkout instructions](howto-authenticated-hosting.md#configure-dns-tls-and-sign-in).
 
-Run `scena hosted setup` for prompts. To preview a plan in a terminal or CI,
-replace the two names and client ID in this example.
+Run `scena hosted setup` for prompts. The wizard shows the callback before
+asking for your client ID. To preview a plan in a terminal or CI, replace
+the two names and client ID below. Use DNS names your reviewers can resolve.
+Choose public DNS names for automatic public certificates.
 
 ```sh
 scena hosted setup --app scena.example.lan --preview scena-preview.example.lan \
@@ -43,13 +45,61 @@ scena hosted setup --app scena.example.lan --preview scena-preview.example.lan \
   --output scena-hosted --dry-run --json
 ```
 
-Remove `--dry-run` to create a new directory. Add `--external-proxy` for a
-proxy running on the Docker host. The command leaves any existing directory
-untouched. It prints the exact callback, secret path and remaining steps.
-For generic OIDC, supply the issuer URL from the discovery document.
+Remove `--dry-run` to write the files. The output directory must be new.
+For generic OIDC, use the exact issuer URL from the discovery document.
+The plan prints the callback to register, the secret path and the next steps.
 
-Follow [the sign-in and bootstrap steps](howto-authenticated-hosting.md#bootstrap-and-share-a-review).
-Finish by publishing a review and receiving a comment from a second account.
+## Start Compose from the CLI
+
+On the Docker host, save the client secret in a private file owned by you
+with mode 0600. Use a local Docker socket and a trusted image. Prepare DNS
+and the proxy before starting. This example uses an existing host proxy
+that forwards both names to `127.0.0.1:8787` and preserves Host.
+
+```sh
+scena hosted setup --app reviews.example.org --preview preview.example.org \
+  --issuer https://accounts.google.com --client-id YOUR_CLIENT_ID \
+  --output scena-hosted --external-proxy \
+  --deploy --secret-file "$HOME/.config/scena/client-secret"
+```
+
+- For Caddy, replace `--external-proxy` with `--bind-ip` and the local interface
+  IP. The default loopback binding only accepts local traffic.
+- Supply `--ca-file issuer-ca.pem` for a private issuer. This configures
+  issuer trust inside Scena. Clients must trust the two server certificates too.
+- Pass `--image "$(cat SCENA_IMAGE)"` from the hosting archive to use the
+  release digest. For a checkout build, pass `--image scena:local`.
+- Add `--dry-run --json` to inspect the plan without starting services or
+  reading secret files. Deployment uses an isolated helper to assign the
+  generated files to UID 568. It leaves the source secret alone.
+
+If startup fails after generation, inspect `docker compose ps` and
+`docker compose logs --tail 50` in the saved directory. Fix the cause and
+run `docker compose up -d --wait` there. A new directory can create a different
+database. Keep the original directory and project name during upgrades.
+
+Complete [administrator bootstrap](howto-authenticated-hosting.md#bootstrap-and-share-a-review).
+Sign in from your CLI and publish a sample.
+
+```sh
+export SCENA_REMOTE=https://reviews.example.org
+scena auth login
+scena hosted first-review --create-organization Product
+```
+
+For an existing organization, use `scena org list` and pass
+`--organization ID` instead. The sample contains no local project files.
+Open the review and invite someone to comment through **Manage access**.
+
+## Generate files for a managed host
+
+For [Portainer](howto-portainer.md), add `--target portainer --proxy-network ingress`
+to the generation command. Use the actual shared Docker network name.
+Import the generated stack and its `.env`. For [Fly.io](howto-fly.md), add
+`--target fly --fly-app my-team-reviews --region gru`. The two TOML files use
+the same app, image, region and volume. Follow the platform guide to
+provision storage and transfer the provider files. Neither target creates
+cloud resources or sends credentials to the provider.
 
 ## Check an installation
 
@@ -62,12 +112,19 @@ scena hosted doctor --public-url https://reviews.example.org \
   --preview-origin https://preview.example.org --json
 ```
 
-The local check inspects ownership, mode, SQLite integrity and administrator
-status. A missing administrator produces a warning. The remote check tests
-TLS, readiness on both hosts, the anonymous provider list and rejection of
-app API requests on the preview host. A failed check exits nonzero.
-Use a real login to verify the OAuth callback and a live review to verify
-event delivery. The diagnostic sends no credentials.
+Local checks cover ownership, SQLite integrity, foreign keys and the
+administrator. A missing administrator or missing snapshot produces a
+warning. Use `scena hosted doctor --backup FILE` to check an exported snapshot.
+
+Remote checks cover TLS, readiness, host roles, version compatibility,
+anonymous login options and rejection of app requests on the preview host.
+Add `--auth-config PATH` on a machine that can read the provider files
+to verify OIDC discovery and print the expected callbacks. This cannot
+verify the OAuth client's registered redirects or replace a real login.
+
+Add `--review ID` after login to test event delivery with the saved CLI
+credential. Only this probe sends the credential to the matching app host.
+A failed check exits nonzero. Inspect the JSON checks, including warnings.
 
 ## Bring another platform
 

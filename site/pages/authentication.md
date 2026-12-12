@@ -18,7 +18,7 @@ On Tailscale, reachability gives read access to the exposed review. The private 
 
 On a [trusted-network instance](/docs/self-hosting/), anyone who can reach the server can read, publish, comment, resolve threads, and download HTML. Keep the server on a private network.
 
-Scena v0.3.0 supports only trusted-network hosting. For Google sign-in or organization SSO, build the CLI and server from the same source revision. Follow the [authenticated hosting guide](/docs/authenticated-hosting/).
+For Google sign-in or organization SSO, use the same Scena version for the CLI and server. Follow the [authenticated hosting guide](/docs/authenticated-hosting/).
 
 ## Google and single sign-on
 

@@ -136,17 +136,19 @@ docker compose exec scena scena hosted doctor --data-dir /data
 
 3. Open `https://reviews.example.org/auth/bootstrap` in the signed-in
    browser. Enter the credential and confirm. Keep it out of chat and logs.
-4. Sign in to the same app from the author's CLI. Use the Scena user ID
-   in auth status as `OWNER_ID`.
+4. Sign in to the same app from the author's CLI. Publish the built-in
+   sample in a new organization.
 
    ```sh
    export SCENA_REMOTE=https://reviews.example.org
    scena auth login
    scena auth status
-   scena org create "Product" --owner "$OWNER_ID"
-   scena org list
-   scena publish ./proposal.html --organization "$ORG_ID"
+   scena hosted first-review --create-organization Product
    ```
+
+   For an existing organization, run `scena org list` and use
+   `scena hosted first-review --organization "$ORG_ID"` with its ID.
+   To publish your own file, run `scena publish ./proposal.html --organization "$ORG_ID"`.
 
 5. Open the printed review URL. In **Manage access**, grant a member Viewer,
    Commenter, or Editor. For an external reviewer, create an invitation
@@ -201,6 +203,13 @@ scena automation revoke "$REVIEW_ID" "$CREDENTIAL_ID"
 ```
 
 ## Upgrade, back up, or restore
+
+For an authenticated Compose deployment, take a snapshot first. In the
+original project directory, record the image digest and volume name.
+Update only `SCENA_IMAGE` in `.env` and run `docker compose up -d --wait`.
+Check both origins and open a known review. If the new version fails,
+stop it and restore the snapshot on separate storage with the old image.
+Keep the original volume until you verify the restored review and thread.
 
 Stop the old trusted-hosted server before conversion. Back up the
 database into a separate protected directory on durable storage. Keep a

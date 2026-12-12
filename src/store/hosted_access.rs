@@ -517,6 +517,7 @@ pub(crate) async fn create_org(
     p: &Principal,
     name: &str,
     owner: &str,
+    require_new_name: bool,
 ) -> Result<Value> {
     if name.trim().is_empty() || name.chars().count() > 120 {
         return Err(StoreError::Invalid);
@@ -527,6 +528,16 @@ pub(crate) async fn create_org(
         .await?;
     if !admin {
         return Err(StoreError::Forbidden);
+    }
+    if require_new_name
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM hosted_organizations WHERE name=?)",
+        )
+        .bind(name.trim())
+        .fetch_one(&mut *conn)
+        .await?
+    {
+        return Err(StoreError::Invalid);
     }
     let id = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO hosted_organizations(id,name) VALUES(?,?)")
