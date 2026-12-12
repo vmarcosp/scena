@@ -296,7 +296,9 @@ async fn admission(State(app): State<Arc<HostedAuth>>, request: Request, next: N
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
-    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    headers
+        .entry("referrer-policy")
+        .or_insert(HeaderValue::from_static("no-referrer"));
     headers.insert("cache-control", HeaderValue::from_static("no-store"));
     headers
         .entry("content-security-policy")
@@ -370,6 +372,15 @@ fn page(app: &HostedAuth, title: &str, content: &str) -> Html<String> {
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"scena-access\" content=\"authenticated\"><meta name=\"scena-preview-origin\" content=\"{}\"><title>{title}</title></head><body><main><h1>{title}</h1>{content}</main></body></html>",
         app.preview_origin
     ))
+}
+
+fn form_page(app: &HostedAuth, title: &str, content: &str) -> Response {
+    // Same-origin form navigation must keep its Origin header for CSRF validation.
+    (
+        [(header::REFERRER_POLICY, "same-origin")],
+        page(app, title, content),
+    )
+        .into_response()
 }
 
 fn escape(value: &str) -> String {
@@ -618,14 +629,14 @@ async fn browser_logout(
 async fn bootstrap_page(
     State(app): State<Arc<HostedAuth>>,
     headers: HeaderMap,
-) -> Result<Html<String>, StatusCode> {
+) -> Result<Response, StatusCode> {
     let principal = app
         .authenticate(&headers)
         .await
         .map_err(internal)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let csrf = principal.csrf_token().ok_or(StatusCode::FORBIDDEN)?;
-    Ok(page(
+    Ok(form_page(
         &app,
         "Set up the instance administrator",
         &format!(
@@ -732,7 +743,13 @@ async fn cli_page(
             )
         })
         .collect::<String>();
-    let mut response = page(&app, "Sign in to the Scena CLI", &format!("<p>Continue if you started this sign-in from your terminal.</p><form method=\"post\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">{options}</form>")).into_response();
+    let mut response = form_page(
+        &app,
+        "Sign in to the Scena CLI",
+        &format!(
+            "<p>Continue if you started this sign-in from your terminal.</p><form method=\"post\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">{options}</form>"
+        ),
+    );
     // Chromium applies form-action to the redirect after the CLI consent form.
     let form_origins = app
         .providers
