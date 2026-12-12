@@ -10,7 +10,7 @@ umask 077
 mkdir -- "$1"
 run=$(cd -- "$1" && pwd -P)
 tag="scena-oidc-$(openssl rand -hex 6)"
-backend_port=${SCENA_QA_BACKEND_PORT:-18787}
+backend_port=${SCENA_QA_BACKEND_PORT:-19877}
 app_port=${SCENA_QA_APP_PORT:-18443}
 preview_port=${SCENA_QA_PREVIEW_PORT:-18444}
 issuer_port=${SCENA_QA_ISSUER_PORT:-18445}
@@ -19,15 +19,22 @@ preview="https://127.0.0.2:$preview_port"
 issuer="https://127.0.0.1:$issuer_port/realms/scena"
 
 printf '%s\n' "$tag" > "$run/container-prefix"
-openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 2     -keyout "$run/ca.key" -out "$run/ca.pem" -subj '/CN=Scena OIDC QA'     -addext 'basicConstraints=critical,CA:TRUE'     -addext 'keyUsage=critical,keyCertSign,cRLSign' > "$run/openssl.log" 2>&1
-openssl req -newkey rsa:2048 -nodes -sha256     -keyout "$run/tls.key" -out "$run/tls.csr" -subj '/CN=localhost'     >> "$run/openssl.log" 2>&1
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 2 \
+    -keyout "$run/ca.key" -out "$run/ca.pem" -subj '/CN=Scena OIDC QA' \
+    -addext 'basicConstraints=critical,CA:TRUE' \
+    -addext 'keyUsage=critical,keyCertSign,cRLSign' > "$run/openssl.log" 2>&1
+openssl req -newkey rsa:2048 -nodes -sha256 \
+    -keyout "$run/tls.key" -out "$run/tls.csr" -subj '/CN=localhost' \
+    >> "$run/openssl.log" 2>&1
 cat > "$run/tls.ext" <<'EXT'
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
 subjectAltName=DNS:localhost,IP:127.0.0.1,IP:127.0.0.2
 EXT
-openssl x509 -req -sha256 -days 2 -in "$run/tls.csr"     -CA "$run/ca.pem" -CAkey "$run/ca.key" -CAcreateserial     -extfile "$run/tls.ext" -out "$run/tls.pem" >> "$run/openssl.log" 2>&1
+openssl x509 -req -sha256 -days 2 -in "$run/tls.csr" \
+    -CA "$run/ca.pem" -CAkey "$run/ca.key" -CAcreateserial \
+    -extfile "$run/tls.ext" -out "$run/tls.pem" >> "$run/openssl.log" 2>&1
 
 python3 - "$run" "$app" "$preview" "$issuer" "$backend_port" <<'PY'
 import json
@@ -115,10 +122,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker run --detach --rm --name "$tag-issuer"     --publish "127.0.0.1:$issuer_port:8443"     --mount "type=bind,src=$run/scena-realm.json,dst=/opt/keycloak/data/import/scena-realm.json,readonly"     --mount "type=bind,src=$run/tls.pem,dst=/qa/tls.pem,readonly"     --mount "type=bind,src=$run/tls.key,dst=/qa/tls.key,readonly"     quay.io/keycloak/keycloak:26.8.2 start-dev --import-realm     --hostname "${issuer%/realms/scena}"     --https-certificate-file /qa/tls.pem --https-certificate-key-file /qa/tls.key >/dev/null
+docker run --detach --rm --name "$tag-issuer" \
+    --publish "127.0.0.1:$issuer_port:8443" \
+    --mount "type=bind,src=$run/scena-realm.json,dst=/opt/keycloak/data/import/scena-realm.json,readonly" \
+    --mount "type=bind,src=$run/tls.pem,dst=/qa/tls.pem,readonly" \
+    --mount "type=bind,src=$run/tls.key,dst=/qa/tls.key,readonly" \
+    quay.io/keycloak/keycloak:26.8.2 start-dev --import-realm \
+    --hostname "${issuer%/realms/scena}" \
+    --https-certificate-file /qa/tls.pem --https-certificate-key-file /qa/tls.key >/dev/null
 container_started=true
-docker run --detach --rm --name "$tag-proxy" --network host     --mount "type=bind,src=$run/Caddyfile,dst=/etc/caddy/Caddyfile,readonly"     --mount "type=bind,src=$run/tls.pem,dst=/qa/tls.pem,readonly"     --mount "type=bind,src=$run/tls.key,dst=/qa/tls.key,readonly"     caddy:2.11.2-alpine >/dev/null
-curl --fail --silent --show-error --cacert "$run/ca.pem"     --retry 20 --retry-all-errors --retry-delay 1     "$issuer/.well-known/openid-configuration" -o "$run/discovery.json"     2> "$run/discovery.log" || {
+docker run --detach --rm --name "$tag-proxy" --network host \
+    --mount "type=bind,src=$run/Caddyfile,dst=/etc/caddy/Caddyfile,readonly" \
+    --mount "type=bind,src=$run/tls.pem,dst=/qa/tls.pem,readonly" \
+    --mount "type=bind,src=$run/tls.key,dst=/qa/tls.key,readonly" \
+    caddy:2.11.2-alpine >/dev/null
+curl --fail --silent --show-error --cacert "$run/ca.pem" --noproxy '*' \
+    --connect-timeout 3 --max-time 5 --retry 55 --retry-all-errors --retry-delay 1 \
+    "$issuer/.well-known/openid-configuration" -o "$run/discovery.json" \
+    2> "$run/discovery.log" || {
         docker logs "$tag-issuer" >&2
         cat "$run/discovery.log" >&2
         exit 1
