@@ -1,5 +1,6 @@
 mod dispatch;
 mod hosted_cli;
+mod hosted_doctor;
 mod hosted_operations;
 mod owner;
 mod portable;
@@ -140,6 +141,9 @@ enum Operation {
         /// Require OIDC identities and protected hosted storage.
         #[arg(long)]
         authenticated: bool,
+        /// Initialize new authenticated storage before serving. Never migrate existing data.
+        #[arg(long, requires = "authenticated")]
+        init_if_empty: bool,
         /// JSON file with hosted OIDC provider settings (or set SCENA_AUTH_CONFIG).
         #[arg(long, requires = "authenticated")]
         auth_config: Option<PathBuf>,
@@ -176,6 +180,8 @@ enum AuthCommand {
 
 #[derive(Subcommand)]
 enum HostedCommand {
+    /// Check authenticated storage or HTTPS routing without changing deployment settings.
+    Doctor(hosted_doctor::Doctor),
     /// Initialize an empty authenticated volume.
     Init {
         #[arg(long)]
@@ -440,6 +446,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         public_url,
         preview_origin,
         authenticated,
+        init_if_empty,
         auth_config,
     } = command
     {
@@ -486,6 +493,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             if authenticated {
                 let config = auth_config
                     .context("authenticated mode requires --auth-config or SCENA_AUTH_CONFIG")?;
+                if init_if_empty {
+                    store::hosted_auth::init(&data_dir).await?;
+                }
                 service::hosted_auth::serve_authenticated(
                     &listen,
                     &data_dir,
@@ -510,6 +520,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     if let Operation::Hosted { command } = command {
         use store::hosted_auth;
         match command {
+            HostedCommand::Doctor(args) => hosted_doctor::run(args).await?,
             HostedCommand::Init { data_dir } => {
                 hosted_auth::init(&data_dir).await?;
                 println!("Authenticated volume ready.");

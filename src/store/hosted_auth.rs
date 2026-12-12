@@ -621,3 +621,31 @@ async fn insert_credential(
 
 #[cfg(test)]
 mod tests;
+
+/// Inspect an existing store without creating a directory, lock file or database.
+pub(crate) async fn inspect(directory: &Path) -> Result<bool> {
+    let metadata = directory.symlink_metadata()?;
+    ensure!(
+        metadata.is_dir() && metadata.uid() == rustix::process::geteuid().as_raw(),
+        "expected a private, owner-owned directory"
+    );
+    require_protected_directory(directory)?;
+    let options = Store::database_options(directory, false, true)?.read_only(true);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await?;
+    ensure!(
+        database_mode(&pool).await? == AUTHENTICATED,
+        "unexpected storage mode"
+    );
+    let check: String = sqlx::query_scalar("PRAGMA quick_check")
+        .fetch_one(&pool)
+        .await?;
+    ensure!(check == "ok", "database integrity check failed");
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)")
+            .fetch_one(&pool)
+            .await?,
+    )
+}

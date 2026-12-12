@@ -246,6 +246,7 @@ pub(crate) fn protected_router(app: Arc<HostedAuth>, private: Router) -> Router 
 pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
     Router::new()
         .route("/healthz", get(async || "ok"))
+        .route("/readyz", get(ready))
         .route("/assets/{name}", get(super::asset))
         .route("/", get(shell))
         .route("/reviews/{id}", get(shell))
@@ -266,6 +267,14 @@ pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
         .route("/api/auth/cli/exchange", post(cli_exchange))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(app)
+}
+
+async fn ready(State(app): State<Arc<HostedAuth>>) -> Result<&'static str, StatusCode> {
+    sqlx::query("SELECT mode FROM storage_mode")
+        .fetch_one(app.store.pool())
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok("ready")
 }
 
 async fn reject_head() -> StatusCode {
@@ -325,7 +334,7 @@ async fn admission(State(app): State<Arc<HostedAuth>>, request: Request, next: N
     let csp = if parts.method == Method::GET && path == "/healthz" {
         &app.shell_csp
     } else if matches(&app.preview_authority) {
-        if parts.method != Method::GET || !path.starts_with("/preview/") {
+        if parts.method != Method::GET || (path != "/readyz" && !path.starts_with("/preview/")) {
             return StatusCode::NOT_FOUND.into_response();
         }
         &app.preview_csp

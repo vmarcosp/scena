@@ -80,6 +80,14 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
     let app_host = "app.example.test";
     let app_origin = "https://app.example.test";
     let preview_host = "preview.example.test";
+    for (host, expected) in [
+        (app_host, 200),
+        (preview_host, 200),
+        ("wrong.example.test", 403),
+    ] {
+        let response = request(Method::GET, host, "/readyz").send().await.unwrap();
+        assert_eq!(response.status(), expected);
+    }
     assert_eq!(
         request(Method::GET, "wrong.example.test", "/api/auth/session")
             .header("x-forwarded-host", app_host)

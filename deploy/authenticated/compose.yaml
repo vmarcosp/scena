@@ -1,9 +1,9 @@
 services:
   scena:
-    build:
-      context: ../..
+    image: ${SCENA_IMAGE:?Set SCENA_IMAGE to a versioned Scena image}
     command:
       - --authenticated
+      - --init-if-empty
       - --auth-config
       - /config/auth.json
       - --public-url
@@ -15,7 +15,13 @@ services:
       - ./auth.json:/config/auth.json:ro
       - ./secrets:/secrets:ro
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
   proxy:
+    profiles: [proxy]
     image: caddy:2.11.2-alpine
     environment:
       SCENA_APP_HOST: ${SCENA_APP_HOST:?Set SCENA_APP_HOST}
