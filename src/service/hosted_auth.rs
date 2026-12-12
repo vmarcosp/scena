@@ -34,6 +34,7 @@ const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src
 
 pub(crate) struct HostedAuth {
     pub(crate) store: Store,
+    pub(crate) shutdown: tokio::sync::watch::Sender<bool>,
     pub(crate) app_origin: String,
     pub(crate) preview_origin: String,
     app_authority: String,
@@ -73,6 +74,7 @@ impl HostedAuth {
         let preview_csp = format!("{PREVIEW_CSP}; frame-ancestors {app_origin}").parse()?;
         Ok(Self {
             store,
+            shutdown: tokio::sync::watch::channel(false).0,
             providers,
             shell_csp,
             preview_csp,
@@ -206,12 +208,14 @@ pub async fn serve_authenticated(
         .with_context(|| format!("binding authenticated listener on {listen}"))?;
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let private = super::hosted_access::router(app.clone());
+    let shutdown = app.shutdown.clone();
     axum::serve(listener, protected_router(app, private))
         .with_graceful_shutdown(async move {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => (),
                 _ = terminate.recv() => (),
             }
+            shutdown.send_replace(true);
         })
         .await?;
     Ok(())

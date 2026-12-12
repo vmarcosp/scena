@@ -424,7 +424,10 @@ impl Http {
         let _ = rustls::crypto::ring::default_provider().install_default();
         Self {
             base,
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .unwrap(),
             task,
         }
     }

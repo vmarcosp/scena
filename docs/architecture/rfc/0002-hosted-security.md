@@ -93,6 +93,25 @@ to the matrix before merging the PR that introduces them.
 | `GET` and `POST /api/threads/{id}/{thread}` | Require Viewer and scope for service credentials. |
 | `POST /api/publish` | Require organization membership for a new artifact or Editor for a new revision. |
 
+The authenticated server adds these routes. In the table, `/access`
+abbreviates `/api/reviews/{id}/access`. Every management write records the
+actor, credential, resource and subject in the same transaction.
+
+| Route | Permission and resource |
+| --- | --- |
+| `GET /api/organizations` | List the caller's memberships. An instance admin can also identify organizations that need a first owner. |
+| `POST /api/organizations` | An instance admin creates the organization and assigns its first owner. |
+| `GET /api/organizations/{org}/members` and `POST /api/organizations/{org}/members/{user}` | An organization owner or admin reads or changes the roster. Only an owner can change an existing owner or appoint another. An instance admin can appoint the first owner after migration. |
+| `POST /api/organizations/{org}/recover/{review}` | An organization owner or admin can restore Manage access to a named member for a review in that organization. |
+| `GET /access` and `GET /access/people?q=...` | Manage access opens the review's roster, pending requests and invitations. Search covers the artifact's organization. |
+| `POST /access/grants`, `POST /access/grants/{user}` and `POST /access/audience` | Manage access changes direct roles, delegated management or the inherited organization role. |
+| `GET /access/request` and `POST /access/request` | A signed-in person can submit a request and poll their own status. |
+| `POST /access/requests/{request}` | Manage access approves or declines a pending request for this review. |
+| `POST /access/invitations` and `POST /access/invitations/{invitation}` | Manage access creates or revokes a scoped invitation. |
+| `POST /access/redeem` | The signed-in claimant needs the invite token and the verified address. A known invitee must also match the bound user ID. Other claims require manager approval. |
+| `POST /api/reviews/{id}/preview-ticket` | Viewer can request a single-use ticket for an existing revision. |
+| `POST /api/reviews/{id}/automation` and `POST /api/reviews/{id}/automation/{credential}/revoke` | A person can issue a credential for one review at or below their effective role. Its issuer can revoke it after losing review access. |
+
 ## Preview and public publication
 
 Route app and preview requests by configured canonical origins through a
