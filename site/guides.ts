@@ -24,6 +24,9 @@ const groups: Record<string, string[]> = {
     "sharing",
     "publishing",
     "self-hosting",
+    "deploy",
+    "portainer",
+    "fly",
     "operations",
     "authentication",
     "authenticated-hosting",
@@ -41,6 +44,9 @@ const imported: Record<string, [string, string]> = {
   install: ["docs/misc/howto-install.md", "Installation"],
   review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
+  deploy: ["docs/misc/howto-self-host.md", "Deploy Scena"],
+  portainer: ["docs/misc/howto-portainer.md", "Portainer"],
+  fly: ["docs/misc/howto-fly.md", "Fly.io"],
   "self-hosting": ["docs/misc/howto-hosted-review.md", "Self-hosting"],
   "authenticated-hosting": [
     "docs/misc/howto-authenticated-hosting.md",
@@ -129,9 +135,9 @@ function content(slug: string, group: string): Page {
   let html = markdown
     .render(md)
     .replace(/<!-- (loop|hosted|toolbar) -->/g, (_, name) => diagram(name));
-  if (slug === "self-hosting") {
+  if (slug === "self-hosting" || slug === "deploy") {
     const start = html.indexOf(
-      'id="behind-a-reverse-proxy-on-a-private-network"',
+      slug === "deploy" ? 'id="generate-a-compose-directory"' : 'id="behind-a-reverse-proxy-on-a-private-network"',
     );
     const index = html.indexOf("<pre>", start);
     if (start < 0 || index < 0)

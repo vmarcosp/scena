@@ -69,6 +69,12 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  await page.goto("/docs/deploy/");
+  await page.locator("#origins input").first().fill("reviews.team.test");
+  assert.match(await page.locator("#origins + div code").innerText(), /--app reviews.team.test/);
+  await page.locator("#origins input").last().fill("reviews.team.test");
+  assert(await page.locator("#origins + div button").isDisabled());
+
   // The mobile reader must reserve the correct space even on a slow connection.
   const mobile = await context.newPage();
   await mobile.setViewportSize({ width: 390, height: 844 });

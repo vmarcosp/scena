@@ -138,7 +138,10 @@ jobs:
           tar -xzf "$archive" -C "$recipe"
           compose=(docker compose --env-file "$recipe/.env.example" -f "$recipe/compose.yaml")
           "${compose[@]}" config --images | grep -Fx "$IMAGE_REPOSITORY:$TAG"
-          "${compose[@]}" -f "$recipe/compose.external.yaml" config --images | grep -Fx "$IMAGE_REPOSITORY:$TAG"
+          "${compose[@]}" config --services | grep -Fx proxy
+          external=("${compose[@]}" -f "$recipe/compose.external.yaml")
+          COMPOSE_PROFILES= "${external[@]}" config --images | grep -Fx "$IMAGE_REPOSITORY:$TAG"
+          test "$(COMPOSE_PROFILES= "${external[@]}" config --services)" = scena
           printf 'path=%s\n' "$archive" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

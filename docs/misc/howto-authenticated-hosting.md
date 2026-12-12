@@ -17,8 +17,8 @@ private and preserve each incoming Host at the proxy. The browser must
 reach both names. Scena also needs outbound HTTPS to the identity provider.
 
 The examples use [Docker Compose](../../deploy/authenticated/compose.yaml).
-Install Docker with its Compose plugin and check out the Scena revision you
-want to deploy. Install that same Scena version on the author's machine.
+Install Docker with its Compose plugin. Install the same Scena version on
+the author's machine. [Choose a deployment](howto-self-host.md) for the setup wizard and other platforms.
 [Install the CLI](howto-install.md)
 
 ## Configure DNS, TLS, and sign-in
@@ -26,9 +26,17 @@ want to deploy. Install that same Scena version on the author's machine.
 1. Point both hostnames at the proxy. Use valid certificates for both.
 2. Register a confidential web client in one of the identity providers below.
    Save its client ID and secret. Use an exact redirect URI.
-3. In the checkout, copy the sample files and set the hostnames in `.env`.
-   Keep `SCENA_BIND_IP=127.0.0.1` when an existing ingress handles public
-   traffic. For a proxy that directly serves clients, set the interface IP
+3. Use the directory from `scena hosted setup`, or extract the matching
+   `scena-hosting-vX.Y.Z.tar.gz` from [Releases](https://github.com/vmarcosp/scena/releases)
+   into a private directory. Check its SHA-256 against SHA256SUMS. The archive
+   pins the image in `.env.example`. For a checkout, run
+   `docker build -t scena:local .` from the root and enter `deploy/authenticated`.
+   Use the local image in `.env` when testing an unreleased CLI.
+   Set the hostnames in `.env` before starting.
+   For a host proxy, set `COMPOSE_PROFILES=` and
+   `COMPOSE_FILE=compose.yaml:compose.external.yaml` in `.env`. Route both names
+   to `127.0.0.1:8787` and preserve Host. For Caddy, keep `COMPOSE_PROFILES=proxy`
+   and set `SCENA_BIND_IP` to the interface IP
    on the host. Allow TCP 80 and 443 to that proxy if Caddy obtains public
    certificates. Keep port 8787 closed.
 4. Copy the provider configuration and supply the matching secret file.
@@ -36,22 +44,24 @@ want to deploy. Install that same Scena version on the author's machine.
    of version control, logs, and command arguments.
 
 ```sh
-cd deploy/authenticated
-cp .env.example .env
-cp auth.oidc.example.json auth.json
-mkdir -m 700 secrets
-install -m 0400 /dev/null secrets/oidc-client-secret
+# Skip these three commands if setup generated the directory.
+cp -n .env.example .env
+cp -n auth.oidc.example.json auth.json
+mkdir -m 700 -p secrets
+# Edit .env and auth.json before continuing. Use a new secret file.
+(umask 077; touch secrets/oidc-client-secret)
 # Write the client secret using your secret manager or a private editor.
 # Set the provider URL and client ID in auth.json.
-sudo chown 568:568 secrets secrets/oidc-client-secret
-sudo chown 568:568 auth.json
-sudo chmod 0400 auth.json
+sudo chmod 0400 auth.json secrets/oidc-client-secret
+sudo chown 568:568 auth.json secrets secrets/oidc-client-secret
 docker compose config --quiet
-docker compose build scena
-docker compose run --rm --no-deps --entrypoint scena scena hosted init --data-dir /data
 docker compose up -d
 docker compose logs --tail 50 scena proxy
 ```
+
+The container initializes an empty volume on startup. It refuses to convert
+a trusted server automatically. Keep the Compose project name stable across
+updates so Docker reuses the same named volume.
 
 Use `auth.google.example.json` and `secrets/google-client-secret` for Google.
 Configure multiple providers by adding entries with distinct IDs. Each entry
@@ -108,12 +118,12 @@ Verify both hosts from the author's computer.
 ```sh
 APP=https://reviews.example.org
 PREVIEW=https://preview.example.org
-curl -fsS "$APP/healthz"
-curl -fsS "$PREVIEW/healthz"
+scena hosted doctor --public-url "$APP" --preview-origin "$PREVIEW"
+docker compose exec scena scena hosted doctor --data-dir /data
 ```
 
 1. Sign in to the app with the administrator's account.
-2. From `deploy/authenticated`, generate the one-time bootstrap credential.
+2. From your deployment directory, generate the one-time bootstrap credential.
 
    ```sh
    docker compose exec scena scena hosted bootstrap --data-dir /data

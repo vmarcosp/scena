@@ -1,5 +1,6 @@
 # How to run a hosted Scena review
 
+[Choose a deployment](howto-self-host.md) for Compose, Portainer or Fly.io.
 For sign-in, organizations, and private artifact access, follow the
 [authenticated hosting guide](howto-authenticated-hosting.md).
 

@@ -30,6 +30,9 @@ Restart your agent to load the skill. If the skill directory is a symlink,
 update it through its skill manager or choose a different destination.
 
 Binary-only installation leaves existing skills and symlinks untouched.
+Install the optional [operator skill](howto-self-host.md) separately with
+`npx skills add vmarcosp/scena --skill scena-self-host`. The release archive
+includes it under `skills/scena-self-host`. The installer leaves it alone.
 
 ## Inspect or configure the installer
 
