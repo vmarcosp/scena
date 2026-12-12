@@ -33,7 +33,7 @@ pub struct Start {
     #[arg(long)]
     write: bool,
     /// Publish to an existing organization on an authenticated instance.
-    #[arg(long, requires = "remote")]
+    #[arg(long)]
     organization: Option<Uuid>,
     /// Do not open the desktop browser.
     #[arg(long)]
@@ -58,17 +58,26 @@ impl Start {
         mut remote: Option<String>,
         profile: &Path,
     ) -> Result<Option<Next>> {
-        let guided = !self.local && self.ip.is_none() && !self.tailscale && remote.is_none();
+        let interactive =
+            !self.headless && !self.json && io::stdin().is_terminal() && io::stderr().is_terminal();
+        let sharing = self.ip.is_some() || self.tailscale;
         ensure!(
-            !self.write || self.ip.is_some() || self.tailscale,
+            !self.write || sharing,
             "--write requires --ip or --tailscale"
         );
-        if guided {
+        if !self.local && !sharing && remote.is_none() {
+            remote = std::env::var("SCENA_REMOTE")
+                .ok()
+                .filter(|url| !url.trim().is_empty());
+        }
+        ensure!(
+            self.organization.is_none() || remote.is_some(),
+            "--organization requires a remote instance"
+        );
+        let mut selected_node = None;
+        if !self.local && !sharing && remote.is_none() {
             ensure!(
-                !self.headless
-                    && !self.json
-                    && io::stdin().is_terminal()
-                    && io::stderr().is_terminal(),
+                interactive,
                 "choose --local, --ip ADDRESS, --tailscale or --remote URL"
             );
             let source = self
@@ -152,7 +161,7 @@ impl Start {
                     return Ok(None);
                 };
                 self.write = choice == 1;
-                self.ip = Some(node.ip);
+                selected_node = Some(node);
             }
         }
         if let Some(url) = &remote {
@@ -172,7 +181,7 @@ impl Start {
                         && matches!(parsed.host(), Some(url::Host::Ipv4(ip)) if tailnet::private_address(ip))),
                 "use HTTPS or a private HTTP IPv4 address"
             );
-            if guided {
+            if interactive {
                 let Some(0) = choose(
                     &format!("Publish to {url}?"),
                     &[
@@ -192,13 +201,18 @@ impl Start {
                             .login(profile, self.no_browser)
                             .await?;
                     }
-                    let server = Remote::for_profile(url, profile)?;
-                    let Some(org) = organization(&server).await? else {
-                        return Ok(None);
-                    };
-                    self.organization = Some(org);
+                    if self.organization.is_none() {
+                        let server = Remote::for_profile(url, profile)?;
+                        let Some(org) = organization(&server).await? else {
+                            return Ok(None);
+                        };
+                        self.organization = Some(org);
+                    }
                 }
             }
+        }
+        if sharing {
+            selected_node = Some(tailnet::resolve(self.ip).await?);
         }
         let path = match self.path {
             Some(path) => path,
@@ -211,7 +225,7 @@ impl Start {
                 sample.keep()?.1
             }
         };
-        let mut share = None;
+        let share = selected_node.map(|node| (node, self.write));
         let command = if remote.is_some() {
             Operation::Publish {
                 file_or_folder: path,
@@ -221,12 +235,6 @@ impl Start {
                 json: self.json,
             }
         } else {
-            if self.ip.is_some() || self.tailscale {
-                share = Some((
-                    tailnet::resolve(if self.tailscale { None } else { self.ip }).await?,
-                    self.write,
-                ));
-            }
             Operation::Open {
                 file_or_folder: Some(path),
                 review: None,
@@ -250,9 +258,23 @@ async fn organization(server: &Remote) -> Result<Option<Uuid>> {
             .operation(Method::GET, "/api/organizations", None)
             .await?,
     )?;
-    let orgs = response["organizations"]
+    let orgs: Vec<_> = response["organizations"]
         .as_array()
-        .context("missing organizations")?;
+        .context("missing organizations")?
+        .iter()
+        .filter(|org| org["role"].is_string())
+        .collect();
+    let session: Value = serde_json::from_str(
+        &server
+            .operation(Method::GET, "/api/auth/session", None)
+            .await?,
+    )?;
+    let admin = session["user"]["instance_admin"] == true;
+    ensure!(
+        admin || !orgs.is_empty(),
+        "Ask an administrator for an invitation. On a new server, finish bootstrap and resume with scena start --remote {}",
+        server.base_url()
+    );
     let mut choices: Vec<_> = orgs
         .iter()
         .map(|o| {
@@ -262,34 +284,35 @@ async fn organization(server: &Remote) -> Result<Option<Uuid>> {
             )
         })
         .collect();
-    choices.push((
-        "Create an organization",
-        "Requires administrator access. Finish bootstrap on the server first.",
-    ));
+    if admin {
+        choices.push((
+            "Create an organization",
+            "Create a team and publish its first review.",
+        ));
+    }
     let Some(index) = choose("Where should this review go?", &choices)? else {
         return Ok(None);
     };
-    let org = if let Some(org) = orgs.get(index) {
-        org.clone()
-    } else {
-        let session: Value = serde_json::from_str(
-            &server
-                .operation(Method::GET, "/api/auth/session", None)
-                .await?,
-        )?;
-        ensure!(
-            session["user"]["instance_admin"] == true,
-            "finish administrator bootstrap on the server, then run scena start again"
-        );
-        let Some(name) = text(
-            "Create organization",
-            "Press Enter to create the organization and publish.",
-            "Product",
-        )?
-        else {
-            return Ok(None);
-        };
-        serde_json::from_str(&server.operation(Method::POST,"/api/organizations",Some(json!({"name":name,"owner_id":session["user"]["id"],"require_new_name":true}))).await?)?
+    if let Some(org) = orgs.get(index) {
+        return Ok(Some(serde_json::from_value(org["id"].clone())?));
+    }
+    ensure!(admin, "only administrators can create organizations");
+    let Some(name) = text(
+        "Create organization",
+        "Press Enter to create the organization and publish.",
+        "Product",
+    )?
+    else {
+        return Ok(None);
     };
+    let request = json!({
+        "name": name,
+        "owner_id": session["user"]["id"],
+        "require_new_name": true
+    });
+    let response = server
+        .operation(Method::POST, "/api/organizations", Some(request))
+        .await?;
+    let org: Value = serde_json::from_str(&response)?;
     Ok(Some(serde_json::from_value(org["id"].clone())?))
 }

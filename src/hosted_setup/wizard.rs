@@ -180,7 +180,9 @@ fn draw_footer(frame: &mut Frame, area: Rect, hint: &str) {
 
 fn draw_choices(frame: &mut Frame, area: Rect, choices: &[(&str, &str)], selected: usize) {
     let mut lines = Vec::new();
-    for (index, (label, detail)) in choices.iter().enumerate() {
+    let visible = usize::from(area.height.saturating_sub(4).max(1));
+    let first = (selected + 1).saturating_sub(visible);
+    for (index, (label, detail)) in choices.iter().enumerate().skip(first) {
         let (marker, style) = if selected == index {
             (
                 ">",

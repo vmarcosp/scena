@@ -138,6 +138,13 @@ pub fn run(args: Setup) -> Result<()> {
                 && args.preview.is_some()
                 && args.issuer.is_some()
                 && args.client_id.is_some()
+                && match args.recipe.target.unwrap_or_default() {
+                    recipes::Target::Compose => true,
+                    recipes::Target::Fly => {
+                        args.recipe.fly_app.is_some() && args.recipe.region.is_some()
+                    }
+                    recipes::Target::Portainer => args.recipe.proxy_network.is_some(),
+                }
                 && (!args.deploy || args.dry_run || args.secret_file.is_some())
         };
     let bundle = if !complete
@@ -368,8 +375,8 @@ impl Bundle {
             "docker compose exec scena scena hosted bootstrap --data-dir /data".to_owned(),
             format!("Enter the one-time credential at {app_url}/auth/bootstrap."),
             format!("export SCENA_REMOTE={app_url}"),
-            "scena auth login".to_owned(),
-            "For a new organization, run scena hosted first-review --create-organization Product."
+            format!("After bootstrap, run scena start --remote {app_url} to sign in and publish a sample."),
+            "For headless publication after scena auth login, run scena hosted first-review --create-organization Product."
                 .to_owned(),
         ]);
         let mut plan = Plan {

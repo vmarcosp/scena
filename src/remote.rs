@@ -39,7 +39,10 @@ impl Remote {
             "remote URL must use http:// or https://"
         );
         let base = url.as_str().trim_end_matches('/').to_owned();
-        let mut builder = Client::builder().timeout(Duration::from_secs(30));
+        // A redirect can replay an artifact upload to an unconfirmed destination.
+        let mut builder = Client::builder()
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none());
         if credential.is_some() {
             ensure!(
                 url.scheme() == "https"
@@ -50,9 +53,7 @@ impl Remote {
                     && url.fragment().is_none(),
                 "hosted credentials require a canonical HTTPS remote origin"
             );
-            builder = builder
-                .https_only(true)
-                .redirect(reqwest::redirect::Policy::none());
+            builder = builder.https_only(true);
         }
         if url.scheme() == "https"
             && let Some(path) = std::env::var_os("SSL_CERT_FILE")
@@ -214,4 +215,32 @@ async fn response_text(res: reqwest::Response) -> Result<String> {
     let text = res.text().await?;
     ensure!(status.is_success(), "{status}: {text}");
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    #[tokio::test]
+    async fn private_upload_never_follows_an_http_redirect() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let remote = Remote::new(&format!("http://{}", server.local_addr().unwrap())).unwrap();
+        let target = other.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = server.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let n = stream.read(&mut request).await.unwrap();
+            assert!(request[..n].starts_with(b"POST "));
+            stream.write_all(format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{target}/\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.unwrap();
+        });
+        tokio::select! {
+            _ = other.accept() => panic!("unexpected second connection"),
+            result = remote.publish("sample",None,None,None) => assert!(result.unwrap_err().to_string().contains("307")),
+        }
+    }
 }

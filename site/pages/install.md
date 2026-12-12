@@ -18,7 +18,7 @@ curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | ba
 
 This leaves all skills and symlinks untouched. If a skill manager owns your installation, use it for updates.
 
-To install just the skill, run `npx skills add vmarcosp/scena --skill scena` and select your agent.
+To install just the skill, run `npx skills add vmarcosp/scena --skill scena` and select your agent. Restart it and ask it to open a sample Scena review. The skill guides your agent through installing the CLI, choosing who can connect and opening the first review.
 
 ## Server operator skill
 
@@ -28,7 +28,7 @@ Install the optional operator skill separately. It helps an agent plan a deploym
 npx skills add vmarcosp/scena --skill scena-self-host
 ```
 
-Restart the agent and follow [Deploy Scena](/docs/deploy/). The installer’s `--with-skill` option only updates the artifact authoring skill.
+Restart the agent and follow [Deploy Scena](/docs/deploy/). The installer’s `--with-skill` option updates only the main Scena skill.
 
 ## Check the installation
 
