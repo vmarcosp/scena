@@ -15,12 +15,25 @@ Keep the private server off public networks. Use authenticated hosting for
 shared instances. Plan for downtime during updates. A single volume gives
 you persistence across restarts, not redundancy.
 
+## Install the CLI
+
+For Docker Compose, install Docker with the Compose plugin on your host.
+Install Scena v0.5.0 or later on the same host. The wizard uses the matching
+image from GitHub Container Registry by default.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash
+scena --version
+```
+
+If your shell cannot find Scena, add `$HOME/.local/bin` to `PATH`.
+Continue to [generate a Compose directory](#generate-a-compose-directory)
+or [choose a managed host](#generate-files-for-a-managed-host).
+
 ## Build from a checkout
 
-The setup wizard, doctor and first-review command require a release with
-a `scena-hosting-vX.Y.Z.tar.gz` archive. Version 0.4.0 predates those
-commands. Until a matching release is available, build from the same
-checkout for both the CLI and server. Run from the repository root with
+Skip this section if you installed the release. To test changes from source,
+build the CLI and server from the same checkout. Run from the repository root with
 Rust, Node.js, npm and Docker installed.
 
 ```sh
@@ -51,9 +64,8 @@ yourself. Keep the client secret and bootstrap code out of chat.
 
 ## Generate a Compose directory
 
-Use a CLI built from the same release as the image. The first release with
-this workflow will include a hosting archive. For a source build, use the
-[checkout instructions](howto-authenticated-hosting.md#configure-dns-tls-and-sign-in).
+Use the same release for the CLI and image. For a source build, follow the
+[checkout instructions](#build-from-a-checkout).
 
 Run `scena hosted setup` for prompts. The wizard shows the callback before
 asking for your client ID. To preview a plan in a terminal or CI, replace

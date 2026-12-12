@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## v0.5.0
 
-- Run `scena hosted setup` to generate Compose, Portainer or Fly.io files. Choose Caddy or your own proxy for Compose. Add `--deploy` to start a new local Compose project.
-- Check storage, backups and both HTTPS origins with `scena hosted doctor`. Publish a sample with `scena hosted first-review`.
-- Use the optional `scena-self-host` operator skill and the [deployment guide](docs/misc/howto-self-host.md). The release workflow builds Linux images for amd64 and arm64 and packages matching deployment files.
+- Run `scena hosted setup` to generate files for Docker Compose, Portainer or Fly.io. Choose Caddy or your own proxy. With Compose, add `--deploy` to start a new local instance.
+- Check storage, backups, sign-in and both HTTPS origins with `scena hosted doctor`. Publish a sample with `scena hosted first-review`.
+- Use the Linux image for amd64 or arm64. The `scena-hosting-v0.5.0.tar.gz` archive includes deployment files pinned to the image digest.
+- Explore [how self-hosting works](https://scena.marcos.id/examples/self-hosting/). Download the interactive HTML guide or install the optional `scena-self-host` operator skill from the [deployment guide](https://scena.marcos.id/docs/deploy/).
+
+Run `scena update` to update your CLI. For an existing server, [back up the database](https://scena.marcos.id/docs/authenticated-hosting/#upgrade-back-up-or-restore) before changing the image. Keep the same Compose project and volume. Trusted servers still require an explicit migration to enable sign-in.
 
 ## v0.4.0
 
