@@ -46,3 +46,37 @@ SITE_URL=https://scena.example.org npm --prefix site run build
 Publish the contents of `site/dist/` at the root of a static host. Serve directory indexes and return `404.html` with status 404 for unknown paths. Enable compression for HTML, CSS, JS, JSON, Markdown, and SVG. The JS and CSS filenames include content hashes. Revalidate HTML and files with stable names on each deployment.
 
 Check a direct link to `/docs/quickstart/`, open search, then download an example and open it without a network connection. No application server or external font service is required.
+
+## Deploy to Cloudflare Workers
+
+The Worker serves static files from `site/dist/`. Keep the repository checkout intact because Astro also reads `docs/` and `CHANGELOG.md`.
+
+Run these commands from the repository root to check the build before deploying.
+
+```sh
+cd site
+npm ci
+npm test
+npx wrangler deploy --dry-run
+npx wrangler dev --local
+```
+
+Open the local URL that Wrangler prints. Check the documentation, the 404 page, and all three downloads. Cloudflare redirects each `artifact.html` request to a URL without the extension. The browser should still save an HTML file.
+
+For the first deployment, run `npx wrangler login` and verify the account with `npx wrangler whoami`. Run `npx wrangler deploy` from `site/` to publish the build. Set `SITE_URL` to the production origin for subsequent builds.
+
+### Connect GitHub
+
+In [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), connect the existing `scena-site` Worker to `vmarcosp/scena`. Grant the Cloudflare GitHub App access to this repository.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Root directory | `site` |
+| Build command | `npm run build` |
+| Production deploy command | `npx wrangler deploy` |
+| Preview command | `npx wrangler preview` |
+| Build watch paths | `site/*`, `docs/*`, `CHANGELOG.md` |
+| Build environment | `NODE_VERSION=24` and the production `SITE_URL` |
+
+GitHub Actions runs the site tests separately. Workers Builds publishes on push without waiting for the GitHub Actions result.
