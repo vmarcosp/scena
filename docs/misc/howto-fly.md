@@ -5,16 +5,20 @@ hostnames enter through Fly Proxy and reach the same Machine. The volume
 holds the SQLite database and the OIDC configuration. Expect downtime
 during a deploy or a host outage. [Fly Volumes](https://fly.io/volumes/)
 
-Both TOML files pass `fly config validate --strict` offline.
-This recipe still needs a Fly.io deployment test.
+Both TOML files pass `fly config validate --strict` with Fly CLI 0.5.32.
+This recipe still needs a deployment test on Fly.io.
 
 ## Prepare the volume and credentials
 
 1. Install the Fly CLI and sign in. Pick an available app name and region.
-2. Set that app name, region, and a released Scena image tag in both
-   [fly-prepare.toml](../../deploy/fly/fly-prepare.toml) and
-   [fly.toml](../../deploy/fly/fly.toml). Set the two HTTPS origins in
-   `fly.toml`. Use separate hostnames.
+2. Download and extract the hosting archive from the
+   [Scena release](https://github.com/vmarcosp/scena/releases) you want to run.
+   Install the matching Scena CLI on your computer.
+   Set the app name and region in [fly-prepare.toml](../../deploy/fly/fly-prepare.toml)
+   and [fly.toml](../../deploy/fly/fly.toml). Both use the same image digest.
+   If you use files from a checkout, copy the reference from the release
+   archive's `SCENA_IMAGE` file into both TOML files. Set the two HTTPS
+   origins in `fly.toml` with separate hostnames.
 3. Prepare `auth.json` and its secret files using the
    [OIDC setup guide](howto-authenticated-hosting.md#configure-dns-tls-and-sign-in).
    Register `https://reviews.example.org/auth/callback/local` for the example
@@ -23,7 +27,8 @@ This recipe still needs a Fly.io deployment test.
    `/mnt/scena/secrets`. Adjust `ca_file` too if you use a private CA.
    Keep these files in a private directory outside the checkout.
 
-Run from the checkout. Change the examples to match both TOML files.
+Run from the extracted archive or checkout. Change the examples to match
+both TOML files.
 
 ```sh
 cd deploy/fly
@@ -73,6 +78,8 @@ fly certs check reviews.example.org --app "$FLY_APP"
 fly certs check preview.example.org --app "$FLY_APP"
 curl -fsS https://reviews.example.org/healthz
 curl -fsS https://preview.example.org/healthz
+scena hosted doctor --public-url https://reviews.example.org \
+  --preview-origin https://preview.example.org --json
 ```
 
 Use `fly logs --app "$FLY_APP"` to check startup errors. Check the OIDC files,
@@ -80,8 +87,7 @@ absolute paths, and ownership if the server never listens.
 
 ## Bootstrap the administrator
 
-Install the matching Scena CLI on your computer. Sign in to the app in
-your browser, then run the following as a Fly app operator.
+Sign in to the app in your browser. Run this command as a Fly app operator.
 
 ```sh
 fly ssh console --app "$FLY_APP" --user scena --command \
@@ -106,8 +112,8 @@ event stream returns `text/event-stream` and stays open.
 
 ## Upgrade and recover
 
-Take a SQLite snapshot before changing the pinned tag in `fly.toml`.
-Use the serving configuration for each upgrade.
+Take a SQLite snapshot before changing the image reference in `fly.toml`.
+Use the reference from the new release archive and deploy with `fly.toml`.
 
 ```sh
 umask 077

@@ -13,7 +13,9 @@ on:
       - Cargo.lock
       - Dockerfile
       - build.rs
-      - deploy/authenticated/**
+      - deploy/**
+      - docs/architecture/adr/0003-isolated-preview.md
+      - docs/misc/howto-*.md
       - install.sh
       - package.sh
       - packaging/**
@@ -134,19 +136,7 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           archive=$(./packaging/hosting.sh "$TAG")
-          recipe=$(mktemp -d "$RUNNER_TEMP/scena-hosting.XXXXXXXX")
-          tar -xzf "$archive" -C "$recipe"
-          test "$(stat -c %a "$recipe")" = 700
-          git init -q "$recipe"
-          for private in .env auth.json secrets/client-secret; do
-            git -C "$recipe" check-ignore -q "$private"
-          done
-          compose=(docker compose --env-file "$recipe/.env.example" -f "$recipe/compose.yaml")
-          "${compose[@]}" config --images | grep -Fx "$IMAGE_REPOSITORY:$TAG"
-          "${compose[@]}" config --services | grep -Fx proxy
-          external=("${compose[@]}" -f "$recipe/compose.external.yaml")
-          COMPOSE_PROFILES= "${external[@]}" config --images | grep -Fx "$IMAGE_REPOSITORY:$TAG"
-          test "$(COMPOSE_PROFILES= "${external[@]}" config --services)" = scena
+          ./packaging/check-hosting.sh "$archive" "$IMAGE_REPOSITORY:$TAG"
           printf 'path=%s\n' "$archive" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -195,12 +185,25 @@ jobs:
             org.opencontainers.image.version=${{ needs.prepare.outputs.tag }}
           provenance: mode=max
           sbom: true
-      - name: Record image digest
+      - name: Verify image and attestations
         env:
           ARCH: ${{ matrix.arch }}
           DIGEST: ${{ steps.image.outputs.digest }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          ref="$IMAGE_REPOSITORY@$DIGEST"
+          docker buildx imagetools inspect --format '{{ json .SBOM }}' "$ref" \
+            | jq -e 'any(.. | objects; has("spdxVersion"))'
+          docker buildx imagetools inspect --format '{{ json .Provenance }}' "$ref" \
+            | jq -e 'any(.. | objects; has("buildType"))'
+          docker pull --platform "linux/$ARCH" "$ref"
+          test "$(docker run --rm --entrypoint scena "$ref" --version)" = "scena $VERSION"
+          test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref")" = "$GITHUB_SHA"
+          docker run --rm --entrypoint sh "$ref" -ec '
+            test "$(id -u):$(id -g)" = 568:568
+            touch /data/write-check
+          '
           printf '%s\n' "$DIGEST" > "image-digest-$ARCH"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -229,15 +232,8 @@ jobs:
           pattern: scena-*
           path: release-assets
           merge-multiple: true
-      - name: Prepare release assets
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          ./packaging/release-metadata.sh
-          cd release-assets
-          sha256sum "scena-$VERSION-linux-x86_64.tar.gz" "scena-$VERSION-linux-aarch64.tar.gz" \
-            "scena-$VERSION-macos-x86_64.tar.gz" "scena-$VERSION-macos-aarch64.tar.gz" \
-            "scena-hosting-v$VERSION.tar.gz" > SHA256SUMS
+      - name: Prepare release notes
+        run: ./packaging/release-metadata.sh
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: image-digest-*

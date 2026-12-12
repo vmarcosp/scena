@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+archive=$1
+image=$2
+recipe=$(mktemp -d)
+trap 'rm -rf -- "$recipe"' EXIT
+
+tar -xzf "$archive" -C "$recipe"
+test "$(stat -c %a "$recipe")" = 700
+git init -q "$recipe"
+for private in .env auth.json secrets/client-secret; do
+  git -C "$recipe" check-ignore -q "$private"
+  test ! -e "$recipe/$private"
+done
+
+test "$(cat "$recipe/SCENA_IMAGE")" = "$image"
+compose=(docker compose --env-file "$recipe/.env.example" -f "$recipe/compose.yaml")
+"${compose[@]}" --profile proxy config --images | grep -Fx "$image"
+"${compose[@]}" --profile proxy config --services | grep -Fx proxy
+external=("${compose[@]}" -f "$recipe/compose.external.yaml")
+COMPOSE_PROFILES= "${external[@]}" config --images | grep -Fx "$image"
+test "$(COMPOSE_PROFILES= "${external[@]}" config --services)" = scena
+
+SCENA_IMAGE=$image SCENA_PUBLIC_URL=https://reviews.example.org \
+  SCENA_PREVIEW_ORIGIN=https://preview.example.org SCENA_PROXY_NETWORK=scena-ingress \
+  docker compose -f "$recipe/deploy/portainer/compose.yaml" config --format json \
+  | jq -e --arg image "$image" '
+    .services.scena.image == $image
+    and (.services.scena.ports // [] | length == 0)
+    and .networks.ingress.external == true
+    and .networks.ingress.name == "scena-ingress"
+  '
+for config in "$recipe"/deploy/fly/{fly,fly-prepare}.toml; do
+  grep -Fx "  image = \"$image\"" "$config"
+done
+for guide in README.md docs/misc/howto-{authenticated-hosting,fly,portainer}.md; do
+  test -s "$recipe/$guide"
+done

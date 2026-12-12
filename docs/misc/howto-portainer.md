@@ -5,8 +5,9 @@ on the same Docker host. The proxy and Scena share a Docker network. Two
 DNS names, one for the app and one for isolated previews, point to the
 proxy. SQLite stays in a private directory on the Docker host.
 
-The stack passes `docker compose config --quiet`.
-This recipe still needs a Portainer deployment test.
+The stack starts in Docker Standalone with Docker Compose and Keycloak.
+Both hostnames pass readiness checks after a restart. This recipe still
+needs a deployment test through the Portainer interface.
 
 ## Prepare the Docker host
 
@@ -30,17 +31,21 @@ sudo install -m 0400 -o 568 -g 568 ./secrets/oidc-client-secret /srv/scena/secre
 
 ## Deploy the stack
 
-1. In Portainer, select the Docker Standalone environment. Open **Stacks**
+1. Download and extract the hosting archive from the
+   [Scena release](https://github.com/vmarcosp/scena/releases) you want to run.
+   Install the matching Scena CLI on your computer.
+   Keep the image reference in its `SCENA_IMAGE` file.
+2. In Portainer, select the Docker Standalone environment. Open **Stacks**
    and choose **Add stack**. Set the name to `scena`.
-2. Paste [compose.yaml](../../deploy/portainer/compose.yaml) into the
+3. Paste [compose.yaml](../../deploy/portainer/compose.yaml) into the
    **Web editor**. Set the following environment variables in Portainer.
-3. Choose **Deploy the stack**. Check that the container becomes healthy.
+4. Choose **Deploy the stack**. Check that the container becomes healthy.
    Inspect the container logs if it exits or stays unhealthy.
    [Portainer stack editor](https://docs.portainer.io/user/docker/stacks/add)
 
 | Variable | Value |
 | --- | --- |
-| `SCENA_VERSION` | A released tag in the form `vX.Y.Z`. |
+| `SCENA_IMAGE` | The full image reference in the release archive's `SCENA_IMAGE` file. |
 | `SCENA_PUBLIC_URL` | The HTTPS app origin, such as `https://reviews.example.org`. |
 | `SCENA_PREVIEW_ORIGIN` | The distinct HTTPS preview origin, such as `https://preview.example.org`. |
 | `SCENA_PROXY_NETWORK` | The existing Docker network that the proxy uses. |
@@ -67,6 +72,8 @@ Verify both names from the author's computer.
 ```sh
 curl -fsS https://reviews.example.org/healthz
 curl -fsS https://preview.example.org/healthz
+scena hosted doctor --public-url https://reviews.example.org \
+  --preview-origin https://preview.example.org --json
 ```
 
 ## Bootstrap the administrator
@@ -96,12 +103,12 @@ and stay open in the browser's Network panel.
 
 ## Upgrade and recover
 
-Take a SQLite snapshot before updating `SCENA_VERSION` in the stack.
-Run these commands on the Docker host with the current image tag. Use a
-fresh filename for each snapshot and a fresh directory for each restore.
+Take a SQLite snapshot before updating `SCENA_IMAGE` in the stack. Run these
+commands on the Docker host with the current release archive. Use a fresh
+filename for each snapshot and a fresh directory for each restore.
 
 ```sh
-SCENA_IMAGE=ghcr.io/vmarcosp/scena:vX.Y.Z
+SCENA_IMAGE=$(cat ./SCENA_IMAGE)
 SCENA_SNAPSHOT="scena-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
 sudo install -d -m 0700 -o 568 -g 568 /srv/scena/backups
 docker run --rm --entrypoint scena \
