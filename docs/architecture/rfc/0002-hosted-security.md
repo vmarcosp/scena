@@ -108,11 +108,14 @@ the recipient.
 
 Use a dedicated SQLite hosted volume. Preserve review IDs, revision bytes,
 thread and reply IDs, anchors, and historical attribution. The explicit
-migration names the target organization and upgrades the existing
+migration requires the operator to stop the trusted server before backing up
+and converting the volume. It names the target organization and upgrades the existing
 `storage_mode` marker in the same transaction. Update its schema to admit the
 new mode. Test the legacy binary against the migrated copy and require startup
 to fail. Rehearse the supported rollback path on a pre-migration backup in
-an isolated environment. Invalidate restored sessions and service credentials.
+an isolated environment. Invalidate restored browser sessions, CLI
+credentials, and automation credentials. Verify that each previous credential
+fails against the restored instance.
 
 Authenticate with a real generic issuer and local accounts before Google is
 available. Automation can use an isolated deterministic issuer to exercise

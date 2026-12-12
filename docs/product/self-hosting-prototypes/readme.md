@@ -26,7 +26,8 @@ bash docs/product/self-hosting-prototypes/run-native-review.sh serve
 
 Open `http://127.0.0.1:4180/reviews/release-readiness` in a fresh browser
 context. The **Continue with Google** button signs in as the fixture requester.
-In a second tab in the same context, append `?as=owner` to the review URL.
+Choose **Request access**, then **Send request**. In a second tab in the same
+context, append `?as=owner` to the review URL.
 Use **Preview options**, **Manage access**, then **Requests** to approve Ana.
 The original tab opens the review. In **People**, open Ana's access actions and
 remove her access. The original tab returns to its access screen.

@@ -30,8 +30,8 @@ Chromium and Playwright MCP verified the approved prototype at 390 × 844 and
 checked the denied view and reload, sent a request, and signed out. The
 desktop flow signed in again, approved the request from a second tab, then
 reloaded and removed access while the original tab was still open.
-The browser removed the protected preview after removal.
+The browser removed the fixture iframe when access changed.
 
 The prototype signs in a fixture user and stores requests and grants in the
-browser. These results cover the interface. The real issuer and server
-session cases above are release evidence from the implementation.
+browser. These results cover the interface. Forge 2 still needs to run the
+real issuer and server session cases above.
