@@ -1,5 +1,6 @@
 mod dispatch;
 mod hosted_cli;
+mod hosted_operations;
 mod owner;
 mod portable;
 mod quick_tunnel;
@@ -83,12 +84,25 @@ enum Operation {
         #[arg(long, requires = "review", value_parser = share_ttl)]
         ttl: Option<i64>,
     },
+    /// Manage hosted organizations and membership.
+    Org {
+        #[command(subcommand)]
+        command: hosted_operations::OrganizationCommand,
+    },
+    /// Issue and revoke review-scoped automation credentials.
+    Automation {
+        #[command(subcommand)]
+        command: hosted_operations::AutomationCommand,
+    },
     /// Publish a portable HTML artifact to a hosted Scena instance.
     Publish {
         file_or_folder: PathBuf,
         /// Publish a new revision to an existing review ID.
         #[arg(long)]
         review: Option<Uuid>,
+        /// Organization for a new authenticated review.
+        #[arg(long, conflicts_with = "review")]
+        organization: Option<Uuid>,
         /// Override the artifact title shown in the catalog.
         #[arg(long)]
         title: Option<String>,
@@ -382,17 +396,19 @@ async fn update(profile: &Path) -> Result<()> {
     Ok(())
 }
 
-fn resolve_remote(cli_remote: Option<String>) -> Result<Option<remote::Remote>> {
+fn resolve_remote(cli_remote: Option<String>, profile: &Path) -> Result<Option<remote::Remote>> {
     let raw = cli_remote.or_else(|| {
         std::env::var("SCENA_REMOTE")
             .ok()
             .filter(|v| !v.trim().is_empty())
     });
-    raw.as_deref().map(remote::Remote::new).transpose()
+    raw.as_deref()
+        .map(|raw| remote::Remote::for_profile(raw, profile))
+        .transpose()
 }
 
-fn require_remote(cli_remote: Option<String>) -> Result<remote::Remote> {
-    resolve_remote(cli_remote)?.context("missing --remote <URL> (or set SCENA_REMOTE)")
+fn require_remote(cli_remote: Option<String>, profile: &Path) -> Result<remote::Remote> {
+    resolve_remote(cli_remote, profile)?.context("missing --remote <URL> (or set SCENA_REMOTE)")
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -541,7 +557,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     match command {
         Operation::Serve { .. } | Operation::Hosted { .. } => unreachable!(),
         Operation::Auth { command } => {
-            let remote = require_remote(remote_arg)?;
+            let remote = require_remote(remote_arg, &profile)?;
             let auth = hosted_cli::AuthRemote::new(remote.base_url())?;
             match command {
                 AuthCommand::Login { no_browser } => auth.login(&profile, no_browser).await?,
@@ -549,16 +565,25 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 AuthCommand::Logout => auth.logout(&profile).await?,
             }
         }
+        Operation::Org { command } => {
+            command.run(&require_remote(remote_arg, &profile)?).await?;
+        }
+        Operation::Automation { command } => {
+            command.run(&require_remote(remote_arg, &profile)?).await?;
+        }
         Operation::Publish {
             file_or_folder,
             review,
+            organization,
             title,
             json,
         } => {
-            let remote = require_remote(remote_arg)?;
+            let remote = require_remote(remote_arg, &profile)?;
             let path = portable::registration_path(&file_or_folder)?;
             let doc = portable::load(&path)?;
-            let published = remote.publish(&doc.html, title.as_deref(), review).await?;
+            let published = remote
+                .publish(&doc.html, title.as_deref(), review, organization)
+                .await?;
             if json {
                 println!("{published}");
             } else {
@@ -585,7 +610,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::List { json } => {
-            let remote = require_remote(remote_arg)?;
+            let remote = require_remote(remote_arg, &profile)?;
             let reviews = remote.list().await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&reviews)?);
@@ -632,7 +657,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::Export { review, output } => {
-            let remote = require_remote(remote_arg)?;
+            let remote = require_remote(remote_arg, &profile)?;
             let html = remote.export(review).await?;
             if let Some(path) = output {
                 std::fs::write(&path, html.as_bytes())?;
@@ -647,7 +672,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::Threads { command } => {
-            let remote = resolve_remote(remote_arg)?;
+            let remote = resolve_remote(remote_arg, &profile)?;
             let result = match command {
                 ThreadCommand::List { review, json } => {
                     let snapshot = if let Some(remote) = &remote {
