@@ -71,19 +71,19 @@
 <section id="origins" data-scena-anchor>
   <div class="chapter"><span>02</span> Behind the link</div>
   <h2>Two addresses. One server.</h2>
-  <p>
+  <p id="routing">
     Point two HTTPS names at the same server. A reverse proxy, such as Caddy,
     forwards each request with its original hostname.
   </p>
   <dl>
     <div>
-      <dt>reviews.example.org</dt>
-      <dd>
+      <dt id="app-address">reviews.example.org</dt>
+      <dd id="app-access">
         Your teammate signs in here. Scena checks access and saves comments.
       </dd>
     </div>
     <div>
-      <dt>preview.example.org</dt>
+      <dt id="preview-address">preview.example.org</dt>
       <dd>
         The browser opens the HTML in an isolated frame here. This address can’t
         serve the app’s private API.
@@ -101,9 +101,10 @@
   <div class="chapter"><span>03</span> Your first deployment</div>
   <h2>Where will it run?</h2>
   <div class="choices" role="group" aria-label="Choose a deployment">
-    <button aria-pressed="true">Compose</button
-    ><button aria-pressed="false">Portainer</button
-    ><button aria-pressed="false">Fly.io</button>
+    <button aria-pressed="true" data-host="compose">Compose</button>
+    <button aria-pressed="false" data-host="private">Private IP</button>
+    <button aria-pressed="false" data-host="portainer">Portainer</button>
+    <button aria-pressed="false" data-host="fly">Fly.io</button>
   </div>
   <div id="recipe" aria-live="polite">
     <h3>A Docker host you manage</h3>
@@ -111,12 +112,13 @@
       Use a home server or VPS. Let Caddy handle HTTPS, or route both names
       through your existing proxy.
     </p>
-    <code>scena hosted setup --target compose</code>
+    <code>scena hosted setup</code>
   </div>
-  <ol>
+  <ol id="authenticated-steps">
     <li>
-      Set up DNS for both names. Register the callback shown by the wizard with
-      Google or your OpenID Connect provider.
+      Set up two HTTPS names through your proxy or hosting provider.
+      Register the callback shown by the wizard with Google or your OpenID
+      Connect provider.
     </li>
     <li>
       Save the client secret in the private file the wizard names. Follow the
@@ -127,9 +129,22 @@
       Publish a sample and invite a teammate to comment.
     </li>
   </ol>
+  <ol id="private-steps" hidden>
+    <li>
+      Run the wizard on the Docker host and choose Private network. Pick a
+      stable private IPv4 address and review the two HTTP ports.
+    </li>
+    <li>
+      Confirm full access for anyone who can connect. Keep both ports on
+      your trusted LAN or VPN.
+    </li>
+    <li>
+      Start the server and publish a sample. Share the app URL with a
+      teammate on the same network.
+    </li>
+  </ol>
   <p class="fine">
-    This illustration runs entirely in your browser. The wizard requires a Scena
-    build with <code>hosted setup</code>. Find the guide at
-    scena.marcos.id/docs/deploy/.
+    Try these controls in your browser. For a deployment, use Scena v0.6.0
+    or later and follow <span id="guide-address">scena.marcos.id/docs/deploy/</span>.
   </p>
 </section>

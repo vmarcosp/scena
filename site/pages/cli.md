@@ -2,13 +2,21 @@
 
 Use the Scena CLI to open HTML, manage local review access, or work with a hosted review. Run `scena --help` for the commands supported by your installed version.
 
+## Start a review
+
+Run `scena start [PATH]` to choose where to open, share, or publish a review.
+Omit the path to use the built-in sample. For `scena start [PATH] --headless
+--json`, supply the destination with `--local`, `--ip IP`, `--tailscale`,
+or `--remote URL`. Add `--write` for an author link or
+`--organization ID` for an authenticated server.
+
 ## Local commands
 
 | Command | Purpose |
 | --- | --- |
 | `scena open FILE_OR_FOLDER` | Open a local HTML file or a folder containing `index.html`. |
 | `scena open --review REVIEW_ID` | Reopen a saved review in the current profile. |
-| `scena tailnet REVIEW_ID [--write]` | Create a Tailscale read link or private author link. |
+| `scena tailnet REVIEW_ID [--ip IP] [--write]` | Share a link on a trusted LAN or VPN. With no IP, use the Tailscale interface. |
 | `scena share REVIEW_ID --tunnel` | Create a guest invite through a Quick Tunnel. |
 | `scena share list [REVIEW_ID]` | List invite metadata, optionally for one review. |
 | `scena share revoke INVITE_ID` | Revoke one invite and its sessions. |
@@ -34,13 +42,15 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 
 ## Hosted commands
 
-Run `scena hosted setup` for prompts. The wizard, diagnostics and sample require a release with a hosting archive or a [matching source build](/docs/deploy/#build-from-a-checkout).
+Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.0 or a [matching source build](/docs/deploy/#build-from-a-checkout).
 
 | Command | Purpose |
 | --- | --- |
-| `scena hosted setup [--dry-run] [--json]` | Plan or generate a new deployment. Use `--target compose`, `portainer` or `fly`. |
-| `scena hosted setup --deploy --secret-file FILE` | Start a new local Compose project and wait for container health. |
-| `scena hosted doctor --data-dir DIR` | Check storage and administrator state as the service user. |
+| `scena hosted setup --headless --private-ip IP --accept-full-access --output DIR` | Generate a private-IP Compose project. Add `--deploy` to start it. |
+| `scena hosted setup --headless --app HOST --preview HOST --issuer URL --client-id ID --output DIR` | Generate an authenticated project. Use `--target compose`, `portainer` or `fly`. |
+| `--deploy --secret-file FILE` | Start an authenticated Compose project and wait for container health. |
+| `--dry-run --json` | Print the plan without writing files or starting services. |
+| `scena hosted doctor --data-dir DIR` | Check authenticated storage and administrator state as the service user. |
 | `scena hosted doctor --public-url APP --preview-origin PREVIEW` | Check routing and versions. Add `--review ID` to test the event stream after login. |
 | `scena hosted doctor --backup FILE` | Inspect a private SQLite snapshot before a restore rehearsal. |
 | `scena hosted first-review --create-organization NAME` | Publish a built-in sample as a new organization owner. For an existing team use `--organization ID`. |

@@ -6,22 +6,32 @@ Plan a maintenance window before changing the server. Reviews live in the data d
 
 ## Record the running configuration
 
-For the [Docker deployment](/docs/self-hosting/), keep the current image ID, volume name, listening address, and both origins. Save the reverse proxy configuration alongside those settings.
+For a [private-IP Compose deployment](/docs/self-hosting/), keep a copy of
+`compose.yaml`. It contains the image reference, project name, and both
+URLs. In the project directory, use `docker compose ps` to find the
+container. Get its named volume by inspecting the `/data` mount.
 
 ```sh
-docker inspect --format '{{.Image}}' scena-hosted
-docker volume inspect scena-data
+container=$(docker compose ps -q scena)
+docker inspect --format '{{.Image}}' "$container"
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$container"
 ```
+
+For the manual Docker example, the container is `scena-hosted` and the
+volume is `scena-data`. Save any reverse proxy configuration separately.
 
 ## Back up the volume
 
-Stop writes before you copy the data. The example uses the named volume from the Docker guide. Run it from a private backup directory. Choose a fresh filename each time.
+Stop writes before you copy the data. Set `container` and `volume` from
+your deployment, then run the backup from a private directory. Choose a
+fresh filename for each snapshot.
 
 ```sh
-docker stop scena-hosted
-docker run --rm -v scena-data:/data:ro alpine tar -C /data -czf - . > scena-data.tar.gz
+umask 077
+docker stop "$container"
+docker run --rm -v "$volume:/data:ro" alpine tar -C /data -czf - . > scena-data.tar.gz
 tar -tzf scena-data.tar.gz
-docker start scena-hosted
+docker start "$container"
 ```
 
 Keep the archive private. It contains the hosted artifacts and conversations. Keep a separate copy of the author's working HTML.
@@ -39,6 +49,11 @@ Run the [loopback example](/docs/self-hosting/#loopback-test-no-reverse-proxy) w
 
 ## Update the server
 
-Build the new Docker image from the release checkout. Test it with the restored volume first. After the final backup, stop the old container and start the replacement with the original volume and URLs. Check the catalog and publish a test revision. If you need to roll back, use the previous image with a fresh restore of its backup.
+Test the new release image with the restored volume first. Back up the
+running server. For a Compose project, change the image in the original
+`compose.yaml` and run `docker compose up -d --wait` in that directory.
+For a manual deployment, start the replacement with the original volume
+and URLs. Check the catalog and publish a test revision. To roll back,
+run the previous image with a fresh restore of its backup.
 
 [Update the CLI](/docs/update/) separately on each author's machine.

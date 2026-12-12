@@ -29,13 +29,18 @@ Pass these flags to `scena serve` or set their environment equivalents. An expli
 
 See [Deploy Scena](/docs/deploy/) for setup and diagnostics.
 
-A listen address selects hosted mode, which requires the other three values. Use separate hostnames for the app and preview in a network deployment. See [self-hosting](/docs/self-hosting/) for network and proxy setup.
+A listen address selects hosted mode, which requires the other three values.
+Use two ports on a [trusted private IPv4 address](/docs/self-hosting/) or two
+HTTPS hostnames for an [authenticated server](/docs/authenticated-hosting/).
 
 On the client, set `SCENA_REMOTE` to the app URL. Use `--remote URL` to override it for an individual command.
 
 ## Deployment files
 
-[Setup](/docs/deploy/) writes these values for Compose. Edit the original project’s `.env` and apply changes with `docker compose up -d --wait`.
+Private-IP setup writes the image, address, ports, and project name directly
+in `compose.yaml`. Authenticated [setup](/docs/deploy/) writes the variables
+below to `.env`. Keep the project name and volume when you update the image.
+Apply the change with `docker compose up -d --wait` in the project directory.
 
 | Variable | Purpose |
 | --- | --- |

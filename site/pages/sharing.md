@@ -1,6 +1,20 @@
 # Share a review
 
-Keep a review on your machine and give someone a link while Scena runs. Use Tailscale for a device on your tailnet or an invite for a guest outside it.
+Keep a review on your machine and give someone a link while Scena runs.
+Use `scena start` to open the sample or choose a sharing option. For an
+existing review, use the review ID and choose a LAN, VPN, or guest link.
+
+## Open on another private-network device
+
+Replace `192.168.1.20` with the private IPv4 address on the author's computer.
+Both devices must reach that address on the LAN or VPN.
+
+```sh
+scena tailnet "$review_id" --ip 192.168.1.20
+```
+
+The printed link gives read access. If the other person should comment,
+add `--write` and send the full private link, including its fragment.
 
 ## Open on another Tailscale device
 

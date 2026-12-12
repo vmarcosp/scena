@@ -1,21 +1,34 @@
 # Quickstart
 
-Try a riverfront proposal and ask your agent to revise it.
+Try a sample review and ask your agent to revise it.
 
-## Open the example
+## Open a review
 
-After [installing Scena](/docs/install/), download and open the example.
+[Install Scena and its skill](/docs/install/) and restart your agent. Ask it
+to open a sample Scena review, or give it a path to your own HTML file. Tell
+it if someone else needs to open the review.
+
+To choose in a terminal, run the wizard. It opens the built-in sample unless
+you pass an HTML path.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/vmarcosp/scena/main/docs/examples/the-river-returns.html
-scena open ./the-river-returns.html
+scena start
 ```
 
-Scena opens the review in your browser and prints its ID.
+| Where should the review open? | What keeps it available? | Who can use it? |
+| --- | --- | --- |
+| This computer | Your computer and Scena | You |
+| LAN or VPN link | Your computer and Scena | Devices that can reach the link. A separate write link permits comments. |
+| [Private-IP server](/docs/self-hosting/) | The Scena server and its volume | Anyone who can connect has full access. |
+| [Authenticated server](/docs/deploy/) | The Scena server and its volume | Users who sign in and have access. The proxy can run on a private or public network. |
+
+Choose **New server** to set up hosting or **Existing server** to use an app
+URL you already have. If you configure sign-in on a new server, finish the
+administrator bootstrap and then run `scena start --remote APP_URL`.
 
 ## Leave a comment
 
-1. Choose **Footbridge**. Expand the bottom toolbar if needed.
+1. Pick a heading or control. Expand the bottom toolbar if needed.
 2. Choose **Comment**, select a heading or control, then write a comment and choose **Post comment**.
 3. Open the thread menu and choose **Copy reference**.
 

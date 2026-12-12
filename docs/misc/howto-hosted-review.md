@@ -1,18 +1,74 @@
 # How to run a hosted Scena review
 
-Host reviews on a trusted private network so teammates can comment while you're offline.
-[Choose a deployment](howto-self-host.md) for Compose, Portainer or Fly.io.
+Run Scena on a home server or VPN host so teammates can comment while your
+laptop is offline. Private-IP setup uses Docker Compose and the server's
+stable IPv4 address. It serves HTTP without DNS, TLS, or a sign-in provider.
 
-> Anyone who can reach this server can read, publish, edit, and download all reviews. For sign-in and roles, use [authenticated hosting](howto-authenticated-hosting.md).
+> Anyone who can connect can read, publish, edit, and download all reviews.
+> Keep both ports on a trusted network and off the public internet. Use
+> [authenticated hosting](howto-authenticated-hosting.md) for sign-in and roles.
 
 ## Requirements
 
-- Give Scena a dedicated storage directory. Local and hosted profiles cannot share a database.
-- Use separate hostnames for the app and preview. Route both to the same Scena process.
+- Install Scena v0.6.0 and Docker with Compose on the server.
+  [Install the CLI](howto-install.md)
+- Choose a stable private IPv4 address on the Docker host. Setup accepts
+  RFC 1918 addresses, including `192.168.1.20`, and shared VPN addresses in
+  `100.64.0.0/10`. Use `127.0.0.1` for a test on the server itself.
+- Allow clients on the trusted network to reach both ports. The default app
+  port is `8787`. The isolated HTML preview uses `8788`. Share the app URL
+  with reviewers. Their browsers reach the preview port when they open a review.
+
+## Run the wizard
+
+On the server, run `scena hosted setup` and choose Private network. Pick
+the server address and review both URLs. Press `E` to change ports, the
+output directory, or whether Scena saves the files or starts the server.
+Confirm that everyone who can connect can have full access.
+Keep the generated directory. Its Compose project owns the SQLite volume.
+
+## Run setup headless
+
+Replace `192.168.1.20` with the server's address. Choose a new output directory.
+
+```sh
+scena hosted setup --headless --private-ip 192.168.1.20 \
+  --accept-full-access --output scena-private --deploy
+```
+
+Remove `--deploy` to generate files without starting the server. Add
+`--dry-run --json` to print the plan without writing files or contacting
+Docker. Both paths still require `--accept-full-access`. If the default
+ports are busy, choose two distinct ports with `--app-port` and
+`--preview-port`. For a source build, pass `--image scena:local`.
+[Build from a checkout](howto-self-host.md#build-from-a-checkout)
+
+## Check from a reviewer's network
+
+Use the two URLs printed by setup. Confirm both listeners respond and the
+preview rejects app API requests with HTTP 404.
+
+```sh
+curl -fsS http://192.168.1.20:8787/healthz
+curl -fsS http://192.168.1.20:8788/healthz
+curl -sS -o /dev/null -w '%{http_code}\n' http://192.168.1.20:8788/api/reviews
+export SCENA_REMOTE=http://192.168.1.20:8787
+scena start --headless --remote "$SCENA_REMOTE"
+```
+
+Open the printed sample review and post a comment. Restart with
+`docker compose restart` from the generated directory. Reload the link and
+check that the review and comment remain. Pass your own HTML file to
+`scena start` for a new review. Use `scena publish FILE --review REVIEW_ID`
+to update an existing review and keep its URL and threads.
+
+If startup fails after setup writes the files, run `docker compose ps` and
+`docker compose logs --tail 50` in that directory. Fix the cause and run
+`docker compose up -d --wait` there to keep the original project and volume.
 
 ## Build and run with Docker
 
-Run this from the root of the [Scena repository](https://github.com/vmarcosp/scena).
+For a manual deployment, run this from the root of the [Scena repository](https://github.com/vmarcosp/scena).
 
 ```sh
 docker build -t scena .
@@ -55,7 +111,7 @@ export SCENA_REMOTE=https://scena.example.lan
 
 To use a bind mount, create the host directory first. The image runs as UID and GID 568, so set the directory owner to `568:568` and mode to `0700` before mounting it.
 
-## Verify the deployment
+## Verify a manual deployment
 
 Publish a file and open the review URL.
 
