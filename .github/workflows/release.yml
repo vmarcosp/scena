@@ -4,13 +4,21 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - .agents/skills/scena/**
+      - .agents/skills/scena-self-host/**
+      - .dockerignore
       - .github/workflows/release.yml
       - CHANGELOG.md
       - Cargo.toml
       - Cargo.lock
+      - Dockerfile
+      - build.rs
+      - deploy/authenticated/**
       - install.sh
       - package.sh
       - packaging/**
+      - src/**
+      - web/**
   push:
     branches: [main]
     paths:
@@ -19,6 +27,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  IMAGE_REPOSITORY: ghcr.io/vmarcosp/scena
 
 defaults:
   run:
@@ -89,6 +100,17 @@ jobs:
           archive="target/scena-$VERSION-$PLATFORM.tar.gz"
           ./packaging/check-install.sh "$archive"
           printf 'path=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+      - name: Verify container runtime
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        run: |
+          docker build --tag scena:release-check .
+          docker run --rm scena:release-check --help | grep -F 'Usage: scena serve'
+          docker run --rm --entrypoint sh scena:release-check -ec '
+            test "$(id -un)" = scena
+            test "$(id -u)" = 568
+            test "$(id -g)" = 568
+            touch /data/write-check
+          '
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: scena-${{ matrix.platform }}
@@ -97,13 +119,96 @@ jobs:
           compression-level: 0
           overwrite: true
 
+  hosting:
+    name: Package and verify hosting recipe
+    if: github.event_name == 'pull_request' || needs.prepare.outputs.publish == 'true'
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Verify published recipe
+        id: archive
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          archive=$(./packaging/hosting.sh "$TAG")
+          recipe=$(mktemp -d "$RUNNER_TEMP/scena-hosting.XXXXXXXX")
+          tar -xzf "$archive" -C "$recipe"
+          compose=(docker compose --env-file "$recipe/.env.example" -f "$recipe/compose.yaml")
+          "${compose[@]}" config --images | grep -Fx "$IMAGE_REPOSITORY:$TAG"
+          "${compose[@]}" -f "$recipe/compose.external.yaml" config --images | grep -Fx "$IMAGE_REPOSITORY:$TAG"
+          printf 'path=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scena-hosting
+          path: ${{ steps.archive.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  image:
+    name: Build and attest image (${{ matrix.arch }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
+    needs: [prepare, build, hosting]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      packages: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: amd64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.IMAGE_REPOSITORY }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.tag }}
+          provenance: mode=max
+          sbom: true
+      - name: Record image digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$DIGEST" > "image-digest-$ARCH"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: image-digest-${{ matrix.arch }}
+          path: image-digest-${{ matrix.arch }}
+          if-no-files-found: error
+          overwrite: true
+
   publish:
     name: Publish GitHub release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
-    needs: [prepare, build]
+    needs: [prepare, build, hosting, image]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+      packages: write
     concurrency:
       group: publish-${{ needs.prepare.outputs.tag }}
       cancel-in-progress: false
@@ -123,10 +228,23 @@ jobs:
           ./packaging/release-metadata.sh
           cd release-assets
           sha256sum "scena-$VERSION-linux-x86_64.tar.gz" "scena-$VERSION-linux-aarch64.tar.gz" \
-            "scena-$VERSION-macos-x86_64.tar.gz" "scena-$VERSION-macos-aarch64.tar.gz" > SHA256SUMS
+            "scena-$VERSION-macos-x86_64.tar.gz" "scena-$VERSION-macos-aarch64.tar.gz" \
+            "scena-hosting-v$VERSION.tar.gz" > SHA256SUMS
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: image-digest-*
+          path: image-digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
-        run: ./packaging/publish-release.sh "$TAG" release-notes.md release-assets
+        run: |
+          ./packaging/publish-release.sh "$TAG" release-notes.md release-assets "$IMAGE_REPOSITORY" image-digests

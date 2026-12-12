@@ -28,6 +28,8 @@ trap cleanup EXIT
 
 mkdir -p "$SCENA_TEST_RELEASE" "$SCENA_SKILLS_DIR/other" "$work/mock" "$work/managed"
 cp "$archive" "$SCENA_TEST_RELEASE/"
+tar -xzf "$archive" -C "$work"
+diff -r .agents/skills/scena-self-host "$work/${archive_name%.tar.gz}/skills/scena-self-host"
 (
   cd "$SCENA_TEST_RELEASE"
   if [[ $(uname -s) = Darwin ]]; then
@@ -37,7 +39,8 @@ cp "$archive" "$SCENA_TEST_RELEASE/"
   fi
 ) > "$SCENA_TEST_RELEASE/SHA256SUMS"
 cp "$SCENA_TEST_RELEASE/SHA256SUMS" "$work/good-checksums"
-touch "$work/managed/keep" "$SCENA_SKILLS_DIR/other/keep"
+mkdir "$SCENA_SKILLS_DIR/scena-self-host"
+touch "$work/managed/keep" "$SCENA_SKILLS_DIR/other/keep" "$SCENA_SKILLS_DIR/scena-self-host/keep"
 ln -s "$work/managed" "$SCENA_SKILLS_DIR/scena"
 cat > "$work/mock/curl" <<'MOCK'
 #!/usr/bin/env bash
@@ -73,6 +76,7 @@ install_scena
 test "$("$SCENA_BIN_DIR/scena" --version)" = "scena $version"
 test -L "$SCENA_SKILLS_DIR/scena"
 test -f "$work/managed/keep"
+test -f "$SCENA_SKILLS_DIR/scena-self-host/keep"
 
 if install_scena --with-skill > "$work/symlink-error" 2>&1; then
   printf 'Installer replaced a managed symlink.\n' >&2
@@ -98,6 +102,7 @@ touch "$SCENA_SKILLS_DIR/scena/obsolete"
 SCENA_REF="$SCENA_TEST_TAG" install_scena --with-skill
 test ! -e "$SCENA_SKILLS_DIR/scena/obsolete"
 test -f "$SCENA_SKILLS_DIR/other/keep"
+test -f "$SCENA_SKILLS_DIR/scena-self-host/keep"
 skill="$SCENA_SKILLS_DIR/scena"
 diff -r .agents/skills/scena "$skill"
 

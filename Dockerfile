@@ -9,6 +9,7 @@ FROM rust:1.98-bookworm AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
+COPY deploy/authenticated/compose.yaml deploy/authenticated/compose.external.yaml deploy/authenticated/Caddyfile ./deploy/authenticated/
 COPY --from=web /app/web/dist ./web/dist
 ARG CARGO_BUILD_JOBS=2
 RUN cargo build --release --locked --jobs "$CARGO_BUILD_JOBS"
@@ -19,11 +20,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
  && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /data && chown 568:568 /data && chmod 700 /data
+RUN groupadd --system --gid 568 scena \
+ && useradd --system --uid 568 --gid scena --no-create-home --no-log-init scena \
+ && install -d -o scena -g scena -m 700 /data
 
 COPY --from=builder /app/target/release/scena /usr/local/bin/scena
 
-USER 568:568
+USER scena:scena
 
 ENV SCENA_LISTEN=0.0.0.0:8787
 ENV SCENA_DATA_DIR=/data

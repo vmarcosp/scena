@@ -3,6 +3,8 @@ set -euo pipefail
 tag=$1
 notes=$2
 assets=$3
+image=$4
+digests=$5
 
 # Resolve annotated tags to their commit as well as lightweight tags.
 tag_sha=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" | awk 'END { print $1 }')
@@ -25,4 +27,7 @@ elif [[ $(jq -r .target_commitish <<< "$release") != "$GITHUB_SHA" ]]; then
 fi
 
 gh release upload "$tag" --clobber "$assets"/*.tar.gz "$assets/SHA256SUMS"
+docker buildx imagetools create --tag "$image:$tag" \
+  "$image@$(< "$digests/image-digest-amd64")" \
+  "$image@$(< "$digests/image-digest-arm64")"
 gh release edit "$tag" --draft=false
