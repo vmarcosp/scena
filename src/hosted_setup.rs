@@ -13,7 +13,9 @@ use std::{
 use url::Url;
 
 mod deployment;
+pub(crate) mod private;
 mod recipes;
+pub(crate) mod wizard;
 
 const CA_FILE: &str = "secrets/issuer-ca.pem";
 
@@ -24,8 +26,23 @@ const GITIGNORE: &str = "/.env\n/auth.json\n/secrets/\n";
 const IMAGE: &str = concat!("ghcr.io/vmarcosp/scena:v", env!("CARGO_PKG_VERSION"));
 const GOOGLE_ISSUER: &str = "https://accounts.google.com";
 
-#[derive(Args)]
+#[derive(Args, Clone, Default)]
 pub struct Setup {
+    /// Never open the wizard. Supply all required settings as flags.
+    #[arg(long)]
+    headless: bool,
+    /// Serve HTTP without login on one private IPv4 address (Compose only).
+    #[arg(long)]
+    private_ip: Option<std::net::Ipv4Addr>,
+    /// Anyone who can connect gets full access. Required with --private-ip.
+    #[arg(long)]
+    accept_full_access: bool,
+    /// Private HTTP app port [default: 8787].
+    #[arg(long)]
+    app_port: Option<u16>,
+    /// Private HTTP preview port [default: 8788].
+    #[arg(long)]
+    preview_port: Option<u16>,
     #[command(flatten)]
     recipe: recipes::Options,
     /// App DNS hostname.
@@ -71,16 +88,21 @@ pub struct Setup {
 
 #[derive(Serialize)]
 struct Plan {
+    #[serde(skip)]
+    private_ports: Option<(std::net::Ipv4Addr, u16, u16)>,
+    mode: &'static str,
     target: &'static str,
     output: PathBuf,
     app_url: String,
     preview_origin: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     callback_url: String,
     proxy: &'static str,
     image: String,
     bind_ip: Option<IpAddr>,
     project_name: Option<String>,
     files: Vec<&'static str>,
+    #[serde(skip_serializing_if = "String::is_empty")]
     secret_file: String,
     next_steps: Vec<String>,
     dry_run: bool,
@@ -89,8 +111,17 @@ struct Plan {
 }
 
 struct Bundle {
-    recipe: recipes::Recipe,
     plan: Plan,
+    files: Files,
+}
+
+enum Files {
+    Private(String),
+    Authenticated(AuthFiles),
+}
+
+struct AuthFiles {
+    recipe: recipes::Recipe,
     env: String,
     auth: Value,
     secret_source: Option<PathBuf>,
@@ -98,14 +129,52 @@ struct Bundle {
 }
 
 pub fn run(args: Setup) -> Result<()> {
-    let interactive = !args.json && io::stdin().is_terminal() && io::stderr().is_terminal();
     let json_output = args.json;
-    let mut bundle = Bundle::prepare(args, interactive)?;
+    let complete = args.output.is_some()
+        && if args.private_ip.is_some() {
+            args.accept_full_access
+        } else {
+            args.app.is_some()
+                && args.preview.is_some()
+                && args.issuer.is_some()
+                && args.client_id.is_some()
+                && (!args.deploy || args.dry_run || args.secret_file.is_some())
+        };
+    let bundle = if !complete
+        && !args.headless
+        && !args.json
+        && io::stdin().is_terminal()
+        && io::stderr().is_terminal()
+    {
+        let Some(bundle) = wizard::run(args)? else {
+            return Ok(());
+        };
+        bundle
+    } else {
+        Bundle::prepare(args)?
+    };
+    execute(bundle, json_output)
+}
+
+pub(crate) fn guided() -> Result<Option<String>> {
+    let Some(bundle) = wizard::run(Setup::default())? else {
+        return Ok(None);
+    };
+    let url = bundle.plan.deploy.then(|| bundle.plan.app_url.clone());
+    execute(bundle, false)?;
+    Ok(url)
+}
+
+fn execute(mut bundle: Bundle, json_output: bool) -> Result<()> {
+    if bundle.plan.deploy && !bundle.plan.dry_run {
+        private::check_bindings(&bundle.plan)?;
+    }
     if !bundle.plan.dry_run {
         let deploy = bundle
             .plan
             .project_name
             .as_deref()
+            .filter(|_| bundle.plan.deploy)
             .map(deployment::Docker::preflight)
             .transpose()?;
         bundle.write()?;
@@ -134,7 +203,9 @@ pub fn run(args: Setup) -> Result<()> {
         println!("{action} deployment bundle in {}", plan.output.display());
         println!("App URL       {}", plan.app_url);
         println!("Preview URL   {}", plan.preview_origin);
-        println!("Callback URL  {}", plan.callback_url);
+        if !plan.callback_url.is_empty() {
+            println!("Callback URL  {}", plan.callback_url);
+        }
         println!("Proxy         {}", plan.proxy);
         println!("Image         {}", plan.image);
         if let Some(bind_ip) = plan.bind_ip {
@@ -156,38 +227,24 @@ pub fn run(args: Setup) -> Result<()> {
 }
 
 impl Bundle {
-    fn prepare(mut args: Setup, interactive: bool) -> Result<Self> {
-        let guided = interactive
-            && (args.app.is_none()
-                || args.preview.is_none()
-                || args.issuer.is_none()
-                || args.client_id.is_none()
-                || args.output.is_none());
-        let recipe = args.recipe.resolve(guided, interactive)?;
+    fn prepare(args: Setup) -> Result<Self> {
+        if let Some(ip) = args.private_ip {
+            return private::prepare(args, ip);
+        }
+        ensure!(
+            args.app_port.is_none() && args.preview_port.is_none() && !args.accept_full_access,
+            "--app-port, --preview-port and --accept-full-access require --private-ip"
+        );
+        let recipe = args.recipe.resolve()?;
         let compose = matches!(recipe, recipes::Recipe::Compose);
         ensure!(
             compose || (!args.deploy && !args.external_proxy && args.bind_ip.is_none()),
             "--deploy, --external-proxy and --bind-ip require the Compose target"
         );
-        let app = hostname(
-            &input(args.app, "app", "App DNS hostname", interactive)?,
-            "app",
-        )?;
-        let preview = hostname(
-            &input(args.preview, "preview", "Preview DNS hostname", interactive)?,
-            "preview",
-        )?;
+        let app = hostname(&input(args.app, "app")?, "app")?;
+        let preview = hostname(&input(args.preview, "preview")?, "preview")?;
         ensure!(app != preview, "app and preview hostnames must differ");
-        let issuer = if interactive && args.issuer.is_none() {
-            let typed = prompt("HTTPS issuer URL [https://accounts.google.com]")?;
-            if typed.is_empty() {
-                GOOGLE_ISSUER.to_owned()
-            } else {
-                typed
-            }
-        } else {
-            input(args.issuer, "issuer", "HTTPS issuer URL", interactive)?
-        };
+        let issuer = input(args.issuer, "issuer")?;
         let google = google_provider(&issuer)?;
         let (provider, secret_name) = if google {
             ("google", "google-client-secret")
@@ -196,45 +253,17 @@ impl Bundle {
         };
         let app_url = format!("https://{app}");
         let callback_url = format!("{app_url}/auth/callback/{provider}");
-        if interactive && args.client_id.is_none() {
-            eprintln!("Register this OIDC callback URL: {callback_url}");
-        }
-        let client_id = input(args.client_id, "client-id", "OIDC client ID", interactive)?;
+        let client_id = input(args.client_id, "client-id")?;
         ensure!(
             !client_id.trim().is_empty()
                 && client_id.len() <= 512
                 && !client_id.chars().any(char::is_control),
             "client ID must contain 1 to 512 bytes without control characters"
         );
-        let output = match args.output {
-            Some(output) => output,
-            None if interactive => PathBuf::from(prompt("New output directory [scena-hosted]")?),
-            None => bail!("provide --output when running without prompts"),
-        };
-        let output = if output.as_os_str().is_empty() && interactive {
-            PathBuf::from("scena-hosted")
-        } else {
-            output
-        };
+        let output = args
+            .output
+            .context("provide --output when running without prompts")?;
         check_destination(&output)?;
-
-        if guided && compose && !args.external_proxy && args.bind_ip.is_none() {
-            args.external_proxy = choose("Proxy (1. Caddy, 2. Existing proxy) [1]")?;
-        }
-        if guided && compose && !args.external_proxy && args.bind_ip.is_none() {
-            let address = prompt("Caddy bind IP on this host [127.0.0.1, local only]")?;
-            if !address.is_empty() {
-                args.bind_ip = Some(address.parse().context("provide an IP address for Caddy")?);
-            }
-        }
-        if guided && compose && !args.deploy {
-            args.deploy = choose("Action (1. Generate files, 2. Deploy with Docker Compose) [1]")?;
-        }
-        if interactive && args.deploy && !args.dry_run && args.secret_file.is_none() {
-            args.secret_file = Some(PathBuf::from(prompt(
-                "Private OIDC client secret file path",
-            )?));
-        }
         ensure!(
             args.deploy || args.secret_file.is_none(),
             "--secret-file requires --deploy"
@@ -344,6 +373,8 @@ impl Bundle {
                 .to_owned(),
         ]);
         let mut plan = Plan {
+            mode: "authenticated",
+            private_ports: None,
             target: "compose",
             output,
             app_url,
@@ -363,11 +394,13 @@ impl Bundle {
         recipe.configure(&mut plan, &mut auth);
         Ok(Self {
             plan,
-            recipe,
-            env,
-            auth,
-            secret_source: args.secret_file,
-            ca_source: args.ca_file,
+            files: Files::Authenticated(AuthFiles {
+                recipe,
+                env,
+                auth,
+                secret_source: args.secret_file,
+                ca_source: args.ca_file,
+            }),
         })
     }
 
@@ -379,7 +412,20 @@ impl Bundle {
             .tempdir_in(output_parent(destination))
             .context("staging deployment bundle")?;
         let root = staging.path();
-        self.recipe.write(root, &self.plan, &self.env)?;
+        match &self.files {
+            Files::Private(compose) => write_file(&root.join("compose.yaml"), compose.as_bytes())?,
+            Files::Authenticated(files) => files.write(root, &self.plan)?,
+        }
+        renameat_with(CWD, root, CWD, destination, RenameFlags::NOREPLACE)
+            .context("publishing deployment bundle to a new directory")?;
+        let _ = staging.keep();
+        Ok(())
+    }
+}
+
+impl AuthFiles {
+    fn write(&self, root: &Path, plan: &Plan) -> Result<()> {
+        self.recipe.write(root, plan, &self.env)?;
         write_file(&root.join(".gitignore"), GITIGNORE.as_bytes())?;
         write_file(
             &root.join("auth.json"),
@@ -390,23 +436,12 @@ impl Bundle {
             .create(root.join("secrets"))
             .context("creating private secrets directory")?;
         if let Some(source) = &self.secret_source {
-            deployment::copy_secret(source, &root.join(&self.plan.secret_file))?;
+            deployment::copy_secret(source, &root.join(&plan.secret_file))?;
         }
         if let Some(source) = &self.ca_source {
             deployment::copy_ca(source, &root.join(CA_FILE))?;
         }
-        renameat_with(CWD, root, CWD, destination, RenameFlags::NOREPLACE)
-            .context("publishing deployment bundle to a new directory")?;
-        let _ = staging.keep();
         Ok(())
-    }
-}
-
-fn choose(label: &str) -> Result<bool> {
-    match prompt(label)?.as_str() {
-        "" | "1" => Ok(false),
-        "2" => Ok(true),
-        _ => bail!("enter 1 or 2"),
     }
 }
 
@@ -505,20 +540,8 @@ fn write_file(path: &Path, contents: &[u8]) -> Result<()> {
         .with_context(|| format!("writing {}", path.display()))
 }
 
-fn input(value: Option<String>, flag: &str, label: &str, interactive: bool) -> Result<String> {
-    match value {
-        Some(value) => Ok(value),
-        None if interactive => prompt(label),
-        None => bail!("provide --{flag} when running without prompts"),
-    }
-}
-
-fn prompt(label: &str) -> Result<String> {
-    eprint!("{label}: ");
-    io::stderr().flush()?;
-    let mut value = String::new();
-    ensure!(io::stdin().read_line(&mut value)? > 0, "setup input ended");
-    Ok(value.trim().to_owned())
+fn input(value: Option<String>, flag: &str) -> Result<String> {
+    value.with_context(|| format!("provide --{flag} when running without prompts"))
 }
 
 #[cfg(test)]
@@ -531,6 +554,11 @@ mod tests {
 
     fn setup(output: &Path) -> Setup {
         Setup {
+            headless: false,
+            private_ip: None,
+            accept_full_access: false,
+            app_port: None,
+            preview_port: None,
             recipe: recipes::Options::default(),
             app: Some("Reviews.example.org".to_owned()),
             preview: Some("preview.example.org".to_owned()),
@@ -602,14 +630,17 @@ mod tests {
         let mut args = setup(&output);
         args.external_proxy = true;
         args.issuer = Some(format!("{GOOGLE_ISSUER}/"));
-        let bundle = Bundle::prepare(args, false).unwrap();
+        let bundle = Bundle::prepare(args).unwrap();
         assert_eq!(
             bundle.plan.callback_url,
             "https://reviews.example.org/auth/callback/google"
         );
         assert_eq!(bundle.plan.secret_file, "secrets/google-client-secret");
-        assert_eq!(bundle.auth["providers"][0]["preset"], "google");
-        assert!(bundle.auth["providers"][0].get("issuer").is_none());
+        let Files::Authenticated(files) = &bundle.files else {
+            panic!()
+        };
+        assert_eq!(files.auth["providers"][0]["preset"], "google");
+        assert!(files.auth["providers"][0].get("issuer").is_none());
         bundle.write().unwrap();
         let env = fs::read_to_string(output.join(".env")).unwrap();
         assert!(
@@ -629,7 +660,7 @@ mod tests {
         args.dry_run = true;
         run(args).unwrap();
         assert!(fs::read_dir(temp.path()).unwrap().next().is_none());
-        let bundle = Bundle::prepare(setup(&output), false).unwrap();
+        let bundle = Bundle::prepare(setup(&output)).unwrap();
         fs::create_dir(&output).unwrap();
         assert!(bundle.write().is_err());
         assert!(fs::read_dir(&output).unwrap().next().is_none());

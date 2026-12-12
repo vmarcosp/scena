@@ -36,3 +36,12 @@ done
 for guide in README.md docs/misc/howto-{authenticated-hosting,fly,portainer}.md; do
   test -s "$recipe/$guide"
 done
+
+SCENA_IMAGE=$image PRIVATE_IP=127.0.0.1 APP_PORT=8787 PREVIEW_PORT=8788 \
+  docker compose -f "$recipe/deploy/private/compose.yaml" config --format json \
+  | jq -e --arg image "$image" '
+    .services.scena | .image == $image
+    and .environment.SCENA_PUBLIC_URL == "http://127.0.0.1:8787"
+    and .environment.SCENA_PREVIEW_ORIGIN == "http://127.0.0.1:8788"
+    and (.ports | length == 2 and all(.host_ip == "127.0.0.1" and .target == 8787))
+  '

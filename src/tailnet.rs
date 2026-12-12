@@ -76,3 +76,19 @@ pub async fn local_node() -> Result<Node> {
         .map(str::to_owned);
     Ok(Node { ip, name })
 }
+
+pub fn private_address(ip: Ipv4Addr) -> bool {
+    ip.is_private() || ip.is_loopback() || is_tailnet_ipv4(ip)
+}
+
+pub async fn resolve(ip: Option<Ipv4Addr>) -> Result<Node> {
+    if let Some(ip) = ip {
+        ensure!(
+            private_address(ip),
+            "choose a private LAN, VPN or loopback IPv4 address"
+        );
+        Ok(Node { ip, name: None })
+    } else {
+        local_node().await
+    }
+}

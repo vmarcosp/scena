@@ -142,7 +142,9 @@ impl Docker {
         config.args(["config", "--quiet"]);
         docker_output(&mut config, "validating Docker Compose configuration")?;
 
-        self.prepare_permissions(&root, plan)?;
+        if plan.mode == "authenticated" {
+            self.prepare_permissions(&root, plan)?;
+        }
 
         let mut compose = self.compose(&root, plan)?;
         compose.args(["up", "--wait", "--wait-timeout", "90", "--pull", "missing"]);
@@ -160,7 +162,11 @@ impl Docker {
             .args([
                 "compose",
                 "--env-file",
-                ".env",
+                if plan.mode == "private" {
+                    "/dev/null"
+                } else {
+                    ".env"
+                },
                 "--project-directory",
                 ".",
                 "--project-name",
@@ -173,7 +179,7 @@ impl Docker {
             .args(["--file", "compose.yaml"]);
         if plan.proxy == "external" {
             command.args(["--file", "compose.external.yaml"]);
-        } else {
+        } else if plan.proxy == "caddy" {
             command.args(["--profile", "proxy"]);
         }
         Ok(command)

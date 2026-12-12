@@ -15,3 +15,33 @@ The bridge measures and highlights targets, captures bounded visible context, an
 ## Consequences
 
 The artifact keeps its own layout and interaction in Browse. Scena can offer Inspect without rendering the document inside React. A published application that handles arbitrary uploads needs a dedicated content origin and corresponding access policy.
+
+## Hosted origins
+
+Network reach, storage lifetime and sign-in are independent choices. A local
+private link exposes one review while its owner process runs. A private server
+keeps the catalog on a dedicated volume. Anyone who can connect has full
+access. The private Compose recipe uses two HTTP ports on one private IPv4
+address. Browsers assign each port a separate origin. The server checks the
+Host authority on both routes and the exact app Origin on browser writes.
+The CLI can publish without an Origin header.
+
+Authenticated deployments use two HTTPS hostnames, even on a VPN. A provider
+can supply both names if clients trust the certificates and the identity
+provider accepts the exact callback. Scena's host-only session and login cookies
+use Path=/ and follow the host across paths and ports. A second port cannot
+keep those cookies off preview requests. See [cookie scope](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes).
+
+### Conditions for one hostname
+
+A single-host design could fetch the artifact as inert data and render it in
+an opaque sandbox. A direct HTML route under the app origin would also serve
+top-level navigations. Moving to srcdoc would inherit the parent document's
+[content security policy](https://www.w3.org/TR/CSP3/#initialize-document-csp).
+The shell blocks inline scripts. Artifacts and the preview bridge use them.
+
+Before changing this boundary, demonstrate that direct requests can only
+download inert bytes. Keep the shell policy intact. Verify that preview code
+cannot read credentials, access the parent, navigate it or issue authenticated
+requests. Exercise public links, expired tickets, revoked access, bridge
+messages, reloads and direct navigation in Chromium, Firefox and WebKit.

@@ -1,0 +1,20 @@
+# Anyone who can connect has full access. Use only on a trusted network.
+services:
+  scena:
+    image: "${SCENA_IMAGE:?}"
+    environment:
+      SCENA_PUBLIC_URL: "http://${PRIVATE_IP:?}:${APP_PORT:?}"
+      SCENA_PREVIEW_ORIGIN: "http://${PRIVATE_IP:?}:${PREVIEW_PORT:?}"
+    ports:
+      - "${PRIVATE_IP:?}:${APP_PORT:?}:8787"
+      - "${PRIVATE_IP:?}:${PREVIEW_PORT:?}:8787"
+    volumes:
+      - scena-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+volumes:
+  scena-data:

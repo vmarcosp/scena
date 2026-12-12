@@ -75,17 +75,8 @@ fn parse_origin(raw: &str) -> Result<(String, String)> {
             && url.fragment().is_none(),
         "origin must not include a path, query, or fragment"
     );
-    let host = url.host_str().unwrap();
-    let host_fmt = if host.contains(':') {
-        format!("[{host}]")
-    } else {
-        host.to_owned()
-    };
-    let authority = match url.port() {
-        Some(port) => format!("{host_fmt}:{port}"),
-        None => host_fmt,
-    };
-    let origin = format!("{}://{authority}", url.scheme());
+    let origin = url.origin().ascii_serialization();
+    let authority = url[url::Position::BeforeHost..url::Position::AfterPort].to_owned();
     Ok((origin, authority))
 }
 
@@ -94,20 +85,6 @@ pub(super) fn shell_html(access: &str, preview_origin: &str) -> Html<String> {
         "<head><meta name=\"scena-access\" content=\"{access}\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
     );
     Html(include_str!("../../web/dist/index.html").replacen("<head>", &meta, 1))
-}
-
-fn origin_matches_host(origin: &str, host: &str) -> bool {
-    let Ok(url) = Url::parse(origin) else {
-        return false;
-    };
-    let Some(origin_host) = url.host_str() else {
-        return false;
-    };
-    let origin_authority = match url.port() {
-        Some(port) => format!("{origin_host}:{port}"),
-        None => origin_host.to_owned(),
-    };
-    origin_authority.eq_ignore_ascii_case(host) || origin_host.eq_ignore_ascii_case(host)
 }
 
 fn protect_hosted(mut response: Response, csp: &str) -> Response {
@@ -127,10 +104,8 @@ async fn hosted_admission(State(app): State<HostedApp>, req: Request, next: Next
     }
     let headers = req.headers();
     let host = headers
-        .get("x-forwarded-host")
-        .or_else(|| headers.get(header::HOST))
+        .get(header::HOST)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
         .map(str::trim);
     let Some(host) = host else {
         return StatusCode::FORBIDDEN.into_response();
@@ -157,7 +132,7 @@ async fn hosted_admission(State(app): State<HostedApp>, req: Request, next: Next
             let Ok(origin) = origin.to_str() else {
                 return StatusCode::FORBIDDEN.into_response();
             };
-            if !origin_matches_host(origin, host) {
+            if origin != app.app_origin {
                 return StatusCode::FORBIDDEN.into_response();
             }
         }
@@ -695,6 +670,37 @@ mod tests {
     use super::*;
     use crate::remote::Remote;
     use sha2::{Digest, Sha256};
+
+    #[tokio::test]
+    async fn private_writes_match_the_exact_app_origin_even_on_default_ports() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/api/publish", listener.local_addr().unwrap());
+        let store = Store::open_hosted(dir.path()).await.unwrap();
+        let app = build_hosted_app(store, "http://10.0.0.2:80", "http://10.0.0.2:8788").unwrap();
+        let server =
+            tokio::spawn(async move { axum::serve(listener, hosted_router(app)).await.unwrap() });
+        let client = reqwest::Client::new();
+        for (host, origin, expected) in [
+            ("10.0.0.2", "http://10.0.0.2", 415),
+            ("10.0.0.2", "https://10.0.0.2", 403),
+            ("10.0.0.2", "http://10.0.0.2:8788", 403),
+            ("10.0.0.2:8788", "http://10.0.0.2", 404),
+            ("10.0.0.2:9999", "http://10.0.0.2", 403),
+        ] {
+            // A valid origin reaches the JSON extractor, which rejects the empty body.
+            let res = client
+                .post(&endpoint)
+                .header("host", host)
+                .header("origin", origin)
+                .header("x-forwarded-host", "10.0.0.2")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status().as_u16(), expected, "{host} {origin}");
+        }
+        server.abort();
+    }
 
     #[tokio::test]
     async fn hosted_rejects_local_profiles_and_same_preview_origin() {

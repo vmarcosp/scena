@@ -12,6 +12,7 @@ COPY src ./src
 COPY deploy/authenticated/compose.yaml deploy/authenticated/compose.external.yaml deploy/authenticated/Caddyfile ./deploy/authenticated/
 COPY deploy/fly/*.toml ./deploy/fly/
 COPY deploy/portainer/compose.yaml ./deploy/portainer/
+COPY deploy/private/compose.yaml ./deploy/private/
 COPY --from=web /app/web/dist ./web/dist
 ARG CARGO_BUILD_JOBS=2
 RUN cargo build --release --locked --jobs "$CARGO_BUILD_JOBS"
