@@ -1,7 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArtifactPreview } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
-import { usePreviewBridge } from '../preview/use-preview-bridge'
+import { targetStates, usePreviewBridge } from '../preview/use-preview-bridge'
 import { isRecord } from '../preview/preview-protocol'
 import type { RevealBoundary, Target } from '../preview/preview-protocol'
 import { pickPrompt, useCommentComposer } from '../threads/comment-composer'
@@ -9,7 +9,7 @@ import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
 import { ThreadPanel } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
-import { ReviewButton } from '../ui/review-controls'
+import { ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
 import { canWrite, readOnly, useReview, writeReview } from './use-review'
@@ -455,7 +455,9 @@ export function ReviewApp() {
       {(view.page === 'reveal' || view.page === 'pick-replacement') && <div
         data-review-occluder data-reveal-boundary
         className="absolute right-[max(22px,env(safe-area-inset-right))] bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 phone:bottom-16">
-        {view.page === 'reveal' && preview.attachment && <span role="status" className="px-1.5 text-muted">{preview.attachment}</span>}
+        {view.page === 'reveal' && preview.attachment && <span role="status" className="px-1.5 text-muted">
+          {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation /> : preview.attachment}
+        </span>}
         <ReviewButton ref={returnButton} onClick={() => {
           if (view.page === 'reveal' || view.page === 'pick-replacement') {
             preview.changeMode('browse', false)

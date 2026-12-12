@@ -7,7 +7,7 @@ import { menuItem, menuPopup } from '../review/review-toolbar'
 import { guest } from '../review/guest-access'
 import { actorRoles, readOnly } from '../review/use-review'
 import type { Actor, Snapshot, Thread } from '../review/use-review'
-import { buttonClass, Icon, IconButton, ReviewButton } from '../ui/review-controls'
+import { buttonClass, Icon, IconButton, ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
@@ -58,6 +58,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
     threadTitle(pane.thread.original_target)
   const conversation = pane.page === 'conversation'
+  const attachment = conversation ? geometry.get(pane.thread.thread) : undefined
   const titleLabel = conversation && number ? `Thread #${number}: ${targetTitle}` : undefined
   const title = <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle} aria-label={titleLabel}
     className={'inbox-heading m-0 min-w-0 outline-none ' + (conversation
@@ -93,6 +94,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
           className="-ms-2 me-0.5" onClick={onBack} />}
         {conversation ? <>
           <div className="flex-1" />
+          {attachment?.status === 'ambiguous' && <UnconfirmedLocation />}
           {!guest && !readOnly && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} canWrite={canWrite} container={modal ? drawerRef : undefined} />
         </> : title}
@@ -106,7 +108,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
     {feedback}
     {pane.page === 'list' && <InboxList {...pane} />}
     {pane.page === 'conversation' && <Conversation key={pane.thread.thread} {...pane} canWrite={canWrite}
-      attachment={geometry.get(pane.thread.thread)} />}
+      attachment={attachment} />}
     {pane.page === 'compose' && <CommentComposer composer={pane.composer} scrollClass={drawerScroll}
       onPick={pane.onPick} />}
     {pane.page === 'replace' && <ReplacementDraft {...pane} />}
@@ -183,7 +185,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
   Extract<Pane, { page: 'conversation' }> & { canWrite: boolean, attachment?: TargetGeometry }) {
   return <>
     <div className={drawerScroll}>
-      {attachment && !attachment.box && attachment.status !== 'attached' &&
+      {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
       {thread.lifecycle === 'resolved' && <p className="my-1 text-xs text-muted">
         {thread.status_actor ? `Resolved by ${thread.status_actor.name || actorRoles[thread.status_actor.role]}` : 'Resolved'}

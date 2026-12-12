@@ -25,7 +25,7 @@ Open a thread from the Inbox or a pin to scroll to its attachment. Scena outline
 
 Choose **Show on artifact** in the thread menu to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline and leaves visible pins.
 
-If evidence is incomplete in the same revision, a dashed pin can mark a unique authored anchor or the exact element selected in the open preview. The marker is approximate. After a revision change, Scena requires corroborating evidence to show a pin. The thread remains available in the Inbox.
+Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. Unconfirmed threads show a muted location icon in the header and remain available in the Inbox.
 
 Keep the reply field below the messages and the submit button on its own row. The button stays in place while disabled. Use **Resolve** or **Reopen** in the conversation header. Anyone who can read the local review can change its thread status, and Scena offers Undo. **Copy reference** remains in the thread menu. The copied reference gives the agent access to the stored location evidence. Keep draft text when a reviewer leaves a thread and returns.
 

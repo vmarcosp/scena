@@ -1313,20 +1313,23 @@
       if (!matches.length) return { status: 'removed' }
       if (matches.length > 1) return ambiguous
       const [el] = matches
-      if (!prepareCapture()) return isVisible(el) ? ambiguous : { status: 'hidden' }
+      // Authored IDs name the target independently of captured text.
+      const compareQuote = target.quote && !target.incomplete && prepareCapture()
+      if (!compareQuote && isVisible(el)) return { status: 'attached', el }
       const plans = projections(el, 'element', { remaining: 24 })
       if (!plans) return ambiguous
       let visible = false
       for (const projection of [undefined, ...plans]) {
         if (!isVisible(el, false, projection)) continue
         visible = true
+        if (!compareQuote) return { status: 'attached', el, projection }
         const details = { projection }
         if (projection && !paintBoxes(details)) return ambiguous
         const current = evidence(el, details, true)
-        if (current && current.quote && !current.incomplete && !target.incomplete &&
-            current.quote === target.quote &&
-            (Array.from(target.quote).length < 2000 || !target.truncated ||
-              ((target.before || target.after) && sameSurroundings(current, target)))) {
+        if (!current?.quote || current.incomplete ||
+            (current.quote === target.quote &&
+              (Array.from(target.quote).length < 2000 || !target.truncated ||
+                ((target.before || target.after) && sameSurroundings(current, target))))) {
           return { status: 'attached', el, projection }
         }
       }

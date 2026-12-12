@@ -1,7 +1,7 @@
 import { Button } from '@base-ui/react/button'
 import {
   Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, FileText,
-  Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Sun, Type, Undo2, X,
+  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Sun, Type, Undo2, X,
 } from 'lucide-react'
 import type { Ref } from 'react'
 
@@ -26,6 +26,7 @@ const icons = {
   check: Check,
   reopen: Undo2,
   more: Ellipsis,
+  locationUnconfirmed: MapPinOff,
   text: Type,
 }
 
@@ -55,4 +56,11 @@ export function IconButton({ icon, label, tooltip, className = '', children, ...
   } {...props}>
     <Icon name={icon} />{children}
   </ReviewButton>
+}
+
+export function UnconfirmedLocation() {
+  return <span role="img" aria-label="Location unconfirmed" title="Location unconfirmed"
+    className="inline-flex shrink-0 items-center px-1 text-muted">
+    <Icon name="locationUnconfirmed" />
+  </span>
 }

@@ -542,7 +542,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await expect(outline).toBeInViewport()
     expect((await outline.boundingBox())?.width).toBeCloseTo((await lower.boundingBox())?.width ?? 0)
     await expect.poll(() => lower.evaluate(() => window.scrollY)).toBeGreaterThan(200)
-    await expect(page.getByText('Location unconfirmed', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('img', { name: 'Location unconfirmed', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Thread actions' }).click()
     await page.getByRole('menuitem', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
@@ -601,6 +601,45 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
     await expect(pin).toBeHidden()
     await page.getByRole('button', { name: 'Threads, 1 open' }).click()
     await expect(page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ })).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
+test('reattaches authored targets with embedded fonts and indicates duplicate anchors', async ({ page }) => {
+  const html = readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const preview = page.frameLocator('iframe[title="Artifact preview"]')
+    const heading = preview.locator('#title')
+    await expect.poll(() => heading.evaluate(node => node.ownerDocument.fonts.size)).toBeGreaterThan(0)
+    const inspect = page.getByRole('button', { name: 'Comment', exact: true })
+    await inspect.click()
+    await expect(inspect).toHaveAttribute('aria-busy', 'false')
+    await heading.click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Review the opening title.')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    const outline = page.locator('[data-scena-attachment-outline]').first()
+    const uncertainty = page.getByRole('img', { name: 'Location unconfirmed', exact: true })
+
+    await expect(page.getByRole('button', { name: 'Threads, 1 open' })).toBeVisible()
+    await page.reload()
+    await openOnlyThread(page)
+    await expect(outline).toBeInViewport()
+    await expect(uncertainty).toHaveCount(0)
+
+    writeFileSync(review.source, html.replace('The River <em>Returns.</em>', 'The River <em>Returns Again.</em>'))
+    await expect(heading).toContainText('Returns Again.')
+    await expect(outline).toBeInViewport()
+    await expect(uncertainty).toHaveCount(0)
+
+    writeFileSync(review.source, html.replace('</main>', '<p data-scena-anchor="title">Duplicate target</p></main>'))
+    await expect(preview.getByText('Duplicate target', { exact: true })).toBeVisible()
+    await expect(uncertainty).toBeVisible()
+    await expect(page.getByText('Location unconfirmed', { exact: true })).toHaveCount(0)
+    await expect(outline).toHaveCount(0)
   } finally {
     review.dispose()
   }
