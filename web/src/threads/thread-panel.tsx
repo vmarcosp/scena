@@ -57,7 +57,14 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
     threadTitle(pane.thread.original_target)
-  const titleLabel = pane.page === 'conversation' && number ? `Thread #${number}: ${targetTitle}` : undefined
+  const conversation = pane.page === 'conversation'
+  const titleLabel = conversation && number ? `Thread #${number}: ${targetTitle}` : undefined
+  const title = <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle} aria-label={titleLabel}
+    className={'inbox-heading m-0 min-w-0 outline-none ' + (conversation
+      ? 'truncate px-[var(--drawer-gutter)] pb-2 phone:px-2'
+      : 'flex-1 line-clamp-2')}>
+    {targetTitle}
+  </h1>
   return <dialog ref={drawerRef} id="inbox-drawer" role={modal ? undefined : 'complementary'}
     aria-labelledby="inbox-title" data-review-occluder data-size={size} data-page={pane.page}
     onCancel={event => { event.preventDefault(); onClose() }}
@@ -79,22 +86,22 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
       onPointerCancel={() => { drag.current = null }}>
       <span className="h-1 w-[34px] rounded-control bg-border" />
     </div>
-    <header className="flex min-h-[48px] shrink-0 items-center gap-1 ps-[var(--drawer-gutter)] pe-2 phone:border-0 phone:border-b phone:border-solid phone:border-border phone:gap-0 phone:ps-2 phone:pe-1">
-      {pane.page !== 'list' && <IconButton icon="left"
-        label={pane.page === 'replace' ? 'Back to conversation' : 'Back to inbox'}
-        className="-ms-2 me-0.5" onClick={onBack} />}
-      <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle} aria-label={titleLabel}
-        className="inbox-heading m-0 min-w-0 flex-1 line-clamp-2 outline-none">
-        {targetTitle}
-      </h1>
-      {pane.page === 'conversation' && <>
-        {!guest && !readOnly && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
-        <ThreadActions {...pane} canWrite={canWrite} container={modal ? drawerRef : undefined} />
-      </>}
-      {modal && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
-        label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
-        onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
-      <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
+    <header className="shrink-0 phone:border-0 phone:border-b phone:border-solid phone:border-border">
+      <div className="flex min-h-[48px] items-center gap-1 ps-[var(--drawer-gutter)] pe-2 phone:gap-0 phone:ps-2 phone:pe-1">
+        {pane.page !== 'list' && <IconButton icon="left"
+          label={pane.page === 'replace' ? 'Back to conversation' : 'Back to inbox'}
+          className="-ms-2 me-0.5" onClick={onBack} />}
+        {conversation ? <>
+          <div className="flex-1" />
+          {!guest && !readOnly && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
+          <ThreadActions {...pane} canWrite={canWrite} container={modal ? drawerRef : undefined} />
+        </> : title}
+        {modal && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
+          label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
+          onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
+        <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
+      </div>
+      {conversation && title}
     </header>
     {feedback}
     {pane.page === 'list' && <InboxList {...pane} />}
