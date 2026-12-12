@@ -6,9 +6,9 @@ import fontStyles from "./fonts.css?raw";
 import script from "./examples/self-hosting.js?raw";
 import markup from "./src/samples/self-hosting.html?raw";
 
-export const title = "Self-hosting Scena";
+export const title = "A home for your reviews";
 export const description =
-  "Choose a host, try single sign-on and review a ferry timetable with a teammate in this interactive Scena artifact.";
+  "Try a self-hosted Scena review. Turn off your laptop, see what stays online and choose where to run your server.";
 export const fonts =
   fontStyles
     .split(/(?=@font-face)/)
@@ -43,7 +43,7 @@ ${license}
 ${styles}</style>
 </head>
 <body>
-<main>${markup.replace(/\/assets\/[\w.-]+\.svg/g, assetDataUrl)}</main>
+<main>${markup.replace("/assets/hosting.svg", assetDataUrl("/assets/hosting.svg"))}</main>
 <script>${script}</script>
 </body></html>`;
 }

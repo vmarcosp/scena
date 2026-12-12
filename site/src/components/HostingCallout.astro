@@ -1,23 +1,13 @@
 <a class="hosting-callout" href="/examples/self-hosting/">
-  <svg class="sample" viewBox="0 0 240 180" aria-hidden="true" fill="none" stroke="#512e20" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
-    <rect x="14" y="24" width="202" height="138" rx="9" fill="#fff8ec"/>
-    <path d="M14 48h202M26 36h1m8 0h1m8 0h1"/>
-    <image href="/assets/hosting.svg" x="26" y="50" width="178" height="111"/>
-    <g class="note-pin">
-      <path d="M156 10h65q8 0 8 8v33q0 8-8 8h-45l-17 15V59h-3q-8 0-8-8V18q0-8 8-8z" fill="#b7481d"/>
-      <path d="M162 26h52m-52 8h52m-52 8h30" stroke="#fff8ec"/>
-    </g>
-    <path class="pointer" fill="#ffbc79" d="M161 109l38 14-17 6-6 18z"/>
-  </svg>
+  <img src="/assets/hosting.svg" loading="lazy" width="540" height="338" alt="" />
   <span>
-    <strong>How self&#8209;hosting works</strong>
-    <span>Try a guide we made with Scena. Choose a host, sign in and comment on a sample proposal.</span>
-    <b>Open the interactive artifact
-      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
-        <path d="M3 12h17m-7-7 7 7-7 7" />
-      </svg>
-    </b>
+    <small>Interactive guide &nbsp; / &nbsp; Paper</small>
+    <strong>How self-hosting works</strong>
+    <span>Close a virtual laptop and see what stays online.</span>
   </span>
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6">
+    <path d="M3 12h17m-7-7 7 7-7 7" />
+  </svg>
 </a>
 <style>
   .hosting-callout {
@@ -26,49 +16,41 @@
     max-width: 860px;
     margin: 28px auto 0;
     border-block: 1px solid var(--line);
-    padding: 22px 0;
+    padding: 18px 0;
     display: grid;
-    grid-template-columns: 27% 1fr;
-    gap: 5%;
+    grid-template-columns: 26% 1fr auto;
+    gap: 4%;
     align-items: center;
     text-align: left;
     color: var(--ink);
-    font: 16px/1.45 "DM Sans", sans-serif;
+    font: 16px/1.4 "DM Sans", sans-serif;
     text-decoration: none;
   }
-  .sample { width: 100%; height: auto; overflow: visible }
-  strong {
+  .hosting-callout img {
+    width: 100%;
+    height: auto;
+    background: #f7efe2;
+  }
+  .hosting-callout small {
+    color: var(--accent);
+    font-size: 11px;
+    letter-spacing: .11em;
+    font-weight: 650;
+    text-transform: uppercase;
+  }
+  .hosting-callout strong {
     display: block;
     color: inherit;
-    font: 530 clamp(23px, 5.4cqi, 36px)/1.06 Fraunces, Georgia, serif;
+    font: 530 clamp(21px, 5cqi, 34px)/1.08 Fraunces, Georgia, serif;
     letter-spacing: -.035em;
-    margin-bottom: 9px;
-    text-wrap: balance;
+    margin: 6px 0;
   }
-  b {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--accent);
-    margin-top: 10px;
-    font-size: 15px;
-    font-weight: 650;
+  .hosting-callout svg { color: var(--accent) }
+  .hosting-callout:hover strong { color: var(--accent) }
+  @container (max-width: 480px) {
+    .hosting-callout span span { display: none }
+    .hosting-callout small { font-size: 10px; letter-spacing: .06em }
+    .hosting-callout strong { margin-bottom: 0 }
+    .hosting-callout svg { width: 18px }
   }
-  .hosting-callout:hover b { text-decoration: underline; text-underline-offset: 4px }
-  @container (max-width: 510px) {
-    span span, b { font-size: 14px }
-  }
-  @container (max-width: 380px) {
-    .sample { align-self: start; margin-top: 8px }
-    span span, b { display: block; margin-left: -47% }
-    span span { margin-top: max(16px, 22cqi - 46px) }
-    b svg { display: inline; vertical-align: middle }
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .note-pin { animation: float 3s ease-in-out infinite alternate }
-    .pointer, b svg { transition: transform .35s ease-out }
-    .hosting-callout:hover .pointer { transform: translate(-21px, -15px) }
-    .hosting-callout:hover b svg { transform: translateX(6px) }
-  }
-  @keyframes float { to { transform: translateY(-8px) } }
 </style>

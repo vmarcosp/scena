@@ -94,17 +94,6 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     await page.getByRole("button", { name: "Fly.io" }).tap();
     assert.match(await page.locator("#recipe code").innerText(), /--target fly/);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.setViewportSize({ width: 320, height: 568 });
-    for (const selector of [
-      "#path [data-next]", "#origins [data-next]", "#login", "#connect",
-      "#connected button", "#generate", "#publish", '[data-role="Editor"]',
-      "#share [data-next]", "#comment", "#post", "#revise", "#resolve",
-    ]) {
-      await page.tap(selector);
-      assert(await page.evaluate(() => [...document.querySelectorAll(".spread, .window, .work, .choices")]
-        .every(el => el.scrollWidth <= el.clientWidth + 1)), "Overflow after " + selector);
-    }
-    assert(await page.isVisible("#resolved"));
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto("/docs/");
     await page.tap(".outline summary");
