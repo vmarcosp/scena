@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.0
+
+- Run an authenticated Scena instance with Google or another OpenID Connect provider. Create organizations, invite reviewers, and grant access per artifact. Share a specific revision through a public link and withdraw it from **Manage access**. [Authenticated hosting guide](https://github.com/vmarcosp/scena/blob/v0.4.0/docs/misc/howto-authenticated-hosting.md)
+- Sign in from the CLI with `scena auth login`. Issue expiring credentials scoped to one review for automation.
+- Open a thread to scroll to its target in the preview. Thread titles for text selections use the first eight words, up to 72 characters. Scena can now match unique authored anchors across revisions even when the target has no captured text.
+- Run `scena update` to see progress in the terminal while Scena downloads and installs the update.
+- Choose Paper, Folio, Index, Signal, or Punch with a named taste such as `--taste folio` in the Scena skill. [Taste examples](https://scena-site.marcosoliveira.workers.dev/#tastes)
+- Browse the new site for interactive artifacts and searchable guides. [Scena documentation](https://scena-site.marcosoliveira.workers.dev/docs/)
+
+Run `scena update` to upgrade the binary. Reopen active reviews after the service restarts. Update the skill through your original installation method to use named tastes. If you are moving a trusted-network instance to authenticated hosting, stop the server and follow the migration steps in the hosting guide.
+
 ## v0.3.0
 
 - Run `scena threads list REVIEW_ID --json` to read every comment and reply in a local or hosted review. The list includes resolved threads and comments posted without **Send to agent**.
