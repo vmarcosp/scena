@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 148" width="180" height="148" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="rim" x2="1" y2=".3">
+      <stop stop-color="#6affdf"/><stop offset=".25" stop-color="#1dffcb"/><stop offset=".52" stop-color="#eaffff"/><stop offset=".85" stop-color="#04958a"/><stop offset="1" stop-color="#6affdf"/>
+    </linearGradient>
+    <linearGradient id="floor" x2=".15" y2="1">
+      <stop stop-color="#073742"/><stop offset=".5" stop-color="#061c2b"/><stop offset="1" stop-color="#115463"/>
+    </linearGradient>
+    <linearGradient id="bevel">
+      <stop stop-color="#04958a"/><stop offset=".08" stop-color="#115463"/><stop offset=".43" stop-color="#073742"/>
+      <stop offset=".5" stop-color="#04958a"/><stop offset=".51" stop-color="#073742"/><stop offset=".9" stop-color="#061c2b"/><stop offset="1" stop-color="#04958a"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#6affdf"/><stop offset=".42" stop-color="#1dffcb" stop-opacity=".62"/><stop offset="1" stop-color="#04958a" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-60%" y="-80%" width="220%" height="260%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <path id="plinth" d="M14 101 84 72Q90 69.5 96 72L166 101Q174 104.5 166 108L96 137Q90 139.5 84 137L14 108Q6 104.5 14 101Z"/>
+    <linearGradient id="glass" x2=".65" y2="1">
+      <stop stop-color="#6affdf"/><stop offset=".23" stop-color="#04958a"/><stop offset=".55" stop-color="#073742"/><stop offset=".86" stop-color="#115463"/><stop offset="1" stop-color="#1dffcb"/>
+    </linearGradient>
+    <path id="plate" d="M23 38 85 12Q90 10 95 12L157 38Q165 41.5 157 45L95 71Q90 73 85 71L23 45Q15 41.5 23 38Z"/>
+    <g id="wafer">
+      <use href="#plate" y="8" stroke="#1dffcb" stroke-width="4" opacity=".65" filter="url(#glow)"/>
+      <path d="M19 41.5V50Q19 52 23 53.5L85 79.5Q90 81.5 95 79.5L157 53.5Q161 52 161 50V41.5Z" fill="url(#bevel)" stroke="#1dffcb" stroke-width=".85"/>
+      <path d="M23 49 85 75Q90 77 95 75L157 49" stroke="#1dffcb" opacity=".46"/>
+      <path d="M31 52.5 50 60.5M85 75Q90 77 95 75M137 57l4-1.7m4-1.7 4-1.7" stroke="#6affdf" stroke-width="2"/>
+      <use href="#plate" fill="url(#glass)" stroke="url(#rim)" stroke-width="1.4"/>
+      <use href="#plate" transform="translate(9 4.15) scale(.9)" stroke="#6affdf" stroke-width=".65" opacity=".7"/>
+      <path d="M23 45 85 71Q90 73 95 71L157 45" stroke="#eaffff" stroke-width="1.35" opacity=".85"/>
+    </g>
+  </defs>
+  <ellipse cx="90" cy="93" rx="90" ry="55" fill="url(#halo)" opacity=".55"/>
+  <use href="#plinth" y="5" stroke="#1dffcb" stroke-width="2" filter="url(#glow)" opacity=".6"/>
+  <path d="M10 104.5V109Q10 111 14 112.5L84 141.5Q90 144 96 141.5L166 112.5Q170 111 170 109V104.5Z" fill="url(#bevel)" stroke="#04958a" stroke-width=".8"/>
+  <use href="#plinth" fill="url(#floor)" stroke="url(#rim)" stroke-width=".9"/>
+  <use href="#plinth" transform="translate(9 10.45) scale(.9)" stroke="#1dffcb" stroke-width=".7" opacity=".45"/>
+  <path d="m18 110 9 3.75m48 20 9 3.5q6 2.5 12 0l9-3.5m48-20 9-3.75" stroke="#eaffff" stroke-width="1.25"/>
+  <use href="#wafer" y="50"/>
+  <use href="#wafer" y="25"/>
+  <use href="#wafer"/>
+  <ellipse cx="90" cy="43" rx="61" ry="25" fill="url(#halo)"/>
+  <g transform="matrix(1 .42 -1 .42 90 41.5)" stroke="#eaffff">
+    <rect x="-24" y="-24" width="48" height="48" rx="4" fill="#115463"/>
+    <path id="traces" d="M-15-22V-31H-23V-36M-10-22V-37M-5-22V-31M0-22V-39M5-22V-32M10-22V-37M15-22V-31H23V-36" stroke-width="1.15"/>
+    <use href="#traces" transform="rotate(90)"/><use href="#traces" transform="rotate(180)"/><use href="#traces" transform="rotate(270)"/>
+  </g>
+  <path d="M50 34V41L90 58 130 41V34" fill="url(#bevel)" stroke="#6affdf"/>
+  <path d="M50 34 90 17 130 34 90 51Z" fill="url(#glass)" stroke="#eaffff" stroke-width="1.4"/>
+  <path d="M58 34 90 20.5 122 34 90 47.5Z" fill="#073742" stroke="#1dffcb"/>
+  <path id="bolt" d="M98 24 72 35H87L81 44 108 32H93Z" fill="#eaffff"/>
+  <use href="#bolt" filter="url(#glow)"/>
+</svg>

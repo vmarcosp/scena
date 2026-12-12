@@ -10,6 +10,7 @@
 | [Hosted security RFC](architecture/rfc/0002-hosted-security.md) | Identity, route permissions, preview, migration and rollout. |
 | [Self-hosting delivery plan](misc/howto-deliver-authenticated-self-hosting.md) | Five Forge PRs, review requirements and login QA gates. |
 | [Development and QA](misc/howto-develop-and-test.md) | Checkout skills, browser smoke tests, Rust tests, and QA cleanup. |
+| [Public site](misc/howto-site.md) | Preview, test, and publish the home page, examples, and docs. |
 | [Product vision](product/vision.md) · [Interactive vision](product/vision.html) | Local review, tunnel invites, and publishing to an instance you run. |
 | [Roadmap](product/roadmap.md) | Local and hosted reviews, team sign-in, and review transfer. |
 | [Artifact authoring](product/artifact-authoring.md) | The two starters, what authors can change, and what the Scena skill teaches. |
