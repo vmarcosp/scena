@@ -205,37 +205,61 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
 }
 
 #[tokio::test]
-async fn unknown_invitation_requires_verified_identity_and_manager_confirmation() {
+async fn request_status_reports_direct_access_without_a_request() {
     let f = Fixture::new().await;
     let mut tx = f.store.access_tx().await.unwrap();
+    let nonexistent = Uuid::new_v4().to_string();
+    for review in [&f.id, &nonexistent] {
+        assert_eq!(
+            request_status(&mut tx, &f.member, review).await.unwrap(),
+            json!({"status":"none"})
+        );
+    }
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        request_status(&mut tx, &f.member, &f.id).await.unwrap(),
+        json!({"status":"approved"})
+    );
+}
+
+#[tokio::test]
+async fn email_only_invitation_requires_verified_identity_and_manager_confirmation() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    request_access(&mut tx, &f.outsider, &f.id, "Ordinary request")
+        .await
+        .unwrap();
+    assert_eq!(
+        management(&mut tx, &f.id).await.unwrap()["requests"][0]["invited_role"],
+        Value::Null
+    );
     let token = invite(
         &mut tx,
         &f.owner,
         &f.id,
         InviteInput {
-            email: "outsider@example.org".into(),
-            role: ArtifactRole::Commenter,
+            email: "member@example.org".into(),
+            role: ArtifactRole::Viewer,
             user_id: None,
         },
     )
     .await
     .unwrap();
-    assert!(redeem(&mut tx, &f.member, &f.id, &token).await.is_err());
+    assert!(redeem(&mut tx, &f.outsider, &f.id, &token).await.is_err());
     assert_eq!(
-        redeem(&mut tx, &f.outsider, &f.id, &token).await.unwrap()["status"],
+        redeem(&mut tx, &f.member, &f.id, &token).await.unwrap()["status"],
         "pending"
     );
     assert!(
-        authorize(&mut tx, &f.outsider, &f.id, Action::View)
+        authorize(&mut tx, &f.member, &f.id, Action::View)
             .await
             .is_err()
     );
     let info = management(&mut tx, &f.id).await.unwrap();
-    let req = info["requests"][0]["id"].as_str().unwrap();
-    assert_eq!(
-        request_status(&mut tx, &f.member, &f.id).await.unwrap(),
-        json!({"status":"none"})
-    );
+    assert_eq!(info["requests"][1]["invited_role"], "viewer");
+    let req = info["requests"][1]["id"].as_str().unwrap();
     decide(
         &mut tx,
         &f.owner,
@@ -248,13 +272,15 @@ async fn unknown_invitation_requires_verified_identity_and_manager_confirmation(
     )
     .await
     .unwrap();
-    assert!(
-        authorize(&mut tx, &f.outsider, &f.id, Action::Comment)
+    assert_eq!(
+        authorize(&mut tx, &f.member, &f.id, Action::View)
             .await
-            .is_ok()
+            .unwrap()
+            .role,
+        ArtifactRole::Viewer
     );
     assert_eq!(
-        request_status(&mut tx, &f.outsider, &f.id).await.unwrap(),
+        request_status(&mut tx, &f.member, &f.id).await.unwrap(),
         json!({"status":"approved"})
     );
     assert_eq!(
@@ -278,7 +304,7 @@ async fn concurrent_redemption_of_a_named_invitation_has_one_winner() {
         InviteInput {
             email: "member@example.org".into(),
             role: ArtifactRole::Commenter,
-            user_id: None,
+            user_id: Some(f.member.user_id.clone()),
         },
     )
     .await

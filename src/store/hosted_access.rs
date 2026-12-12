@@ -352,8 +352,28 @@ pub(crate) async fn management(conn: &mut SqliteConnection, id: &str) -> Result<
             Ok(v)
         })
         .collect::<Result<Vec<_>>>()?;
-    let requests=sqlx::query("SELECT r.id AS request,r.message,u.id,u.display_name,u.email FROM access_requests r JOIN hosted_users u ON u.id=r.user_id WHERE r.review=? AND r.status='pending' ORDER BY r.rowid")
-        .bind(id).fetch_all(&mut *conn).await?.iter().map(|r|Ok(json!({"id":r.try_get::<String,_>("request")?,"person":person(r)?,"message":r.try_get::<String,_>("message")?}))).collect::<Result<Vec<_>>>()?;
+    let rows = sqlx::query(
+        "SELECT r.id AS request,r.message,u.id,u.display_name,u.email,
+          (SELECT i.role FROM access_invitations i WHERE i.review=r.review AND i.claimant=r.user_id
+           AND i.revoked=0 AND i.redeemed_at IS NULL AND i.expires_at>unixepoch()
+           ORDER BY i.rowid DESC LIMIT 1) AS invited_role
+         FROM access_requests r JOIN hosted_users u ON u.id=r.user_id
+         WHERE r.review=? AND r.status='pending' ORDER BY r.rowid",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let requests = rows
+        .iter()
+        .map(|r| {
+            Ok(json!({
+                "id": r.try_get::<String, _>("request")?,
+                "person": person(r)?,
+                "message": r.try_get::<String, _>("message")?,
+                "invited_role": r.try_get::<Option<String>, _>("invited_role")?,
+            }))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let invites:Vec<(String,String,String)>=sqlx::query_as("SELECT id,email,role FROM access_invitations WHERE review=? AND revoked=0 AND claimant IS NULL AND expires_at>unixepoch() ORDER BY rowid")
         .bind(id).fetch_all(conn).await?;
     Ok(
@@ -366,22 +386,23 @@ pub(crate) async fn request_status(
     p: &Principal,
     id: &str,
 ) -> Result<Value> {
+    match authorize(conn, p, id, Action::View).await {
+        Ok(_) => return Ok(json!({"status":"approved"})),
+        Err(StoreError::NotFound) => (),
+        Err(error) => return Err(error),
+    }
     let record: Option<String> =
         sqlx::query_scalar("SELECT status FROM access_requests WHERE review=? AND user_id=?")
             .bind(id)
             .bind(&p.user_id)
             .fetch_optional(&mut *conn)
             .await?;
-    let Some(status) = record else {
-        return Ok(json!({"status":"none"}));
+    let status = match record.as_deref() {
+        Some("approved") => "revoked",
+        Some(status) => status,
+        None => "none",
     };
-    let effective = match authorize(conn, p, id, Action::View).await {
-        Ok(_) => "approved",
-        Err(StoreError::NotFound) if status == "approved" => "revoked",
-        Err(StoreError::NotFound) => status.as_str(),
-        Err(e) => return Err(e),
-    };
-    Ok(json!({"status":effective}))
+    Ok(json!({"status":status}))
 }
 pub(crate) async fn request_access(
     conn: &mut SqliteConnection,
@@ -417,7 +438,7 @@ pub(crate) async fn invite(
     if email.len() > 254 || !email.contains('@') || email.chars().any(char::is_whitespace) {
         return Err(StoreError::Invalid);
     }
-    let bound_user = if let Some(person) = &input.user_id {
+    if let Some(person) = &input.user_id {
         if !in_directory(conn, id, person).await? {
             return Err(StoreError::NotFound);
         }
@@ -431,28 +452,11 @@ pub(crate) async fn invite(
         if !matches {
             return Err(StoreError::Invalid);
         }
-        Some(person.clone())
-    } else {
-        // Only identities already visible to this manager can be bound before sign-in.
-        let known: Vec<String> = sqlx::query_scalar(
-            "SELECT u.id FROM hosted_users u JOIN artifact_access a ON a.review=?
-             LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=u.id
-             LEFT JOIN artifact_grants g ON g.review=a.review AND g.user_id=u.id
-             WHERE u.email=? COLLATE NOCASE AND (m.role IS NOT NULL OR g.role IS NOT NULL) LIMIT 2",
-        )
-        .bind(id)
-        .bind(email)
-        .fetch_all(&mut *conn)
-        .await?;
-        match known.as_slice() {
-            [person] => Some(person.clone()),
-            _ => None,
-        }
-    };
+    }
     let token = secret();
     let invitation = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO access_invitations(id,digest,review,email,bound_user,role,expires_at) VALUES(?,?,?,?,?,?,unixepoch()+604800)")
-        .bind(&invitation).bind(digest(&token)).bind(id).bind(email).bind(bound_user).bind(input.role.name()).execute(&mut *conn).await?;
+        .bind(&invitation).bind(digest(&token)).bind(id).bind(email).bind(&input.user_id).bind(input.role.name()).execute(&mut *conn).await?;
     audit(conn, p, id, "invite", &invitation).await?;
     Ok(token)
 }

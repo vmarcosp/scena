@@ -245,7 +245,8 @@ mod tests {
                  artifact TEXT, digest TEXT, html BLOB, PRIMARY KEY (artifact, digest)
              );
              INSERT INTO registrations VALUES ('artifact', 'review', 'a', 'Approved title');
-             INSERT INTO revisions VALUES ('artifact', 'a', X'41'), ('artifact', 'b', X'42');",
+             INSERT INTO revisions VALUES ('artifact', 'a', X'41'), ('artifact', 'b', X'42'),
+                                          ('artifact', 'c', X'43');",
         )
         .execute(&db)
         .await
@@ -273,10 +274,26 @@ mod tests {
         assert!(!same.created);
         tx.commit().await.unwrap();
 
-        sqlx::query("UPDATE registrations SET revision = 'b', title = 'Internal title'")
-            .execute(&db)
-            .await
-            .unwrap();
+        for (revision, title) in [("b", "Reviewed title"), ("c", "Internal title")] {
+            sqlx::query("UPDATE registrations SET revision = ?, title = ?")
+                .bind(revision)
+                .bind(title)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert!(
+            pin(&mut tx, "review", "b", "Reviewed title")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            current(&mut tx, "review").await.unwrap().unwrap().id,
+            public.id
+        );
+        tx.commit().await.unwrap();
         let id = Uuid::parse_str(&public.id).unwrap();
         let (title, ticket) = issue_ticket(&db, id).await.unwrap().unwrap();
         assert_eq!(title, "Approved title");

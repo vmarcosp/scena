@@ -4,12 +4,13 @@ import { IconButton, PanelFilters, ReviewButton } from '../ui/review-controls'
 import { Person } from './access-person'
 import { RoleSelect, roleDescriptions } from './access-controls'
 import { AddPeople } from './add-people'
-import { changeAccess, createInvitation, HostedError, loadAccess, roleLabels, searchPeople } from './hosted-api'
+import { changeAccess, createInvitation, HostedError, loadAccess, roleLabels } from './hosted-api'
 import type { AccessOverview, Member, Person as Identity, Role } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 
 type View = 'people' | 'requests'
 type Subpage = 'add' | 'invite'
+type PublicationConfirmation = { action: 'publish', revision: string, title: string } | { action: 'withdraw' }
 export function ManageAccess({ account, title, revision, phone, onAccessChanged, onClose }: {
   account: HostedAccount, title: string, revision: string, phone: boolean, onAccessChanged: () => void, onClose: () => void,
 }) {
@@ -31,7 +32,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
   const [actionsFor, setActionsFor] = useState<string>()
   const [removing, setRemoving] = useState<string>()
   const [editingAudience, setEditingAudience] = useState(false)
-  const [confirmPublication, setConfirmPublication] = useState<'publish' | 'withdraw'>()
+  const [confirmPublication, setConfirmPublication] = useState<PublicationConfirmation>()
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -94,7 +95,8 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
     if (copying) copyField.current?.focus()
   }, [copying])
 
-  async function mutate(operation: () => Promise<void>, feedback: string, done?: () => void) {
+  async function mutate(operation: () => Promise<void>, feedback: string, done?: () => void,
+    failure?: (error: unknown) => string | undefined) {
     if (mutating.current) return
     mutating.current = true
     loadingVersion.current++
@@ -109,7 +111,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
       await reload()
     } catch (error) {
       handleError(error)
-      setError('Could not update access. Try again.')
+      setError(failure?.(error) ?? 'Could not update access. Try again.')
     } finally {
       mutating.current = false
       setBusy(false)
@@ -166,12 +168,23 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
     }
   }
 
-  function publish(action: 'publish' | 'withdraw') {
-    void mutate(() => changeAccess('/publication', session, action === 'publish' ? { revision, title } : undefined,
-      action === 'publish' ? 'POST' : 'DELETE'), action === 'publish' ? 'Revision published.' : 'Public link withdrawn.', () => {
-      setConfirmPublication(undefined)
-      setCopying(undefined)
-    })
+  function publish(confirmation: PublicationConfirmation) {
+    const publishing = confirmation.action === 'publish'
+    void mutate(
+      () => publishing
+        ? changeAccess('/publication', session, { revision: confirmation.revision, title: confirmation.title })
+        : changeAccess('/publication', session, undefined, 'DELETE'),
+      publishing ? 'Revision published.' : 'Public link withdrawn.',
+      () => {
+        setConfirmPublication(undefined)
+        setCopying(undefined)
+      }, error => {
+        if (!publishing || !(error instanceof HostedError) || error.status !== 409) return
+        setConfirmPublication(undefined)
+        onAccessChanged()
+        return 'The review changed. Review the latest revision before publishing it.'
+      },
+    )
   }
 
   const audience = overview?.audience
@@ -234,10 +247,8 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
         if (busy) return
         const email = inviting.trim()
         void mutate(async () => {
-          const registered = overview?.people.find(person => person.email?.toLowerCase() === email.toLowerCase())
-          const known = invitedPerson ?? registered ?? (await searchPeople(email))
-            .find(person => person.email?.toLowerCase() === email.toLowerCase())
-          const url = await createInvitation(session, { email, user_id: known?.id }, role)
+          const invitee = invitedPerson ? { email, user_id: invitedPerson.id } : { email }
+          const url = await createInvitation(session, invitee, role)
           closeSubpage()
           void copyLink(url, 'Invitation link', true)
         }, 'Invitation created.')
@@ -338,13 +349,14 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
             ? `Published revision ${overview.publication.revision.slice(0, 8)}`
             : 'Share one approved revision with anyone who has the link.'}</p>
           {confirmPublication ? <>
-            <p>{confirmPublication === 'publish'
-              ? 'Anyone with the public link can open this revision.'
-              : 'The public link will stop opening this revision.'}</p>
+            {confirmPublication.action === 'publish' ? <>
+              <p>Anyone with the public link can open this revision.</p>
+              <p className="break-words"><strong>{confirmPublication.title}</strong> · Revision {confirmPublication.revision}</p>
+            </> : <p>The public link will stop opening this revision.</p>}
             <div className="access-actions">
               <ReviewButton onClick={() => setConfirmPublication(undefined)}>Cancel</ReviewButton>
               <ReviewButton primary disabled={busy} onClick={() => publish(confirmPublication)}>
-                {confirmPublication === 'publish' ? 'Publish revision' : 'Withdraw public link'}
+                {confirmPublication.action === 'publish' ? 'Publish revision' : 'Withdraw public link'}
               </ReviewButton>
             </div>
           </> : <div className="access-actions">
@@ -352,14 +364,16 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
               if (overview.publication) void copyLink(overview.publication.url, 'Public link')
             }}>Copy public link</ReviewButton>}
             {(overview.publication?.revision !== revision || overview.publication?.title !== title) &&
-              <ReviewButton onClick={() => setConfirmPublication('publish')}>Publish current revision</ReviewButton>}
-            {overview.publication && <ReviewButton onClick={() => setConfirmPublication('withdraw')}>Withdraw</ReviewButton>}
+              <ReviewButton onClick={() => setConfirmPublication({ action: 'publish', revision, title })}>
+                Publish current revision
+              </ReviewButton>}
+            {overview.publication && <ReviewButton onClick={() => setConfirmPublication({ action: 'withdraw' })}>Withdraw</ReviewButton>}
           </div>}
         </section>}
       </>}
       {!subpage && overview && tab === 'requests' && (requests.length ? <ul className="access-requests">
         {requests.map(request => {
-          const role = requestRoles[request.id] ?? 'commenter'
+          const role = requestRoles[request.id] ?? request.invited_role ?? 'commenter'
           return <li key={request.id}>
             <Person person={request.person} />
             {request.message && <p className="access-note">{request.message}</p>}

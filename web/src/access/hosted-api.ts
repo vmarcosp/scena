@@ -11,7 +11,7 @@ export type Audience = 'specific' | 'organization'
 export type OrganizationRole = Exclude<Role, 'editor'>
 export type Capabilities = { comment: boolean, edit: boolean, manage_access: boolean }
 export type Member = Person & { role: Role | null, manage_access: boolean, inherited_role?: OrganizationRole | null }
-export type AccessRequest = { id: string, person: Person, message?: string | null }
+export type AccessRequest = { id: string, person: Person, message?: string | null, invited_role?: Role | null }
 export type Invitation = { id: string, email: string, role: Role }
 export type Publication = { url: string, revision: string, title: string }
 export type RequestStatus = 'none' | 'pending' | 'approved' | 'declined' | 'revoked'
@@ -61,7 +61,8 @@ function validMember(value: unknown): value is Member {
 }
 function validAccessRequest(value: unknown): value is AccessRequest {
   return isRecord(value) && typeof value.id === 'string' && validPerson(value.person) &&
-    (value.message == null || typeof value.message === 'string')
+    (value.message == null || typeof value.message === 'string') &&
+    (value.invited_role == null || validRole(value.invited_role))
 }
 function validInvitation(value: unknown): value is Invitation {
   return isRecord(value) && typeof value.id === 'string' && typeof value.email === 'string' && validRole(value.role)

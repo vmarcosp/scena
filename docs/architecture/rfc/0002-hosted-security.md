@@ -29,8 +29,9 @@ callback. [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) ·
 [Google web flow](https://developers.google.com/identity/protocols/oauth2/web-server).
 
 Identify a provider account by `(issuer, subject)` and map it to a stable
-Scena user ID. Require a verified address before using email for invitation
-binding. Matching email cannot merge accounts or grant organization membership.
+Scena user ID. Bind an invitation to a user ID only when the manager selects
+that identity. A recipient of an email-only invitation needs a verified address
+and manager approval. Matching email cannot merge accounts or grant organization membership.
 Use a local one-time bootstrap credential to bind the first instance admin.
 Consume it and record the assignment in one transaction.
 

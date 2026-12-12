@@ -135,8 +135,9 @@ curl -fsS "$PREVIEW/healthz"
 
 5. Open the printed review URL. In **Manage access**, grant a member Viewer,
    Commenter, or Editor. For an external reviewer, create an invitation
-   or share the review URL so they can request access. Confirm an unknown
-   invitee's identity before approving their request.
+   or share the review URL so they can request access. If you type an email
+   address, the recipient signs in with a verified address and waits for
+   approval. Confirm their identity and role in **Requests**.
 6. In a separate browser profile, sign in as the reviewer. Open the
    review, submit a comment with Commenter access, and verify it appears
    in the owner's Inbox. Remove the reviewer's grant and verify the
@@ -145,7 +146,9 @@ curl -fsS "$PREVIEW/healthz"
 Only an editor can publish a new internal revision. Manage access is a
 separate capability. To share the current revision publicly, use the
 public controls in **Manage access**. The public link exposes the pinned
-HTML and title. A later internal revision leaves that link pinned.
+HTML and title shown in the confirmation. If the review changes while the
+confirmation is open, review the current revision before publishing again.
+A later internal revision leaves an existing public link pinned.
 Withdraw it to stop new public responses.
 
 ## Use the CLI from another machine
