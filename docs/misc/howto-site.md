@@ -51,13 +51,12 @@ Check a direct link to `/docs/quickstart/`, open search, then download an exampl
 
 The Worker serves static files from `site/dist/`. Keep the repository checkout intact because Astro also reads `docs/` and `CHANGELOG.md`.
 
-Run these commands from the repository root to check the build before deploying.
+Start at the repository root. The test suite ends with a Wrangler dry run that checks the deployment configuration without uploading files.
 
 ```sh
 cd site
 npm ci
 npm test
-npx wrangler deploy --dry-run
 npx wrangler dev --local
 ```
 
