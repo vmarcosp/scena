@@ -1,524 +1,135 @@
-<header class="cover" id="experiment" data-scena-anchor>
-  <h1>Self-hosting <em>Scena.</em></h1>
+<header class="cover">
+  <div>
+    <div class="eyebrow">Scena &nbsp; / &nbsp; A guide to self-hosting</div>
+    <h1>A home for<br />your <em>reviews.</em></h1>
+    <p>
+      Publish a proposal, close your laptop and let a teammate review it
+      tomorrow. What keeps the link working?
+    </p>
+  </div>
+  <img
+    width="540"
+    height="338"
+    src="/assets/hosting.svg"
+    alt="An engraved lighthouse on a small island, with the sun behind it."
+  />
+</header>
+
+<section id="experiment" data-scena-anchor>
+  <div class="chapter"><span>01</span> Try the connection</div>
+  <h2>Close your laptop.</h2>
   <p>
-    You published an HTML proposal. Can Mia still comment after you close your
-    laptop? Try both switches.
+    Imagine you’ve published <strong>proposal.html</strong>. Switch each machine
+    on or off to see what your teammate can still do.
   </p>
-  <div class="scene">
-    <svg
-      viewBox="0 0 1080 240"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2.5"
-      stroke-linejoin="round"
-      stroke-linecap="round"
-    >
-      <defs>
-        <pattern
-          id="etch"
-          width="4"
-          height="4"
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(36)"
-        >
-          <path d="M0 0v4" stroke-width="1.5" />
-        </pattern>
-        <pattern id="sun" width="6" height="5" patternUnits="userSpaceOnUse">
-          <path
-            d="M0 2h6"
-            stroke="#c75829"
-            stroke-width="3"
-            stroke-linecap="butt"
-          />
-        </pattern>
-        <g id="rack">
-          <rect width="182" height="39" rx="8" fill="#603522" />
-          <rect width="182" height="34" rx="7" fill="#fff8ec" />
-          <circle cx="18" cy="17" r="5" class="lamp" />
-          <path
-            d="M36 14h42m-42 6h27M126 12v10m8-10v10m8-10v10m8-10v10m8-10v10m8-10v10"
-          />
+  <div class="circuit">
+    <div>
+      <svg viewBox="0 0 100 72" aria-hidden="true">
+        <g class="lid">
+          <rect x="14" y="6" width="72" height="48" rx="3" />
+          <path d="m41 24-7 6 7 6m18-12 7 6-7 6m-6-16-6 20" />
         </g>
-        <g id="ground" stroke-width="1.4">
-          <path
-            d="M-135 0h270m-248 5h46m6 0h142m6 0h28m-200 5h76m5 0h25m10 0h45"
-          />
+        <path d="M7 54h86l-7 6H14z" />
+      </svg>
+      <strong>Your laptop</strong>
+      <button id="laptop" aria-pressed="true" aria-label="Laptop power">
+        On
+      </button>
+    </div>
+    <div>
+      <svg viewBox="0 0 100 72" aria-hidden="true">
+        <path d="M16 7h68v24H16zM16 37h68v24H16zM26 19h26M26 49h26" />
+        <g class="lamps">
+          <circle cx="73" cy="19" r="3" />
+          <circle cx="73" cy="49" r="3" />
         </g>
-        <g id="spark" fill="currentColor" stroke="none">
-          <path d="M0-12Q1 0 8 0Q1 0 0 12Q-1 0-8 0Q-1 0 0-12" />
-        </g>
-      </defs>
-      <g class="silk" stroke-width="1" stroke="#b34a1d">
-        <g class="outbound"></g>
-        <g class="inbound" transform="translate(1080 0) scale(-1 1)"></g>
-      </g>
-      <g class="flow" stroke="#b34a1d" stroke-dasharray="2 9" stroke-width="3">
-        <path class="outbound" d="M273 126Q370 9 488 100" />
-        <path d="M602 100Q711 9 803 126" />
-      </g>
-      <g class="machines">
-        <g class="computer">
-          <use href="#ground" x="180" y="200" />
-          <g class="lid">
-            <rect
-              x="80"
-              y="60"
-              width="200"
-              height="129"
-              rx="9"
-              fill="#5c3525"
-            />
-            <rect
-              x="87"
-              y="67"
-              width="186"
-              height="116"
-              rx="4"
-              fill="#fff8ec"
-            />
-            <image
-              href="/assets/hosting.svg"
-              x="91"
-              y="69"
-              width="178"
-              height="111"
-            />
-            <path d="M66 51l-14-13m29 6-5-18M58 65l-19-5" stroke="#ac4923" />
-          </g>
-          <path d="M61 186h238l-11 14H72z" fill="#f1cfab" />
-          <path d="M61 186h238l-11 14H72z" fill="url(#etch)" />
-          <path d="M152 186h56l-6 6h-44z" fill="currentColor" />
-        </g>
-        <g class="host">
-          <circle cx="540" cy="113" r="109" fill="url(#sun)" stroke="none" />
-          <g class="stack">
-            <path
-              d="M449 115l22-48q2-5 11-5h116q9 0 11 5l22 48z"
-              fill="#ffedcf"
-            />
-            <path
-              d="M460 108l17-40h126l17 40z"
-              fill="url(#etch)"
-              stroke="none"
-            />
-            <use href="#rack" x="449" y="110" />
-            <use href="#rack" x="449" y="153" />
-            <image
-              href="/assets/light.svg"
-              x="485"
-              y="73"
-              width="110"
-              height="28"
-            />
-            <path d="M464 192h28v8h-28zm124 0h28v8h-28z" fill="currentColor" />
-          </g>
-          <use href="#ground" x="540" y="200" />
-          <use href="#spark" x="423" y="37" />
-          <use href="#spark" x="670" y="99" />
-        </g>
-        <g class="screen">
-          <use href="#ground" x="900" y="200" />
-          <rect
-            x="799"
-            y="56"
-            width="207"
-            height="144"
-            rx="8"
-            fill="url(#etch)"
-          />
-          <rect x="794" y="51" width="207" height="143" rx="8" fill="#fff8ec" />
-          <path d="M795 73h205m-195-11h1m8 0h1m8 0h1" stroke-width="4" />
-          <g class="discussion">
-            <image
-              href="/assets/hosting.svg"
-              x="800"
-              y="87"
-              width="131"
-              height="89"
-            />
-            <path
-              d="M931 115h53m-53 10h45m-45 10h49m-49 10h35"
-              stroke-width="2"
-            />
-            <g class="bubble">
-              <path
-                d="M930 30h76q8 0 8 8v43q0 8-8 8h-52l-20 15V89h-4q-8 0-8-8V38q0-8 8-8z"
-                fill="#b7481d"
-              />
-              <path
-                d="M939 49h56m-56 11h56m-56 11h32"
-                stroke="#ffedcf"
-                stroke-width="4"
-              />
-            </g>
-          </g>
-          <path
-            class="offline"
-            d="M877 113l40 40m0-40-40 40"
-            stroke-width="5"
-          />
-          <use href="#spark" x="771" y="52" />
-          <use href="#spark" x="1040" y="96" />
-        </g>
-      </g>
-    </svg>
-    <div class="switches">
-      <div>
-        Your laptop<button
-          id="laptop"
-          aria-pressed="true"
-          aria-label="Laptop power"
-        >
-          On
-        </button>
-      </div>
-      <div>
-        Scena server<button
-          id="server"
-          aria-pressed="true"
-          aria-label="Server power"
-        >
-          On
-        </button>
-      </div>
-      <div>Mia’s browser<span id="access">Can review</span></div>
+      </svg>
+      <strong>Scena server</strong>
+      <button id="server" aria-pressed="true" aria-label="Server power">
+        On
+      </button>
+    </div>
+    <div>
+      <svg viewBox="0 0 100 72" aria-hidden="true">
+        <path d="M14 7h72v54H14zM14 19h72M20 13h1m5 0h1m5 0h1" />
+        <path class="message" d="M33 28h34v17H50l-8 7v-7h-9zM42 36h16" />
+        <path class="offline" d="M43 33l14 14m0-14L43 47" />
+      </svg>
+      <strong>Teammate</strong>
+      <span id="access">Can review</span>
     </div>
   </div>
   <div class="result" role="status">
     <h3>Two copies, one shared link.</h3>
     <p>
-      You keep the editable file. Mia opens the copy on your server, where Scena
-      saves the discussion.
+      You keep the editable file. Scena stores the published copy and the
+      discussion on the server. Your teammate opens that copy.
     </p>
   </div>
-  <button class="primary next" id="start">Try self-hosting</button>
-</header>
+</section>
 
-<section id="tour" aria-label="Self-hosting simulation">
-  <div class="tools">
-    <span
-      ><img src="/assets/icon.svg" width="23" height="20" alt="Scena" />
-      Interactive guide</span
-    >
-    <button id="reset">Start over</button>
-  </div>
-  <nav aria-label="Guide steps" id="steps">
-    <button aria-current="step">Host</button><button>Routing</button
-    ><button>Sign in</button><button>Create</button><button>Share</button
-    ><button>Review</button>
-  </nav>
-  <p class="fine">
-    You’re using a simulation. Jump to any step with sample data. No account or
-    server required.
+<section id="origins" data-scena-anchor>
+  <div class="chapter"><span>02</span> Behind the link</div>
+  <h2>Two addresses. One server.</h2>
+  <p>
+    Point two HTTPS names at the same server. A reverse proxy, such as Caddy,
+    forwards each request with its original hostname.
   </p>
-  <section class="spread" id="path" data-scena-anchor>
+  <dl>
     <div>
-      <h2>Where will Scena <em>run?</em></h2>
-      <p>
-        Choose where to run one Scena process. Give it persistent storage so a
-        restart keeps accounts, revisions and comments.
-      </p>
-      <p>Scena stores them in SQLite. Keep a backup on another machine.</p>
+      <dt>reviews.example.org</dt>
+      <dd>
+        Your teammate signs in here. Scena checks access and saves comments.
+      </dd>
     </div>
-    <div class="work">
-      <div class="choices" role="group" aria-label="Choose a deployment">
-        <button aria-pressed="true" data-host="compose">
-          <svg viewBox="0 0 60 48">
-            <path
-              d="M6 16l7-11h34l7 11v26H6zm0 0h48M6 29h48M12 22h12M12 35h12m19-13h3m-3 13h3"
-            /></svg
-          >Compose
-        </button>
-        <button aria-pressed="false" data-host="portainer">
-          <svg viewBox="0 0 60 48">
-            <path
-              d="M5 6h50v36H5zM5 15h50M11 10h1m5 0h1M17 15v27m6-21h25v6H23zm0 12h17"
-            /></svg
-          >Portainer
-        </button>
-        <button aria-pressed="false" data-host="fly">
-          <svg viewBox="0 0 60 48">
-            <path
-              d="M16 38C0 38 1 17 14 17 17 3 39 1 43 19 59 16 61 38 46 38zM30 32V16m-7 7 7-7 7 7"
-            /></svg
-          >Fly.io
-        </button>
-      </div>
-      <div id="recipe" aria-live="polite">
-        <h3>A Docker host you manage</h3>
-        <p>
-          Run Compose on a home server or VPS. Choose Caddy for HTTPS or use
-          your existing reverse proxy.
-        </p>
-        <code>scena hosted setup --target compose</code>
-      </div>
-      <button class="primary next" data-next>Connect two addresses</button>
+    <div>
+      <dt>preview.example.org</dt>
+      <dd>
+        The browser opens the HTML in an isolated frame here. This address can’t
+        serve the app’s private API.
+      </dd>
     </div>
-  </section>
+  </dl>
+  <p>
+    Keep one Scena process running. Mount a persistent volume at
+    <code>/data</code> for the SQLite database. It holds revisions, accounts and
+    threads. Keep a backup on another machine.
+  </p>
+</section>
 
-  <section class="spread" hidden id="origins" data-scena-anchor>
-    <div>
-      <h2>Why <em>two</em> addresses?</h2>
-      <p>
-        One link opens the review. The browser loads the interactive HTML in an
-        isolated frame with its own address.
-      </p>
-      <p>
-        Point both names at your HTTPS proxy. It forwards each request with the
-        original hostname. Select a name to trace its route.
-      </p>
-    </div>
-    <div class="work">
-      <div id="routing" data-route="app">
-        <div class="routes" role="group" aria-label="Trace a request">
-          <button aria-pressed="true" data-route="app">
-            Review app<small>reviews.example.org</small>
-          </button>
-          <button aria-pressed="false" data-route="preview">
-            HTML preview<small>preview.example.org</small>
-          </button>
-        </div>
-        <svg viewBox="0 0 480 142" aria-hidden="true">
-          <path class="app" d="M120 0v25q0 16 16 16h88q16 0 16 16v33" />
-          <path class="preview" d="M360 0v25q0 16-16 16h-88q-16 0-16 16v33" />
-          <rect x="155" y="84" width="170" height="43" rx="7" />
-          <circle cx="174" cy="106" r="5" class="lamp" />
-          <image
-            href="/assets/light.svg"
-            x="192"
-            y="93"
-            width="108"
-            height="26"
-          />
-        </svg>
-        <p role="status">
-          Scena checks who signed in, enforces access and saves Mia’s comments
-          on the app host.
-        </p>
-      </div>
-      <button class="primary next" data-next>Choose a sign-in provider</button>
-    </div>
-  </section>
-
-  <section class="spread" hidden id="identity" data-scena-anchor>
-    <div>
-      <h2>Who can <em>sign in?</em></h2>
-      <p>
-        Choose Google or your team’s OpenID Connect (OIDC) provider. Register
-        this callback with the provider.
-      </p>
-      <code id="callback"></code>
-      <p id="issuer"></p>
-      <details>
-        <summary>How do I start the server?</summary>
-        <p>
-          Save the client secret in the private file the wizard names. Keep it
-          out of chat.
-        </p>
-        <p id="deploy"></p>
-        <p>Run this check from a reviewer’s network.</p>
-        <code
-          >scena hosted doctor --public-url https://reviews.example.org
-          --preview-origin https://preview.example.org</code
-        >
-      </details>
-    </div>
-    <div class="work">
-      <div class="choices" role="group" aria-label="Single sign-on provider">
-        <button data-sso="google" aria-pressed="true">Google</button>
-        <button data-sso="local" aria-pressed="false">Company SSO</button>
-      </div>
-      <div class="window">
-        <div class="bar">reviews.example.org</div>
-        <div class="login">
-          <img src="/assets/light.svg" width="135" alt="Scena" />
-          <div id="signin">
-            <p>Sign in as Alex, the server operator.</p>
-            <button class="primary" id="login">Continue with Google</button>
-          </div>
-          <div id="bootstrap" hidden>
-            <h3>Welcome, Alex.</h3>
-            <p>
-              On a new server, get a one-time code from the server console.
-              Enter it at <b>/auth/bootstrap</b> to claim the first admin
-              account.
-            </p>
-            <code id="claim"></code>
-            <button class="primary" id="connect">
-              Claim admin and connect CLI
-            </button>
-          </div>
-          <div id="connected" hidden>
-            <h3>Alex signed in</h3>
-            <p>
-              Sign in from your terminal. Use your account ID to create Harbor,
-              then add Mia as a member.
-            </p>
-            <code
-              >export SCENA_REMOTE=https://reviews.example.org<br />scena auth
-              login<br />scena auth status<br />scena org create Harbor --owner
-              "$USER_ID"<br />scena org set-member "$ORG_ID" "$MIA_ID" --role
-              member</code
-            >
-            <button class="primary next" data-next>Make a proposal</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="spread" hidden id="create" data-scena-anchor>
-    <div>
-      <h2>Catch the <em>last ferry.</em></h2>
-      <p>
-        The museum closes at 6 pm. It takes 20 minutes to walk to the pier. Ask
-        your coding agent for a proposal and try a departure time.
-      </p>
-      <p>
-        Your agent writes a standalone HTML file on your laptop. You decide
-        which version to publish.
-      </p>
-    </div>
-    <div class="work">
-      <div class="terminal">
-        <code
-          >/scena --taste paper Make a ferry timetable. Show how many minutes we
-          have to spare.</code
-        >
-        <button id="generate">Create artifact</button>
-      </div>
-      <div id="local" hidden>
-        <div class="window">
-          <div class="bar">Local &nbsp; / &nbsp; ferry.html</div>
-          <div class="ticket"></div>
-        </div>
-        <code>scena publish ./ferry.html --organization "$ORG_ID"</code>
-        <button class="primary next" id="publish">Publish to Harbor</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="spread" hidden id="share" data-scena-anchor>
-    <div>
-      <h2>Give Mia <em>access.</em></h2>
-      <p>
-        The server now holds a copy of ferry.html. Alex shares the review link
-        with Mia. Signing in tells Scena who she is. Her role determines what
-        she can do.
-      </p>
-      <p>Try Viewer first. Then give her permission to leave a comment.</p>
-    </div>
-    <div class="work">
-      <div class="window">
-        <div class="bar">Harbor &nbsp; / &nbsp; ferry.html</div>
-        <div class="invite">
-          <h3>Manage access</h3>
-          <p><span class="avatar">M</span> Mia &nbsp; · &nbsp; Harbor member</p>
-          <div class="choices" role="group" aria-label="Mia’s role">
-            <button aria-pressed="true" data-role="Viewer">Viewer</button>
-            <button aria-pressed="false" data-role="Commenter">
-              Commenter
-            </button>
-            <button aria-pressed="false" data-role="Editor">Editor</button>
-          </div>
-          <p role="status" id="rights">
-            Mia can open the proposal and try the timetable.
-          </p>
-          <button class="primary next" data-next>Open as Mia</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="spread" hidden id="review" data-scena-anchor>
-    <div>
-      <h2>Review it <em>together.</em></h2>
-      <p id="instruction"></p>
-      <p>
-        Scena keeps the discussion on your server. Alex can read the thread,
-        edit the local file and publish to the same review ID.
-      </p>
-      <code>scena publish ./ferry.html --review "$REVIEW_ID"</code>
-    </div>
-    <div class="work">
-      <div class="window">
-        <div class="bar">
-          Mia &nbsp; / &nbsp; <span id="role"></span> &nbsp; / &nbsp;
-          <span id="version">Revision 1</span>
-        </div>
-        <div class="ticket"></div>
-        <div class="toolbar">
-          <button id="comment">Comment</button>
-          <button id="pin" hidden>Thread 1</button>
-          <button id="permission" hidden>Manage access as Alex</button>
-        </div>
-        <div hidden id="draft">
-          <label for="message">Comment on <b id="target"></b></label>
-          <textarea id="message" maxlength="500" required rows="2"></textarea>
-          <button type="button" id="cancel">Cancel</button>
-          <button class="primary" id="post">Post comment</button>
-        </div>
-        <div id="thread" hidden>
-          <strong
-            ><span class="avatar">M</span> Mia on <span id="quote"></span
-          ></strong>
-          <p id="body"></p>
-          <button id="revise" class="primary">
-            Publish Alex’s 6:40 pm revision
-          </button>
-          <div id="reply" hidden>
-            <p><b>Alex</b> &nbsp; I added a later sailing. Try 6:40 pm.</p>
-            <button class="primary" id="resolve">Resolve thread</button>
-          </div>
-          <p id="resolved" role="status" hidden>
-            Resolved. The link and discussion stayed with the review.
-          </p>
-        </div>
-      </div>
-    </div>
-  </section>
-  <template id="timetable">
-    <div class="sailing">
-      <div>
-        <h3>Last <em>ferry</em></h3>
-        <p>Museum Pier to North Island</p>
-      </div>
-      <img
-        src="/assets/hosting.svg"
-        width="180"
-        height="113"
-        alt="A lighthouse on North Island"
-      />
-    </div>
-    <div class="choices" role="group" aria-label="Departure time">
-      <button data-time="15" aria-pressed="false">6:15 pm</button>
-      <button data-time="25" aria-pressed="true">6:25 pm</button>
-      <button data-time="40" aria-pressed="false" hidden>6:40 pm</button>
-    </div>
-    <svg
-      class="crossing"
-      viewBox="0 0 420 50"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path stroke="#b89571" d="M8 41h402M18 46h48m12 0h124m40 0h28m12 0h98" />
-      <path
-        d="M2 28h54v5H2zm8 5v8m36-8v8M8 28V11h5v17m31 0V11h5v17M8 17q18 13 41 0"
-      />
-      <g class="boat">
-        <path fill="#bb5126" d="M45 30h69l-11 11H56z" />
-        <path fill="#ffedcf" d="M54 30V18h38l9 12zm13-12V9h20v9zm-8-1V8h5v9" />
-        <path d="M60 24h4m4 0h4m4 0h4m4 0h4m-16-10h9" />
-      </g>
-    </svg>
-    <p class="margin" role="status">You have 5 minutes to spare.</p>
-  </template>
-  <div class="end">
-    <span>Ready for a real server? Install Scena v0.5.0 or later.</span>
-    <span id="manual">scena.marcos.id/docs/deploy/</span>
+<section id="path" data-scena-anchor>
+  <div class="chapter"><span>03</span> Your first deployment</div>
+  <h2>Where will it run?</h2>
+  <div class="choices" role="group" aria-label="Choose a deployment">
+    <button aria-pressed="true">Compose</button
+    ><button aria-pressed="false">Portainer</button
+    ><button aria-pressed="false">Fly.io</button>
   </div>
+  <div id="recipe" aria-live="polite">
+    <h3>A Docker host you manage</h3>
+    <p>
+      Use a home server or VPS. Let Caddy handle HTTPS, or route both names
+      through your existing proxy.
+    </p>
+    <code>scena hosted setup --target compose</code>
+  </div>
+  <ol>
+    <li>
+      Set up DNS for both names. Register the callback shown by the wizard with
+      Google or your OpenID Connect provider.
+    </li>
+    <li>
+      Save the client secret in the private file the wizard names. Follow the
+      generated steps to start the server.
+    </li>
+    <li>
+      Sign in, claim the first administrator account and connect your CLI.
+      Publish a sample and invite a teammate to comment.
+    </li>
+  </ol>
+  <p class="fine">
+    This illustration runs entirely in your browser. The wizard requires a Scena
+    build with <code>hosted setup</code>. Find the guide at
+    scena.marcos.id/docs/deploy/.
+  </p>
 </section>
