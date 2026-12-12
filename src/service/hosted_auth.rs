@@ -1,10 +1,12 @@
 mod oidc;
 
+use super::rate_limit::RateLimit;
+
 use crate::store::{
     Store,
     hosted_auth::{
-        self, BROWSER_TTL, CredentialKind, HostedUser, LOGIN_TTL, Principal, random_token,
-        valid_token,
+        self, BROWSER_TTL, CredentialKind, HostedUser, LOGIN_TTL, PendingLogin, Principal,
+        random_token, valid_token,
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -18,7 +20,7 @@ use axum::{
 };
 use oidc::Provider;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 use url::Url;
@@ -42,6 +44,11 @@ pub(crate) struct HostedAuth {
     shell_csp: HeaderValue,
     preview_csp: HeaderValue,
     providers: Vec<Provider>,
+    browser_starts: RateLimit,
+    cli_starts: RateLimit,
+    cli_authorizations: RateLimit,
+    callbacks: RateLimit,
+    cli_exchanges: RateLimit,
 }
 
 impl HostedAuth {
@@ -82,6 +89,11 @@ impl HostedAuth {
             preview_authority: authority(&preview),
             app_origin,
             preview_origin,
+            browser_starts: RateLimit::new(12, Duration::from_secs(1)),
+            cli_starts: RateLimit::new(8, Duration::from_secs(1)),
+            cli_authorizations: RateLimit::new(8, Duration::from_secs(1)),
+            callbacks: RateLimit::new(24, Duration::from_secs(1)),
+            cli_exchanges: RateLimit::new(16, Duration::from_secs(1)),
         })
     }
 
@@ -235,8 +247,11 @@ pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
         .route("/assets/{name}", get(super::asset))
         .route("/", get(shell))
         .route("/reviews/{id}", get(shell))
-        .route("/auth/login/{provider}", get(browser_start))
-        .route("/auth/callback/{provider}", get(callback))
+        .route(
+            "/auth/login/{provider}",
+            get(browser_start).head(reject_head),
+        )
+        .route("/auth/callback/{provider}", get(callback).head(reject_head))
         .route(
             "/auth/bootstrap",
             get(bootstrap_page).post(bootstrap_submit),
@@ -249,6 +264,49 @@ pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
         .route("/api/auth/cli/exchange", post(cli_exchange))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(app)
+}
+
+async fn reject_head() -> StatusCode {
+    StatusCode::METHOD_NOT_ALLOWED
+}
+
+enum LoginError {
+    Status(StatusCode),
+    RateLimited(i64),
+}
+
+impl From<StatusCode> for LoginError {
+    fn from(status: StatusCode) -> Self {
+        Self::Status(status)
+    }
+}
+
+impl IntoResponse for LoginError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Status(status) => status.into_response(),
+            Self::RateLimited(retry_after) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(header::RETRY_AFTER, retry_after.to_string())],
+                "Try signing in again shortly.",
+            )
+                .into_response(),
+        }
+    }
+}
+
+fn check_rate(rate: &RateLimit) -> Result<(), LoginError> {
+    if !rate.allow() {
+        return Err(LoginError::RateLimited(1));
+    }
+    Ok(())
+}
+
+fn accept_pending<T>(result: PendingLogin<T>) -> Result<T, LoginError> {
+    match result {
+        PendingLogin::Created(value) => Ok(value),
+        PendingLogin::AtCapacity { retry_after } => Err(LoginError::RateLimited(retry_after)),
+    }
 }
 
 async fn admission(State(app): State<Arc<HostedAuth>>, request: Request, next: Next) -> Response {
@@ -441,7 +499,8 @@ async fn browser_start(
     State(app): State<Arc<HostedAuth>>,
     Path(provider): Path<String>,
     Query(path): Query<ReturnPath>,
-) -> Result<Response, StatusCode> {
+) -> Result<Response, LoginError> {
+    check_rate(&app.browser_starts)?;
     start_login(
         &app,
         &provider,
@@ -456,14 +515,16 @@ async fn start_login(
     id: &str,
     return_to: String,
     cli_flow: Option<String>,
-) -> Result<Response, StatusCode> {
+) -> Result<Response, LoginError> {
     let provider = app.provider(id).ok_or(StatusCode::NOT_FOUND)?;
     let browser = random_token().map_err(internal)?;
     let (url, state, login) = provider.authorize(return_to, cli_flow).await;
-    app.store
+    let stored = app
+        .store
         .create_oidc_login(state.secret(), &browser, id, &login)
         .await
         .map_err(internal)?;
+    accept_pending(stored)?;
     let mut response = Redirect::to(url.as_str()).into_response();
     set_cookie(&mut response, LOGIN_COOKIE, &browser, LOGIN_TTL);
     Ok(response)
@@ -483,6 +544,9 @@ async fn callback(
     Query(callback): Query<ProviderCallback>,
     headers: HeaderMap,
 ) -> Response {
+    if let Err(error) = check_rate(&app.callbacks) {
+        return error.into_response();
+    }
     match finish_login(&app, &id, callback, &headers).await {
         Ok(mut response) => {
             set_cookie(&mut response, LOGIN_COOKIE, "", 0);
@@ -709,19 +773,22 @@ async fn cli_start(
     State(app): State<Arc<HostedAuth>>,
     headers: HeaderMap,
     Json(input): Json<CliStart>,
-) -> Result<Json<CliStartResult>, StatusCode> {
+) -> Result<Json<CliStartResult>, LoginError> {
     if headers.contains_key(header::ORIGIN)
         || !valid_token(&input.challenge)
         || loopback_callback(&input.callback).is_none()
     {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(StatusCode::BAD_REQUEST.into());
     }
-    let flow = app
+    check_rate(&app.cli_starts)?;
+    let stored = app
         .store
         .create_cli_login(&input.callback, &input.challenge)
         .await
         .map_err(internal)?;
-    Ok(Json(CliStartResult { flow }))
+    Ok(Json(CliStartResult {
+        flow: accept_pending(stored)?,
+    }))
 }
 
 async fn cli_page(
@@ -780,15 +847,16 @@ async fn cli_authorize(
     Path(flow): Path<String>,
     headers: HeaderMap,
     Form(form): Form<CliAuthForm>,
-) -> Result<Response, StatusCode> {
+) -> Result<Response, LoginError> {
     if !app.same_origin(&headers)
         || !cookie(&headers, CLI_COOKIE).is_some_and(|expected| constant_eq(expected, &form.csrf))
     {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(StatusCode::FORBIDDEN.into());
     }
     if !valid_token(&flow) || !app.store.cli_login_pending(&flow).await.map_err(internal)? {
-        return Err(StatusCode::NOT_FOUND);
+        return Err(StatusCode::NOT_FOUND.into());
     }
+    check_rate(&app.cli_authorizations)?;
     let mut response = start_login(
         &app,
         &form.provider,
@@ -816,14 +884,15 @@ async fn cli_exchange(
     State(app): State<Arc<HostedAuth>>,
     headers: HeaderMap,
     Json(input): Json<CliExchange>,
-) -> Result<Json<CliCredential>, StatusCode> {
+) -> Result<Json<CliCredential>, LoginError> {
     if headers.contains_key(header::ORIGIN)
         || ![&input.flow, &input.code, &input.verifier]
             .into_iter()
             .all(|value| valid_token(value))
     {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(StatusCode::BAD_REQUEST.into());
     }
+    check_rate(&app.cli_exchanges)?;
     let token = app
         .store
         .exchange_cli_login(&input.flow, &input.code, &input.verifier)

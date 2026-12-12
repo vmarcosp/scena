@@ -193,15 +193,13 @@ impl AuthRemote {
         let code = result
             .context("CLI sign-in timed out")?
             .context("CLI sign-in closed")?;
-        let Credential { token } = self
+        let response = self
             .client
             .post(format!("{}/api/auth/cli/exchange", self.origin))
             .json(&json!({ "flow": flow, "code": code, "verifier": verifier }))
             .send()
-            .await?
-            .error_for_status()?
-            .json()
             .await?;
+        let Credential { token } = login_response(response)?.json().await?;
         ensure!(
             valid_token(&token),
             "instance returned an invalid CLI credential"
@@ -270,6 +268,19 @@ impl AuthRemote {
         );
         Ok(())
     }
+}
+
+fn login_response(response: reqwest::Response) -> Result<reqwest::Response> {
+    if response.status() == StatusCode::TOO_MANY_REQUESTS
+        && let Some(seconds) = response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+    {
+        anyhow::bail!("hosted sign-in is busy; retry after {seconds} seconds");
+    }
+    Ok(response.error_for_status()?)
 }
 
 struct Loopback {

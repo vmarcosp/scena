@@ -10,6 +10,13 @@ fn identity(issuer: &str, subject: &str) -> Identity {
     }
 }
 
+fn created<T>(result: PendingLogin<T>) -> T {
+    match result {
+        PendingLogin::Created(value) => value,
+        PendingLogin::AtCapacity { .. } => panic!("the test login is within capacity"),
+    }
+}
+
 async fn sign_in(store: &Store, issuer: &str, subject: &str) -> (String, Principal) {
     let credential = store
         .complete_oidc_login(identity(issuer, subject), None, None)
@@ -138,10 +145,12 @@ async fn cli_handoff_and_restore_revoke_all_credentials() {
     let (browser_token, browser) = sign_in(&store, "https://issuer.test", "subject").await;
     let callback = "http://127.0.0.1:8123/auth/callback";
     let verifier = random_token().unwrap();
-    let flow = store
-        .create_cli_login(callback, &cli_challenge(&verifier))
-        .await
-        .unwrap();
+    let flow = created(
+        store
+            .create_cli_login(callback, &cli_challenge(&verifier))
+            .await
+            .unwrap(),
+    );
     let completion = store
         .complete_oidc_login(
             identity("https://issuer.test", "subject"),
@@ -210,10 +219,12 @@ async fn cli_handoff_and_restore_revoke_all_credentials() {
             .is_some()
     );
     let bootstrap = store.issue_bootstrap().await.unwrap();
-    let retained_flow = store
-        .create_cli_login(callback, &cli_challenge(&verifier))
-        .await
-        .unwrap();
+    let retained_flow = created(
+        store
+            .create_cli_login(callback, &cli_challenge(&verifier))
+            .await
+            .unwrap(),
+    );
     backup(&data, &version).await.unwrap();
     let active = lock_volume(&data, false).unwrap();
     assert!(restore(&data, &version).await.is_err());
@@ -327,4 +338,74 @@ async fn trusted_upgrade_preserves_revision_bytes_and_discussion() {
         restored.lookup(&review, &thread.thread).await.unwrap(),
         expected_thread
     );
+}
+
+#[tokio::test]
+async fn pending_login_caps_are_atomic_across_store_connections() {
+    let directory = tempfile::tempdir().unwrap();
+    init(directory.path()).await.unwrap();
+    let store = Store::open_protected(directory.path()).await.unwrap();
+    let other = Store::open_protected(directory.path()).await.unwrap();
+    let login = Login {
+        nonce: "nonce".to_owned(),
+        verifier: "verifier".to_owned(),
+        return_to: "/".to_owned(),
+        cli_flow: None,
+    };
+    sqlx::query("WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < ?)
+        INSERT INTO hosted_oidc_login(state_digest,browser_digest,provider,nonce,verifier,return_to,expires_at)
+        SELECT 'state-' || n, 'browser', 'local', 'n', 'v', '/', unixepoch() + 300 FROM sequence")
+        .bind(MAX_PENDING_OIDC - 1).execute(store.pool()).await.unwrap();
+    sqlx::query(
+        "WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < ?)
+        INSERT INTO hosted_cli_login(id,callback,challenge,expires_at)
+        SELECT 'flow-' || n, 'callback', 'challenge', unixepoch() + 300 FROM sequence",
+    )
+    .bind(MAX_PENDING_CLI - 1)
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let (a, b) = tokio::join!(
+        store.create_oidc_login("a", "browser", "local", &login),
+        other.create_oidc_login("b", "browser", "local", &login)
+    );
+    assert_one_created(a.unwrap(), b.unwrap());
+    let (a, b) = tokio::join!(
+        store.create_cli_login("callback", "challenge"),
+        other.create_cli_login("callback", "challenge")
+    );
+    assert_one_created(a.unwrap(), b.unwrap());
+
+    sqlx::query(
+        "UPDATE hosted_oidc_login SET expires_at = unixepoch() WHERE state_digest = 'state-1'",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE hosted_cli_login SET expires_at = unixepoch() WHERE id = 'flow-1'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    created(
+        store
+            .create_oidc_login("reclaimed", "browser", "local", &login)
+            .await
+            .unwrap(),
+    );
+    created(
+        other
+            .create_cli_login("callback", "challenge")
+            .await
+            .unwrap(),
+    );
+}
+
+fn assert_one_created<T>(a: PendingLogin<T>, b: PendingLogin<T>) {
+    match (a, b) {
+        (PendingLogin::Created(_), PendingLogin::AtCapacity { retry_after })
+        | (PendingLogin::AtCapacity { retry_after }, PendingLogin::Created(_)) => {
+            assert!((1..=300).contains(&retry_after))
+        }
+        _ => panic!("one login must be created and the other limited"),
+    }
 }

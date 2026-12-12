@@ -33,12 +33,13 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
     let directory = tempfile::tempdir().unwrap();
     hosted_auth::init(directory.path()).await.unwrap();
     let store = Store::open_protected(directory.path()).await.unwrap();
-    let app = HostedAuth::test_app(
+    let mut app = HostedAuth::test_app(
         store,
         "https://app.example.test",
         "https://preview.example.test",
     )
     .unwrap();
+    Arc::get_mut(&mut app).unwrap().cli_starts = RateLimit::new(0, Duration::from_secs(1));
     let mut cookies = Vec::new();
     for user in ["first", "second"] {
         let login = app
@@ -103,6 +104,22 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
             StatusCode::NOT_FOUND
         );
     }
+    for path in ["/auth/login/local", "/auth/callback/local"] {
+        assert_eq!(
+            request(Method::HEAD, app_host, path)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+    }
+    let limited = request(Method::POST, app_host, "/api/auth/cli/start")
+        .json(&serde_json::json!({ "callback": "http://127.0.0.1:30211/auth/callback", "challenge": random_token().unwrap() }))
+        .send().await.unwrap();
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.headers()[header::RETRY_AFTER], "1");
+
     let preview = request(Method::GET, preview_host, "/preview/fixture")
         .send()
         .await

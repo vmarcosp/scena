@@ -48,6 +48,13 @@ CREATE INDEX hosted_cli_login_expiry ON hosted_cli_login(expires_at);";
 pub(crate) const LOGIN_TTL: i64 = 600;
 pub(crate) const BROWSER_TTL: i64 = 12 * 3600;
 const CLI_TTL: i64 = 30 * 86400;
+const MAX_PENDING_OIDC: i64 = 512;
+const MAX_PENDING_CLI: i64 = 256;
+
+pub(crate) enum PendingLogin<T> {
+    Created(T),
+    AtCapacity { retry_after: i64 },
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
 #[sqlx(rename_all = "lowercase")]
@@ -417,18 +424,25 @@ impl Store {
         browser: &str,
         provider: &str,
         login: &Login,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<PendingLogin<()>, sqlx::Error> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query("DELETE FROM hosted_oidc_login WHERE expires_at <= unixepoch()")
             .execute(&mut *tx)
             .await?;
+        let retry_after: Option<i64> = sqlx::query_scalar(
+            "SELECT max(1, min(expires_at) - unixepoch()) FROM hosted_oidc_login HAVING count(*) >= ?",
+        ).bind(MAX_PENDING_OIDC).fetch_optional(&mut *tx).await?;
+        if let Some(retry_after) = retry_after {
+            tx.commit().await?;
+            return Ok(PendingLogin::AtCapacity { retry_after });
+        }
         sqlx::query("INSERT INTO hosted_oidc_login(state_digest, browser_digest, provider, nonce, verifier, return_to, cli_flow, expires_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)")
             .bind(digest("state", state)).bind(digest("browser-flow", browser)).bind(provider)
             .bind(&login.nonce).bind(&login.verifier).bind(&login.return_to).bind(&login.cli_flow)
             .bind(LOGIN_TTL).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(PendingLogin::Created(()))
     }
 
     pub(crate) async fn take_oidc_login(
@@ -536,16 +550,27 @@ impl Store {
         Ok(result.rows_affected() == 1)
     }
 
-    pub(crate) async fn create_cli_login(&self, callback: &str, challenge: &str) -> Result<String> {
+    pub(crate) async fn create_cli_login(
+        &self,
+        callback: &str,
+        challenge: &str,
+    ) -> Result<PendingLogin<String>> {
         let flow = random_token()?;
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query("DELETE FROM hosted_cli_login WHERE expires_at <= unixepoch()")
             .execute(&mut *tx)
             .await?;
+        let retry_after: Option<i64> = sqlx::query_scalar(
+            "SELECT max(1, min(expires_at) - unixepoch()) FROM hosted_cli_login HAVING count(*) >= ?",
+        ).bind(MAX_PENDING_CLI).fetch_optional(&mut *tx).await?;
+        if let Some(retry_after) = retry_after {
+            tx.commit().await?;
+            return Ok(PendingLogin::AtCapacity { retry_after });
+        }
         sqlx::query("INSERT INTO hosted_cli_login(id, callback, challenge, expires_at) VALUES (?, ?, ?, unixepoch() + ?)")
             .bind(&flow).bind(callback).bind(challenge).bind(LOGIN_TTL).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(flow)
+        Ok(PendingLogin::Created(flow))
     }
 
     pub(crate) async fn cli_login_pending(&self, flow: &str) -> Result<bool, sqlx::Error> {
