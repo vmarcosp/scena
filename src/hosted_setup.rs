@@ -264,6 +264,7 @@ impl Bundle {
             config["preset"] = json!("google");
         } else {
             config["issuer"] = json!(issuer);
+            config["label"] = json!("your organization");
         }
 
         let mut files = vec![
@@ -576,6 +577,7 @@ mod tests {
             json!({
                 "id": "local",
                 "issuer": "https://login.example.org/realms/reviews",
+                "label": "your organization",
                 "client_id": "scena",
                 "client_secret_file": "/secrets/oidc-client-secret",
             })

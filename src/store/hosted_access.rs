@@ -48,8 +48,8 @@ pub(crate) struct Capabilities {
 }
 
 pub(crate) async fn live(conn: &mut SqliteConnection, p: &Principal) -> Result<String> {
-    Ok(sqlx::query_scalar("SELECT kind FROM hosted_credentials WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>unixepoch()")
-        .bind(&p.credential_id).bind(&p.user_id).fetch_optional(conn).await?.ok_or(StoreError::Unauthorized)?)
+    sqlx::query_scalar("SELECT kind FROM hosted_credentials WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>unixepoch()")
+        .bind(&p.credential_id).bind(&p.user_id).fetch_optional(conn).await?.ok_or(StoreError::Unauthorized)
 }
 pub(crate) async fn human(conn: &mut SqliteConnection, p: &Principal) -> Result<()> {
     if live(conn, p).await? == "automation" {

@@ -155,7 +155,7 @@ enum Operation {
         #[command(subcommand)]
         command: AuthCommand,
     },
-    /// Manage a hosted instance's local storage and initial administrator.
+    /// Set up, diagnose, and maintain a hosted instance.
     Hosted {
         #[command(subcommand)]
         command: HostedCommand,
@@ -184,7 +184,7 @@ enum AuthCommand {
 enum HostedCommand {
     /// Publish a built-in sample to a signed-in team instance.
     FirstReview(first_review::FirstReview),
-    /// Generate a private Compose deployment directory for an authenticated instance.
+    /// Generate a Compose, Portainer, or Fly.io deployment for authenticated hosting.
     Setup(hosted_setup::Setup),
     /// Check authenticated storage or HTTPS routing without changing deployment settings.
     Doctor(hosted_doctor::Doctor),

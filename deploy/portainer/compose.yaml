@@ -1,6 +1,6 @@
 services:
   scena:
-    image: ${SCENA_IMAGE:-ghcr.io/vmarcosp/scena:${SCENA_VERSION:?Set SCENA_IMAGE or SCENA_VERSION}}
+    image: ${SCENA_IMAGE:?Set SCENA_IMAGE to a versioned Scena image}
     command: ["--authenticated", "--init-if-empty"]
     environment:
       SCENA_LISTEN: 0.0.0.0:8787
