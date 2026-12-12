@@ -1,0 +1,232 @@
+# Run an authenticated Scena instance
+
+This guide installs Scena, Caddy and a dedicated SQLite volume on one host.
+Use it to sign in, create an organization, and share a review from your CLI.
+
+```text
+Reviewer or CLI
+  ├─ HTTPS reviews.example.org  → Caddy → Scena app and API
+  └─ HTTPS preview.example.org  → Caddy → isolated artifact frame
+                                           │
+                              Scena → dedicated SQLite volume
+                                └── HTTPS → your OIDC issuer
+```
+
+Use two hostnames. Serve both through the proxy. Keep the backend port
+private and preserve each incoming Host at the proxy. The browser must
+reach both names. Scena also needs outbound HTTPS to the identity provider.
+
+The examples use [Docker Compose](../../deploy/authenticated/compose.yaml).
+Install Docker with its Compose plugin and check out the Scena revision you
+want to deploy. Install that same Scena version on the author's machine.
+[Install the CLI](howto-install.md)
+
+## Configure DNS, TLS, and sign-in
+
+1. Point both hostnames at the proxy. Use valid certificates for both.
+2. Register a confidential web client in one of the identity providers below.
+   Save its client ID and secret. Use an exact redirect URI.
+3. In the checkout, copy the sample files and set the hostnames in `.env`.
+   Keep `SCENA_BIND_IP=127.0.0.1` when an existing ingress handles public
+   traffic. For a proxy that directly serves clients, set the interface IP
+   on the host. Allow TCP 80 and 443 to that proxy if Caddy obtains public
+   certificates. Keep port 8787 closed.
+4. Copy the provider configuration and supply the matching secret file.
+   The container runs as UID 568 and needs read access. Keep the secret out
+   of version control, logs, and command arguments.
+
+```sh
+cd deploy/authenticated
+cp .env.example .env
+cp auth.oidc.example.json auth.json
+mkdir -m 700 secrets
+install -m 0400 /dev/null secrets/oidc-client-secret
+# Write the client secret using your secret manager or a private editor.
+# Set the provider URL and client ID in auth.json.
+sudo chown 568:568 secrets secrets/oidc-client-secret
+sudo chown 568:568 auth.json
+sudo chmod 0400 auth.json
+docker compose config --quiet
+docker compose up -d --build
+docker compose logs --tail 50 scena proxy
+```
+
+Use `auth.google.example.json` and `secrets/google-client-secret` for Google.
+Configure multiple providers by adding entries with distinct IDs. Each entry
+has its own callback. Protect the directory and its backup with your existing
+secrets-management policy.
+
+For a private network, use private DNS and HTTPS certificates trusted by all
+clients. For example, use split-horizon DNS with a certificate issued through
+DNS validation, then configure Caddy to load that certificate. Establish the
+VPN before opening the review. The same sign-in and artifact permissions apply
+on the private network. Every redirect uses the configured app origin.
+[Caddy HTTPS](https://caddyserver.com/docs/automatic-https)
+
+### Connect Google
+
+In Google Auth Platform, configure Branding, Audience, and a **Web
+application** client. Use an Internal audience for a Workspace-only
+installation, or configure the External audience if collaborators use
+other accounts. Register this exact redirect URI on your client.
+
+```text
+https://reviews.example.org/auth/callback/google
+```
+
+Copy the ID into the Google example. Save the secret to the mounted file.
+Start Scena, open the app URL, and sign in from a browser that can resolve and
+reach both configured hosts. Invite and grant access in Scena.
+[Google web server flow](https://developers.google.com/identity/protocols/oauth2/web-server)
+· [Google app audiences](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview)
+
+### Connect another OIDC issuer
+
+Use the issuer URL returned by its discovery document. Register one
+confidential client for Scena with authorization code and S256 PKCE.
+For the `local` provider in the example, register this redirect URI.
+
+```text
+https://reviews.example.org/auth/callback/local
+```
+
+Request the standard `openid`, `profile`, and `email` claims. The provider
+handles passwords, MFA, and account recovery. To use local accounts,
+create them in an issuer such as Keycloak. Use that issuer's HTTPS URL
+in `auth.json`. For a private CA, mount the CA bundle and point
+`ca_file` at its path in the container. Trust the relevant certificates
+in browsers and CLI environments as well. Scena binds accounts to issuer
+and subject. A verified email can confirm that a user can claim an invite.
+[Keycloak administration guide](https://www.keycloak.org/docs/latest/server_admin/)
+
+## Bootstrap and share a review
+
+Verify both hosts from the author's computer.
+
+```sh
+APP=https://reviews.example.org
+PREVIEW=https://preview.example.org
+curl -fsS "$APP/healthz"
+curl -fsS "$PREVIEW/healthz"
+```
+
+1. Sign in to the app with the administrator's account.
+2. From `deploy/authenticated`, generate the one-time bootstrap credential.
+
+   ```sh
+   docker compose exec scena scena hosted bootstrap --data-dir /data
+   ```
+
+3. Open `https://reviews.example.org/auth/bootstrap` in the signed-in
+   browser. Enter the credential and confirm. Keep it out of chat and logs.
+4. Sign in to the same app from the author's CLI. Use the Scena user ID
+   in auth status as `OWNER_ID`.
+
+   ```sh
+   export SCENA_REMOTE=https://reviews.example.org
+   scena auth login
+   scena auth status
+   scena org create "Product" --owner "$OWNER_ID"
+   scena org list
+   scena publish ./proposal.html --organization "$ORG_ID"
+   ```
+
+5. Open the printed review URL. In **Manage access**, grant a member Viewer,
+   Commenter, or Editor. For an external reviewer, create an invitation
+   or share the review URL so they can request access. Confirm an unknown
+   invitee's identity before approving their request.
+6. In a separate browser profile, sign in as the reviewer. Open the
+   review, submit a comment with Commenter access, and verify it appears
+   in the owner's Inbox. Remove the reviewer's grant and verify the
+   resulting capabilities in their open session.
+
+Only an editor can publish a new internal revision. Manage access is a
+separate capability. To share the current revision publicly, use the
+public controls in **Manage access**. The public link exposes the pinned
+HTML and title. A later internal revision leaves that link pinned.
+Withdraw it to stop new public responses.
+
+## Use the CLI from another machine
+
+Use browser sign-in on a machine with a graphical session. In a terminal
+without a browser, use `scena auth login --no-browser`, open the printed
+URL in a browser that can reach the CLI's loopback listener, and confirm.
+For SSH, forward the printed loopback port to the machine running Scena if
+your browser runs elsewhere. Use a separate `SCENA_PROFILE` for another CLI
+identity on the same machine. Both login and logout apply to the selected
+instance.
+
+```sh
+export SCENA_REMOTE=https://reviews.example.org
+scena auth status
+scena list
+scena export "$REVIEW_ID" --output review.html
+scena auth logout
+```
+
+To give a job scoped access, issue a credential for one review. Keep
+the issued token in a private file. Use the credential ID to revoke it.
+
+```sh
+umask 077
+scena automation issue "$REVIEW_ID" --role commenter --expires-in 3600 > issued.json
+jq -r '.token' issued.json > automation.token
+jq -r '.id' issued.json
+rm issued.json
+SCENA_AUTOMATION_TOKEN_FILE="$PWD/automation.token" scena threads list "$REVIEW_ID"
+scena automation revoke "$REVIEW_ID" "$CREDENTIAL_ID"
+```
+
+## Upgrade, back up, or restore
+
+Stop the old trusted-hosted server before conversion. Back up the
+database into a separate protected directory on durable storage. Keep a
+copy for rollback. Migrate the existing volume with the new binary. The
+migration preserves the review URLs if the app hostname stays the same.
+
+```sh
+scena hosted migrate --data-dir /srv/scena/data \
+  --organization Product --backup /srv/backups/scena-before-auth.sqlite3
+```
+
+Start authenticated mode, bootstrap the instance admin, and find the imported
+organization. Assign its initial owner and recover artifact management using
+that owner's signed-in CLI session. Open a migrated review and compare the
+revision, conversation, and original attribution with the old instance.
+
+```sh
+scena org list
+scena org set-member "$ORG_ID" "$OWNER_ID" --role owner
+scena org recover "$ORG_ID" "$REVIEW_ID" --user "$OWNER_ID"
+```
+
+Make a SQLite snapshot with the hosted backup command. Mount a separate
+writable backup directory when taking a snapshot from the container.
+
+```sh
+scena hosted backup --data-dir /srv/scena/data --backup /srv/backups/scena.sqlite3
+scena hosted restore --data-dir /srv/scena/restore --backup /srv/backups/scena.sqlite3
+```
+
+Restore into a fresh private directory as the user that runs Scena. Start a
+separate instance on the restored data. Verify the expected access policy,
+publication state, content, and history before bringing it into service.
+Old browser and CLI sessions, automation credentials, and preview tickets
+expire on restore. Users sign in again. Use the pre-migration snapshot and
+old binary in an isolated trusted environment to rehearse rollback.
+
+## Diagnose an installation
+
+| Symptom | Check |
+| --- | --- |
+| Scena exits before it listens | Check the JSON configuration, secret permissions, OIDC discovery and HTTPS trust. Read `docker compose logs scena`. |
+| Callback reports a redirect error | Compare the configured HTTPS hostname, path and provider ID with the registered URI character by character. |
+| App loads and the frame stays blank | Test the preview name and certificate from the browser. Check proxy routing and the reviewer's effective access. |
+| A signed-in user sees an access gate | Confirm the review ID, organization role, named grant and request status. |
+| CLI sign-in waits | Check that the browser can reach the loopback URL printed by the sign-in flow and that the intended profile is active. |
+| Updates arrive late | Keep the review event stream open at the proxy. Check browser connectivity and the active session. |
+| Storage opens only with the old binary | Use the migration command against the stopped trusted volume. Confirm the backup path and directory owner. |
+
+Use the [hosted login QA](howto-test-hosted-login.md) fixture to rehearse
+a fresh generic deployment. Use a pilot volume before changing production
+routing or migrating a live installation.

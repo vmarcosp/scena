@@ -1,0 +1,34 @@
+services:
+  scena:
+    build:
+      context: ../..
+    command:
+      - --authenticated
+      - --auth-config
+      - /config/auth.json
+      - --public-url
+      - https://${SCENA_APP_HOST:?Set SCENA_APP_HOST}
+      - --preview-origin
+      - https://${SCENA_PREVIEW_HOST:?Set SCENA_PREVIEW_HOST}
+    volumes:
+      - scena-data:/data
+      - ./auth.json:/config/auth.json:ro
+      - ./secrets:/secrets:ro
+    restart: unless-stopped
+  proxy:
+    image: caddy:2.11.2-alpine
+    environment:
+      SCENA_APP_HOST: ${SCENA_APP_HOST:?Set SCENA_APP_HOST}
+      SCENA_PREVIEW_HOST: ${SCENA_PREVIEW_HOST:?Set SCENA_PREVIEW_HOST}
+    ports:
+      - "${SCENA_BIND_IP:-127.0.0.1}:80:80"
+      - "${SCENA_BIND_IP:-127.0.0.1}:443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    restart: unless-stopped
+volumes:
+  scena-data:
+  proxy-data:
+  proxy-config:

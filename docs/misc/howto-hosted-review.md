@@ -1,5 +1,8 @@
 # How to run a hosted Scena review
 
+For sign-in, organizations, and private artifact access, follow the
+[authenticated hosting guide](howto-authenticated-hosting.md).
+
 Hosted mode runs a persistent single-node Scena server on a trusted private network so published artifacts and review threads stay online when the author is away.
 
 > **Trust boundary:** This first hosted cut has no user accounts or per-review roles. Every client that can reach the hosted server on the private network shares the same permissions to view the catalog, publish or update artifacts, comment, reply, resolve threads, and download HTML.

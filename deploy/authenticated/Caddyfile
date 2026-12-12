@@ -1,0 +1,3 @@
+{$SCENA_APP_HOST}, {$SCENA_PREVIEW_HOST} {
+	reverse_proxy scena:8787
+}

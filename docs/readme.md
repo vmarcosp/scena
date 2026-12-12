@@ -5,6 +5,7 @@
 | [Installation and updates](misc/howto-install.md) | Binary and skill installation, destinations, requirements, and Linux archives. |
 | [Local review guide](misc/howto-local-review.md) | Profiles, artifact constraints, thread references, and portability checks. |
 | [Hosted review guide](misc/howto-hosted-review.md) | Private-network hosted server, separate preview origin, Docker build, and remote CLI. |
+| [Authenticated hosting](misc/howto-authenticated-hosting.md) | Compose, HTTPS, Google and generic OIDC, bootstrap, access, and recovery. |
 | [Authenticated self-hosting RFC](product/self-hosting-design.md) | Operator workflow, organizations, collaboration and public access. |
 | [Hosted security RFC](architecture/rfc/0002-hosted-security.md) | Identity, route permissions, preview, migration and rollout. |
 | [Self-hosting delivery plan](misc/howto-deliver-authenticated-self-hosting.md) | Five Forge PRs, review requirements and login QA gates. |
