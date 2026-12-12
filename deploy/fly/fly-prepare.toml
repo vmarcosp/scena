@@ -1,0 +1,15 @@
+# Use for initial volume provisioning only. Keep the app, region, image, and
+# mount identical to fly.toml so that the serving deploy reuses this Machine.
+app = "scena-example"
+primary_region = "iad"
+
+[build]
+  image = "ghcr.io/vmarcosp/scena:vX.Y.Z"
+
+[experimental]
+  entrypoint = ["/bin/sleep"]
+  cmd = ["infinity"]
+
+[mounts]
+  source = "scena_data"
+  destination = "/mnt/scena"
