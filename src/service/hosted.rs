@@ -89,9 +89,9 @@ fn parse_origin(raw: &str) -> Result<(String, String)> {
     Ok((origin, authority))
 }
 
-fn shell_html(preview_origin: &str) -> Html<String> {
+pub(super) fn shell_html(access: &str, preview_origin: &str) -> Html<String> {
     let meta = format!(
-        "<head><meta name=\"scena-access\" content=\"hosted\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
+        "<head><meta name=\"scena-access\" content=\"{access}\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
     );
     Html(include_str!("../../web/dist/index.html").replacen("<head>", &meta, 1))
 }
@@ -219,7 +219,7 @@ fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Res
         "--preview-origin must be a different host/origin from --public-url"
     );
     let shell_csp = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
     let preview_csp = format!("{PREVIEW_BASE_POLICY}; frame-ancestors {app_origin}");
     let (shutdown, _) = watch::channel(false);
@@ -249,11 +249,11 @@ fn hosted_router(app: HostedApp) -> Router {
         .route("/healthz", get(async || "ok"))
         .route(
             "/",
-            get(async |State(app): State<HostedApp>| shell_html(&app.preview_origin)),
+            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
         )
         .route(
             "/reviews/{id}",
-            get(async |State(app): State<HostedApp>| shell_html(&app.preview_origin)),
+            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
         )
         .route("/assets/{name}", get(asset))
         .route("/preview/{artifact}/{revision}", get(preview))

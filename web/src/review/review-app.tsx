@@ -1,4 +1,8 @@
-import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
+import type { HostedAccount, ReviewAccessProps } from '../access/hosted-app'
+import { ManageAccess } from '../access/manage-access'
+import { useHostedPreview } from '../access/use-hosted-preview'
 import { ArtifactPreview } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
 import { targetStates, usePreviewBridge } from '../preview/use-preview-bridge'
@@ -12,7 +16,7 @@ import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
-import { canWrite, readOnly, useReview, writeReview } from './use-review'
+import { canWrite as localCanWrite, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
 import type { Thread } from './use-review'
 
@@ -22,9 +26,42 @@ type Undo = { thread: string, previous: Filter, current: Filter, version: number
 const emptySpace: PreviewSpace = { width: 0, height: 0, covers: [] }
 const phoneLayout = '(max-width: 850px), (pointer: coarse) and (max-height: 500px)'
 
-export function ReviewApp() {
-  const { review, connection, refresh, reportUnavailable, access, unlocked } = useReview(data => preview.observe(data, review))
+type ReviewProps = {
+  account?: HostedAccount
+  renderStatus?: (props: ReviewAccessProps) => ReactNode
+}
+
+export function ReviewApp({ account, renderStatus }: ReviewProps) {
+  const onObserve = useRef<((data: unknown) => void) | null>(null)
+  const state = useReview(data => onObserve.current?.(data), account?.session)
+  const { access, review, connection, refresh, unlocked } = state
+  const onSessionEnded = useEffectEvent(() => account?.onSessionEnded())
+  useEffect(() => {
+    if (access === 'signed-out') onSessionEnded()
+  }, [access])
+  useEffect(() => {
+    if (account && review?.title) document.title = review.title + ' · Scena'
+  }, [account, review?.title])
+
+  if (guest && (access === 'pin' || access === 'denied')) return <GuestGate access={access} onUnlock={unlocked} />
+  if (account && !review && renderStatus) return renderStatus({
+    denied: access === 'denied' || access === 'revoked',
+    revoked: access === 'revoked',
+    unavailable: !!connection, onRetry: refresh,
+  })
+  return <ReviewSurface state={state} account={account} onObserve={onObserve} />
+}
+
+function ReviewSurface({ state, account, onObserve }: {
+  state: ReturnType<typeof useReview>, account?: HostedAccount, onObserve: RefObject<((data: unknown) => void) | null>,
+}) {
+  const { review, connection, refresh, reportUnavailable, write } = state
   const identity = useReviewIdentity()
+  const name = account ? undefined : identity.name
+  const canWrite = account ? review?.capabilities?.comment === true : localCanWrite
+  const canManageThreads = account ? review?.capabilities?.edit === true : !guest && !readOnly
+  const canManageAccess = review?.capabilities?.manage_access === true
+  const [managingAccess, setManagingAccess] = useState(false)
   const [view, setView] = useState<View>({ page: 'closed' })
   const [expanded, setExpanded] = useState<boolean>()
   const [phone, setPhone] = useState(() => window.matchMedia(phoneLayout).matches)
@@ -70,7 +107,7 @@ export function ReviewApp() {
   const validPick = pick?.revision === revision ? pick : null
   const validReplacement = replacement?.revision === revision ? replacement : null
   const composer = useCommentComposer({
-    name: identity.name,
+    name, write, persist: !account,
     pick: validPick,
     clearPick: () => setPick(null),
     onPosted: sentToAgent => {
@@ -83,25 +120,32 @@ export function ReviewApp() {
     },
     refresh, reportUnavailable,
   })
-  const replies = useReplyComposer(refresh, reportUnavailable, identity.name)
+  const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist: !account })
   const preview = usePreviewBridge(revision, geometryTargets, {
     onReset: () => { setPick(null); setReplacement(null) },
     onBrowse: finishInspect,
     onPick: openComment,
     onObservation: ({ request, revision, status }) => {
-      if (!guest && canWrite) void writeReview('/observations/' + request, { revision, status }).catch(() => {})
+      if (!guest && (canWrite || account)) void write('/observations/' + request, { revision, status }).catch(() => {})
     },
   })
-  const previewSrc = useGuestPreview(preview.closed ? undefined : review?.preview, preview.generation)
+  const previewPath = preview.closed ? undefined : review?.preview
+  const guestPreviewSrc = useGuestPreview(previewPath, preview.generation)
+  const hostedPreviewSrc = useHostedPreview(account?.session, revision, previewPath, preview.generation, refresh)
+  const previewSrc = account ? hostedPreviewSrc : guestPreviewSrc
+  useLayoutEffect(() => {
+    onObserve.current = data => preview.observe(data, review)
+    return () => { onObserve.current = null }
+  }, [onObserve, preview, review])
   const ready = !preview.closed && preview.phase.state === 'ready'
   const drawer = view.page === 'list' || view.page === 'compose' ||
     !!thread && (view.page === 'conversation' || view.page === 'replace')
   const inspecting = preview.mode !== 'browse'
-  const showIdentity = !guest && !readOnly && !!review && identity.editing && view.page === 'closed' && !inspecting
+  const showIdentity = !account && !guest && !readOnly && !!review && identity.editing && view.page === 'closed' && !inspecting
   const canPick = canWrite && ready && !pending && !composer.pending && !composer.attempt
   const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
-  const canUndo = undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
+  const canUndo = canManageThreads && undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
   const controlsOpen = expanded ?? !phone
   const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
@@ -171,7 +215,7 @@ export function ReviewApp() {
     observer.observe(surface)
     for (const element of occluders) observer.observe(element)
     return () => observer.disconnect()
-  }, [drawer, phone, expanded, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity])
+  }, [drawer, phone, expanded, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess])
 
   useLayoutEffect(() => {
     const previous = priorView.current
@@ -218,6 +262,21 @@ export function ReviewApp() {
   useLayoutEffect(() => {
     if (ready) revealTarget()
   }, [view, target && JSON.stringify(target), thread?.current_revision, revision, preview.sessionId, ready, phone, size])
+
+  useLayoutEffect(() => {
+    if (!account) return
+    if (!canWrite && (inspecting || view.page === 'compose')) {
+      preview.changeMode('browse', false)
+      setView({ page: 'closed' })
+    } else if (!canManageThreads && (view.page === 'replace' || view.page === 'pick-replacement')) {
+      preview.changeMode('browse', false)
+      setView({ page: 'conversation', thread: view.thread })
+    }
+    if (!canManageAccess && managingAccess) {
+      setManagingAccess(false)
+      optionsButton.current?.focus({ preventScroll: true })
+    }
+  }, [account, canWrite, canManageThreads, canManageAccess, inspecting, managingAccess, preview, view])
 
   function focusToolbar(preferThreads: boolean) {
     const control = !controlsOpen ? expandButton.current :
@@ -293,7 +352,7 @@ export function ReviewApp() {
   }
 
   function startReplacement(thread: Thread) {
-    if (!canPick) return
+    if (!canPick || !canManageThreads) return
     setReplacement(null)
     setNotice('')
     setView({ page: 'pick-replacement', thread: thread.thread })
@@ -301,11 +360,11 @@ export function ReviewApp() {
   }
 
   async function confirmAttachment(thread: Thread) {
-    if (!validReplacement || mutation.current || !ready) return
+    if (!validReplacement || mutation.current || !ready || !canManageThreads) return
     mutation.current = true
     setPending(true)
     try {
-      const response = await writeReview('/threads/' + encodeURIComponent(thread.thread) + '/attach', validReplacement)
+      const response = await write('/threads/' + encodeURIComponent(thread.thread) + '/attach', validReplacement)
       if (response.status === 409) {
         setReplacement(null)
         setNotice(pickPrompt)
@@ -325,12 +384,12 @@ export function ReviewApp() {
   }
 
   async function lifecycle(thread: Thread, action: Filter, undoVersion?: number) {
-    if (mutation.current) return
+    if (mutation.current || !canManageThreads) return
     mutation.current = true
     setPending(true)
     try {
-      const response = await writeReview('/threads/' + encodeURIComponent(thread.thread) +
-        (action === 'resolved' ? '/resolve' : '/reopen'), { name: identity.name, if_status_version: undoVersion })
+      const response = await write('/threads/' + encodeURIComponent(thread.thread) +
+        (action === 'resolved' ? '/resolve' : '/reopen'), { name, if_status_version: undoVersion })
       if (response.status === 409 && undoVersion !== undefined) {
         setUndo(undefined)
         setNotice('Thread status changed.')
@@ -392,7 +451,7 @@ export function ReviewApp() {
     page: 'replace' as const, thread, pick: validReplacement, pending, canPick,
     onPick: () => startReplacement(thread), onConfirm: () => void confirmAttachment(thread),
   } : view.page === 'conversation' && review && thread ? {
-    page: 'conversation' as const, thread, review, replies, pending, canReplace: canPick,
+    page: 'conversation' as const, thread, review, replies, pending, canReplace: canPick && canManageThreads,
     manualReference: manualReference === thread.thread, onCopy: copyReference,
     onReveal: () => {
       preview.changeMode('browse', false)
@@ -403,7 +462,7 @@ export function ReviewApp() {
   } : null
 
   function onEscape(event: React.KeyboardEvent) {
-    if (event.key !== 'Escape' || event.defaultPrevented || showIdentity) return
+    if (event.key !== 'Escape' || event.defaultPrevented || showIdentity || managingAccess) return
     if (inspecting) {
       event.preventDefault()
       preview.changeMode('browse', false)
@@ -418,15 +477,13 @@ export function ReviewApp() {
     }
   }
 
-  const feedback = (notice || canUndo) && <div data-review-occluder={!phone || !drawer || undefined}
+  const feedback = (notice || canUndo || account?.signOutError) && <div data-review-occluder={!phone || !drawer || undefined}
     className={'review-feedback flex max-w-full items-center gap-1 border border-solid border-border bg-panel px-2.5 text-[.8125rem] ' +
       (phone && drawer ? 'shrink-0 border-x-0 border-t-0' :
         'absolute top-2 left-1/2 z-[6] w-max max-w-[calc(100%-16px)] -translate-x-1/2 rounded-surface shadow-lift')}>
-    <span role="status" className="py-2">{notice || (undo?.current === 'resolved' ? 'Thread resolved.' : 'Thread reopened.')}</span>
+    <span role="status" className="py-2">{account?.signOutError ? 'Could not sign out. Try again.' : notice || (undo?.current === 'resolved' ? 'Thread resolved.' : 'Thread reopened.')}</span>
     {canUndo && <ReviewButton disabled={pending} onClick={() => void lifecycle(undoThread, undo.previous, undo.version)}>Undo</ReviewButton>}
   </div>
-
-  if (guest && access) return <GuestGate access={access} onUnlock={unlocked} />
 
   return <main ref={shell} className="review-shell" onKeyDown={onEscape}>
     <div ref={stage} className="review-stage relative isolate min-h-0 flex-1">
@@ -472,6 +529,13 @@ export function ReviewApp() {
           threadsButton={threadsButton} optionsButton={optionsButton} drawer={threadsOpen}
           composing={!phone && view.page === 'compose'}
           openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
+          account={account}
+          role={review?.role}
+          canManageAccess={canManageAccess}
+          onAccess={() => {
+            if (view.page !== 'closed' || inspecting) closeDrawer()
+            setManagingAccess(true)
+          }}
           canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose'}
           onExpand={() => {
             identity.setEditing(false)
@@ -499,7 +563,13 @@ export function ReviewApp() {
       {pane && <ThreadPanel pane={pane} size={size} modal={phone}
         number={numbered.find(({ thread }) => thread.thread === selected)?.number}
         feedback={phone && feedback} drawerRef={drawerElement} headingRef={heading} geometry={preview.geometry}
-        canWrite={canWrite} onBack={goBack} onClose={closeDrawer} onSize={setSize} />}
+        canWrite={canWrite} canManageThreads={canManageThreads} onBack={goBack} onClose={closeDrawer} onSize={setSize} />}
+      {account && canManageAccess && managingAccess && review && <ManageAccess account={account} phone={phone}
+        title={review.title ?? 'Review'} revision={review.revision} onAccessChanged={() => { void refresh().catch(() => {}) }}
+        onClose={() => {
+          setManagingAccess(false)
+          requestAnimationFrame(() => optionsButton.current?.focus({ preventScroll: true }))
+        }} />}
     </div>
   </main>
 }

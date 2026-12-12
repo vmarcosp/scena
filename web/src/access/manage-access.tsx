@@ -1,0 +1,423 @@
+import { Check, Link2, LockKeyhole, MailPlus, UserRoundPlus, UsersRound } from 'lucide-react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { IconButton, PanelFilters, ReviewButton } from '../ui/review-controls'
+import { Person } from './access-person'
+import { RoleSelect, roleDescriptions } from './access-controls'
+import { AddPeople } from './add-people'
+import { changeAccess, createInvitation, HostedError, loadAccess, roleLabels, searchPeople } from './hosted-api'
+import type { AccessOverview, Member, Person as Identity, Role } from './hosted-api'
+import type { HostedAccount } from './hosted-app'
+
+type View = 'people' | 'requests'
+type Subpage = 'add' | 'invite'
+export function ManageAccess({ account, title, revision, phone, onAccessChanged, onClose }: {
+  account: HostedAccount, title: string, revision: string, phone: boolean, onAccessChanged: () => void, onClose: () => void,
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const copyField = useRef<HTMLInputElement>(null)
+  const dragStart = useRef<number | null>(null)
+  const loadingVersion = useRef(0)
+  const mutating = useRef(false)
+  const [overview, setOverview] = useState<AccessOverview>()
+  const [view, setView] = useState<View>()
+  const [subpage, setSubpage] = useState<Subpage>()
+  const [expanded, setExpanded] = useState(false)
+  const [selection, setSelection] = useState<Identity[]>([])
+  const [role, setRole] = useState<Role>('viewer')
+  const [inviting, setInviting] = useState('')
+  const [invitedPerson, setInvitedPerson] = useState<Identity>()
+  const [actionsFor, setActionsFor] = useState<string>()
+  const [removing, setRemoving] = useState<string>()
+  const [editingAudience, setEditingAudience] = useState(false)
+  const [confirmPublication, setConfirmPublication] = useState<'publish' | 'withdraw'>()
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [copying, setCopying] = useState<{ url: string, label: string }>()
+  const [requestRoles, setRequestRoles] = useState<Partial<Record<string, Role>>>({})
+  const { session } = account
+  const requests = overview?.requests ?? []
+  const tab = view ?? (requests.length ? 'requests' : 'people')
+  const granted = new Set(overview?.people.filter(person => person.role).map(person => person.id))
+  const selected = selection.filter(person => !granted.has(person.id))
+
+  function handleError(error: unknown) {
+    if (!(error instanceof HostedError)) return
+    if (error.status === 401) account.onSessionEnded()
+    else if (error.status === 403 || error.status === 404) onAccessChanged()
+  }
+
+  async function reload(signal?: AbortSignal) {
+    const read = ++loadingVersion.current
+    try {
+      const next = await loadAccess(signal)
+      if (signal?.aborted || read !== loadingVersion.current) return
+      setOverview(next)
+      setView(previous => previous ?? (next.requests.length ? 'requests' : 'people'))
+    } catch (error) {
+      if (signal?.aborted || read !== loadingVersion.current) return
+      handleError(error)
+      setError('Could not load access. Try again.')
+    }
+  }
+
+  const poll = useEffectEvent((signal: AbortSignal) => {
+    if (!mutating.current) void reload(signal)
+  })
+  useEffect(() => {
+    const controller = new AbortController()
+    const check = () => poll(controller.signal)
+    check()
+    const timer = window.setInterval(check, 3500)
+    window.addEventListener('focus', check)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      window.removeEventListener('focus', check)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const panel = dialog.current
+    if (!panel) return
+    if (panel.open) panel.close()
+    if (phone) panel.showModal()
+    else panel.show()
+    heading.current?.focus({ preventScroll: true })
+  }, [phone])
+  useLayoutEffect(() => {
+    if (subpage && (phone || subpage === 'invite')) heading.current?.focus({ preventScroll: true })
+  }, [subpage, phone])
+  useLayoutEffect(() => {
+    if (copying) copyField.current?.focus()
+  }, [copying])
+
+  async function mutate(operation: () => Promise<void>, feedback: string, done?: () => void) {
+    if (mutating.current) return
+    mutating.current = true
+    loadingVersion.current++
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await operation()
+      setNotice(feedback)
+      done?.()
+      onAccessChanged()
+      await reload()
+    } catch (error) {
+      handleError(error)
+      setError('Could not update access. Try again.')
+    } finally {
+      mutating.current = false
+      setBusy(false)
+    }
+  }
+
+  function closeSubpage() {
+    setSubpage(undefined)
+    setExpanded(false)
+    setSelection([])
+    setInvitedPerson(undefined)
+    setRole('viewer')
+    requestAnimationFrame(() => (addButton.current ?? heading.current)?.focus({ preventScroll: true }))
+  }
+
+  function openInvite(email = '', person?: Identity) {
+    setInviting(email)
+    setInvitedPerson(person)
+    setSubpage('invite')
+    setView('people')
+    setNotice('')
+    setCopying(undefined)
+  }
+
+  function updateMember(person: Member, newRole: Role | null, manageAccess = person.manage_access) {
+    const path = '/grants/' + encodeURIComponent(person.id)
+    const action = newRole ? 'Access updated.' : person.inherited_role ? 'Direct access removed.' : 'Access removed.'
+    void mutate(() => changeAccess(path, session, { role: newRole, manage_access: manageAccess }), action, () => {
+      setRemoving(undefined)
+      if (!newRole) {
+        setActionsFor(undefined)
+        heading.current?.focus({ preventScroll: true })
+      }
+    })
+  }
+
+  function decide(id: string, decision: 'approve' | 'decline', selectedRole: Role) {
+    const path = '/requests/' + encodeURIComponent(id)
+    void mutate(() => changeAccess(path, session, { decision, role: selectedRole }),
+      decision === 'approve' ? 'Request approved.' : 'Request declined.', () => {
+        if (requests.length === 1 && decision === 'approve') setView('people')
+        heading.current?.focus({ preventScroll: true })
+      })
+  }
+
+  async function copyLink(url: string, label: string, alwaysShow = false) {
+    if (alwaysShow) setCopying({ url, label })
+    try {
+      await navigator.clipboard.writeText(url)
+      setNotice('Link copied.')
+    } catch {
+      setCopying({ url, label })
+      setNotice('Select and copy the link.')
+    }
+  }
+
+  function publish(action: 'publish' | 'withdraw') {
+    void mutate(() => changeAccess('/publication', session, action === 'publish' ? { revision } : undefined,
+      action === 'publish' ? 'POST' : 'DELETE'), action === 'publish' ? 'Revision published.' : 'Public link withdrawn.', () => {
+      setConfirmPublication(undefined)
+      setCopying(undefined)
+    })
+  }
+
+  const audience = overview?.audience
+  const AudienceIcon = audience === 'organization' ? UsersRound : LockKeyhole
+  return <dialog ref={dialog} className={subpage ? 'access-panel access-picker inbox-drawer' : 'access-panel'}
+    data-size={expanded ? 'expanded' : 'medium'} aria-labelledby="manage-access-heading"
+    data-review-occluder data-reveal-boundary
+    onCancel={event => { event.preventDefault(); onClose() }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.stopPropagation()
+      event.preventDefault()
+      onClose()
+    }}
+    onClick={event => {
+      if (!phone || event.target !== event.currentTarget) return
+      if (event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
+    }}>
+    {subpage && phone && <div aria-hidden="true" className="grid h-5 shrink-0 touch-none cursor-ns-resize place-items-center"
+      onPointerDown={event => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        dragStart.current = event.clientY
+      }}
+      onPointerUp={event => {
+        if (dragStart.current === null) return
+        const delta = event.clientY - dragStart.current
+        dragStart.current = null
+        if (Math.abs(delta) >= 28) setExpanded(delta < 0)
+      }}
+      onPointerCancel={() => { dragStart.current = null }}>
+      <span className="h-1 w-[34px] rounded-control bg-border" />
+    </div>}
+    <header className="access-panel-head">
+      {subpage && <IconButton icon="left" label="Back to people" className="access-back-button" onClick={closeSubpage} />}
+      <div>
+        <h2 ref={heading} tabIndex={-1} id="manage-access-heading" className="inbox-heading">
+          {subpage === 'add' ? 'Add people' : subpage === 'invite' ? 'Invite someone' : 'Manage access'}
+        </h2>
+        {!subpage && <p>{title}</p>}
+      </div>
+      {subpage && phone && <IconButton icon={expanded ? 'minimize' : 'maximize'}
+        label={expanded ? 'Show less of this panel' : subpage === 'add' ? 'Expand Add people' : 'Expand invitation'}
+        onClick={() => setExpanded(!expanded)} />}
+      <IconButton icon="close" label="Close access panel" onClick={onClose} />
+    </header>
+    {!subpage && overview && <PanelFilters<View> label="Access lists" current={tab} onChange={setView} className="mx-4"
+      options={[
+        { value: 'people', label: 'People', count: overview.people.length },
+        { value: 'requests', label: 'Requests', count: requests.length },
+      ]} />}
+    <div className="access-panel-body">
+      {!overview && <p role="status">{error || 'Loading access…'}</p>}
+      {subpage === 'add' && <AddPeople phone={phone} granted={granted} selected={selected} setSelected={setSelection}
+        role={role} setRole={setRole} canChange={!busy} onError={handleError} onInvite={openInvite}
+        onGrant={() => void mutate(() => changeAccess('/grants', session, {
+          people: selected.map(person => person.id), role, manage_access: false,
+        }), selected.length === 1 ? 'Access granted to 1 person.' : `Access granted to ${selected.length} people.`, closeSubpage)} />}
+      {subpage === 'invite' && <form id="access-invite-form" className="access-edit" onSubmit={event => {
+        event.preventDefault()
+        if (busy) return
+        const email = inviting.trim()
+        void mutate(async () => {
+          const registered = overview?.people.find(person => person.email?.toLowerCase() === email.toLowerCase())
+          const known = invitedPerson ?? registered ?? (await searchPeople(email))
+            .find(person => person.email?.toLowerCase() === email.toLowerCase())
+          const url = await createInvitation(session, { email, user_id: known?.id }, role)
+          closeSubpage()
+          void copyLink(url, 'Invitation link', true)
+        }, 'Invitation created.')
+      }}>
+        {invitedPerson ? <Person person={invitedPerson} /> : <label htmlFor="invite-email">
+          Email
+          <input id="invite-email" className="review-field" type="email" required autoComplete="email" value={inviting}
+            onChange={event => setInviting(event.target.value)} />
+        </label>}
+        <label htmlFor="invite-role">Role</label>
+        <RoleSelect id="invite-role" label="Invitation role" role={role} onRole={setRole} disabled={busy} />
+        <p className="access-role-detail">Share the invitation link with the named recipient.</p>
+      </form>}
+      {!subpage && overview && tab === 'people' && <>
+        <div className="access-scope">
+          <AudienceIcon aria-hidden="true" size={18} strokeWidth={1.55} />
+          <div><strong>{audience === 'organization' ? 'Organization' : 'Specific people'}</strong>
+            <span>{audience === 'organization'
+              ? `Members have ${roleLabels[overview.organization_role].toLowerCase()} access.`
+              : 'Only approved people can open this link.'}</span></div>
+          <ReviewButton className="ml-auto shrink-0" aria-expanded={editingAudience}
+            onClick={() => setEditingAudience(!editingAudience)}>Change</ReviewButton>
+        </div>
+        {editingAudience && <AudienceForm overview={overview} busy={busy} onCancel={() => setEditingAudience(false)}
+          onSave={(audience, organization_role) => void mutate(
+            () => changeAccess('/audience', session, { audience, organization_role }), 'Audience updated.',
+            () => setEditingAudience(false),
+          )} />}
+        <ul className="access-people">
+          {overview.people.map(person => <li key={person.id} className="access-grant">
+            <Person person={person} />
+            <div className="access-grant-controls">
+              {person.role ? <RoleSelect label={`Role for ${person.name}`} role={person.role} compact disabled={busy}
+                onRole={next => updateMember(person, next)} /> : <span className="access-role-detail">
+                {person.inherited_role && roleLabels[person.inherited_role]}
+              </span>}
+              <IconButton icon="more" label={`Access actions for ${person.name}`}
+                aria-expanded={actionsFor === person.id} onClick={() => {
+                  setActionsFor(actionsFor === person.id ? undefined : person.id)
+                  setRemoving(undefined)
+                }} />
+            </div>
+            {(person.manage_access || person.inherited_role) && <p className="access-grant-details">
+              {person.manage_access ? 'Manage access' : ''}{person.manage_access && person.inherited_role ? ' · ' : ''}
+              {person.inherited_role ? `Organization ${roleLabels[person.inherited_role].toLowerCase()}` : ''}
+            </p>}
+            {actionsFor === person.id && <div role="group" aria-label={`Access actions for ${person.name}`} className="access-remove">
+              {removing === person.id ? <>
+                <p>{person.inherited_role
+                  ? `Remove direct access for ${person.name}? They will keep organization ${roleLabels[person.inherited_role].toLowerCase()} access.`
+                  : `Remove access for ${person.name}? They will lose access to this review.`}</p>
+                <div className="access-actions">
+                  <ReviewButton onClick={() => setRemoving(undefined)}>Cancel</ReviewButton>
+                  <ReviewButton primary disabled={busy} onClick={() => updateMember(person, null, false)}>
+                    {person.inherited_role ? 'Remove direct access' : 'Remove access'}
+                  </ReviewButton>
+                </div>
+              </> : <>
+                <label className="access-manage-check">
+                  <input type="checkbox" checked={person.manage_access} disabled={busy}
+                    onChange={event => updateMember(person, person.role ?? person.inherited_role ?? 'viewer', event.target.checked)} />
+                  Manage access
+                </label>
+                <div className="access-actions">
+                  {person.email && <ReviewButton onClick={() => openInvite(person.email ?? '', person)}>Create invitation</ReviewButton>}
+                  {person.role && <ReviewButton onClick={() => setRemoving(person.id)}>Remove access</ReviewButton>}
+                </div>
+              </>}
+            </div>}
+          </li>)}
+        </ul>
+        <div className="access-people-actions">
+          <ReviewButton ref={addButton} className="access-add-button" onClick={() => {
+            setSubpage('add')
+            setNotice('')
+            setError('')
+            setCopying(undefined)
+          }}><UserRoundPlus aria-hidden="true" size={17} strokeWidth={1.55} /> Add people</ReviewButton>
+          <ReviewButton className="access-add-button" onClick={() => openInvite()}>
+            <MailPlus aria-hidden="true" size={17} strokeWidth={1.55} /> Invite someone
+          </ReviewButton>
+        </div>
+        {!!overview.invitations.length && <section className="access-sharing">
+          <h3>Invitations</h3>
+          <ul className="access-people">
+            {overview.invitations.map(invitation => <li key={invitation.id} className="access-grant">
+              <div className="access-person-text"><strong>{invitation.email}</strong><span>{roleLabels[invitation.role]}</span></div>
+              <ReviewButton disabled={busy} onClick={() => void mutate(
+                () => changeAccess('/invitations/' + encodeURIComponent(invitation.id), session, { action: 'revoke' }),
+                'Invitation revoked.',
+              )}>Revoke</ReviewButton>
+            </li>)}
+          </ul>
+        </section>}
+        {overview.can_publish_publicly && <section className="access-sharing">
+          <h3>Public link</h3>
+          <p className="access-role-detail">{overview.publication
+            ? `Published revision ${overview.publication.revision.slice(0, 8)}`
+            : 'Share one approved revision with anyone who has the link.'}</p>
+          {confirmPublication ? <>
+            <p>{confirmPublication === 'publish'
+              ? 'Anyone with the public link can open this revision.'
+              : 'The public link will stop opening this revision.'}</p>
+            <div className="access-actions">
+              <ReviewButton onClick={() => setConfirmPublication(undefined)}>Cancel</ReviewButton>
+              <ReviewButton primary disabled={busy} onClick={() => publish(confirmPublication)}>
+                {confirmPublication === 'publish' ? 'Publish revision' : 'Withdraw public link'}
+              </ReviewButton>
+            </div>
+          </> : <div className="access-actions">
+            {overview.publication && <ReviewButton onClick={() => {
+              if (overview.publication) void copyLink(overview.publication.url, 'Public link')
+            }}>Copy public link</ReviewButton>}
+            {overview.publication?.revision !== revision &&
+              <ReviewButton onClick={() => setConfirmPublication('publish')}>Publish current revision</ReviewButton>}
+            {overview.publication && <ReviewButton onClick={() => setConfirmPublication('withdraw')}>Withdraw</ReviewButton>}
+          </div>}
+        </section>}
+      </>}
+      {!subpage && overview && tab === 'requests' && (requests.length ? <ul className="access-requests">
+        {requests.map(request => {
+          const role = requestRoles[request.id] ?? 'commenter'
+          return <li key={request.id}>
+            <Person person={request.person} />
+            {request.message && <p className="access-note">{request.message}</p>}
+            <div className="access-request-approval">
+              <RoleSelect label={`Role for ${request.person.name}`} role={role} disabled={busy}
+                onRole={role => setRequestRoles(previous => ({ ...previous, [request.id]: role }))} />
+              <span className="access-role-detail">{roleDescriptions[role]}</span>
+            </div>
+            <div className="access-actions">
+              <ReviewButton disabled={busy} onClick={() => decide(request.id, 'decline', role)}>Decline</ReviewButton>
+              <ReviewButton primary disabled={busy} onClick={() => decide(request.id, 'approve', role)}>Approve</ReviewButton>
+            </div>
+          </li>
+        })}
+      </ul> : <div className="access-empty">
+        <Check aria-hidden="true" size={22} strokeWidth={1.55} />
+        <h3>No pending requests</h3>
+        <p>New requests for this review appear here.</p>
+      </div>)}
+    </div>
+    <footer className="access-panel-foot">
+      <span role={error ? 'alert' : 'status'}>{error || notice || (subpage === 'add' ? `${selected.length} selected` : '')}</span>
+      {subpage ? <div className="access-actions">
+        <ReviewButton onClick={closeSubpage}>Cancel</ReviewButton>
+        <ReviewButton primary type="submit" form={subpage === 'add' ? 'access-add-form' : 'access-invite-form'}
+          disabled={busy || (subpage === 'add' ? !selected.length : !invitedPerson && !inviting.trim())}>
+          {subpage === 'add' ? 'Grant access' : 'Create invitation'}
+        </ReviewButton>
+      </div> : <ReviewButton className="access-copy" onClick={() => void copyLink(
+        new URL(location.pathname, location.origin).href, 'Review link',
+      )}><Link2 aria-hidden="true" size={16} strokeWidth={1.55} /> Copy link</ReviewButton>}
+      {copying && !subpage && <input ref={copyField} className="review-field" aria-label={copying.label}
+        readOnly value={copying.url} onFocus={event => event.currentTarget.select()} />}
+    </footer>
+  </dialog>
+}
+
+function AudienceForm({ overview, busy, onCancel, onSave }: {
+  overview: AccessOverview, busy: boolean, onCancel: () => void,
+  onSave: (audience: AccessOverview['audience'], role: AccessOverview['organization_role']) => void,
+}) {
+  const [audience, setAudience] = useState(overview.audience)
+  const [role, setRole] = useState(overview.organization_role)
+  return <form className="access-edit" onSubmit={event => { event.preventDefault(); onSave(audience, role) }}>
+    <fieldset className="access-audience-options" disabled={busy}>
+      <legend className="sr-only">Review audience</legend>
+      <label><input type="radio" name="audience" checked={audience === 'specific'}
+        onChange={() => setAudience('specific')} /> Specific people</label>
+      <label><input type="radio" name="audience" checked={audience === 'organization'}
+        onChange={() => setAudience('organization')} /> Organization</label>
+    </fieldset>
+    {audience === 'organization' && <RoleSelect role={role} label="Default organization role" organization disabled={busy}
+      onRole={next => { if (next !== 'editor') setRole(next) }} />}
+    <div className="access-actions">
+      <ReviewButton onClick={onCancel}>Cancel</ReviewButton>
+      <ReviewButton primary type="submit" disabled={busy || (audience === overview.audience && role === overview.organization_role)}>
+        Save audience
+      </ReviewButton>
+    </div>
+  </form>
+}

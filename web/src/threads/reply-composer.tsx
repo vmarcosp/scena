@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { requestId } from '../request-id'
-import { canWrite, validReply, writeReview } from '../review/use-review'
+import { validReply } from '../review/use-review'
+import type { ReviewWriter } from '../review/use-review'
 import { ReviewButton } from '../ui/review-controls'
 import { isRecord } from '../preview/preview-protocol'
 import { composerActions, composerField } from './comment-composer'
@@ -24,8 +25,11 @@ function parseDrafts(value: unknown): Record<string, ReplyDraft> {
   return Object.fromEntries(drafts)
 }
 
-export function useReplyComposer(refresh: () => Promise<unknown>, reportUnavailable: () => void, name?: string) {
-  const [drafts, update] = useDraft('replies', parseDrafts, {})
+export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, persist, name }: {
+  refresh: () => Promise<unknown>, reportUnavailable: () => void, canWrite: boolean,
+  write: ReviewWriter, persist: boolean, name?: string,
+}) {
+  const [drafts, update] = useDraft('replies', parseDrafts, {}, persist)
   const [notices, setNotices] = useState<Record<string, string>>({})
   const [posting, setPosting] = useState<ReadonlySet<string>>(new Set())
   const inFlight = useRef(new Set<string>())
@@ -50,7 +54,7 @@ export function useReplyComposer(refresh: () => Promise<unknown>, reportUnavaila
     setPosting(new Set(inFlight.current))
     setNotice(thread, '')
     try {
-      const response = await writeReview('/threads/' + encodeURIComponent(thread) + '/replies', attempt)
+      const response = await write('/threads/' + encodeURIComponent(thread) + '/replies', attempt)
       if (!response.ok) {
         if (response.status >= 500) throw Error()
         update(previous => {

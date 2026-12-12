@@ -1,0 +1,195 @@
+import { isRecord } from '../preview/preview-protocol'
+
+export const authenticated = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'authenticated'
+export const reviewApi = '/api' + location.pathname
+
+export type Person = { id: string, name: string, email: string | null }
+export type Provider = { id: string, label: string, login_url: string }
+export type Session = { user: Person, csrf_token: string }
+export type Role = 'viewer' | 'commenter' | 'editor'
+export type Audience = 'specific' | 'organization'
+export type OrganizationRole = Exclude<Role, 'editor'>
+export type Capabilities = { comment: boolean, edit: boolean, manage_access: boolean }
+export type Member = Person & { role: Role | null, manage_access: boolean, inherited_role?: OrganizationRole | null }
+export type AccessRequest = { id: string, person: Person, message?: string | null }
+export type Invitation = { id: string, email: string, role: Role }
+export type Publication = { url: string, revision: string }
+export type RequestStatus = 'none' | 'pending' | 'approved' | 'declined' | 'revoked'
+export type AccessOverview = {
+  audience: Audience
+  organization_role: OrganizationRole
+  people: Member[]
+  requests: AccessRequest[]
+  invitations: Invitation[]
+  publication: Publication | null
+  can_publish_publicly: boolean
+}
+
+export const roleLabels: Record<Role, string> = { viewer: 'Viewer', commenter: 'Commenter', editor: 'Editor' }
+
+export function validRole(value: unknown): value is Role {
+  return value === 'viewer' || value === 'commenter' || value === 'editor'
+}
+function validOrganizationRole(value: unknown): value is OrganizationRole {
+  return value === 'viewer' || value === 'commenter'
+}
+export function validCapabilities(value: unknown): value is Capabilities {
+  return isRecord(value) && typeof value.comment === 'boolean' &&
+    typeof value.edit === 'boolean' && typeof value.manage_access === 'boolean'
+}
+function validPerson(value: unknown): value is Person {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string' &&
+    (value.email === null || typeof value.email === 'string')
+}
+function sameOriginPath(value: unknown, prefix = '/'): value is string {
+  if (typeof value !== 'string') return false
+  try {
+    const url = new URL(value, location.origin)
+    return url.origin === location.origin && !url.username && !url.password && url.pathname.startsWith(prefix)
+  } catch {
+    return false
+  }
+}
+function validProvider(value: unknown): value is Provider {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.label === 'string' &&
+    sameOriginPath(value.login_url)
+}
+function validMember(value: unknown): value is Member {
+  return isRecord(value) && (validRole(value.role) || value.role === null && validOrganizationRole(value.inherited_role)) &&
+    typeof value.manage_access === 'boolean' &&
+    (value.inherited_role == null || validOrganizationRole(value.inherited_role)) && validPerson(value)
+}
+function validAccessRequest(value: unknown): value is AccessRequest {
+  return isRecord(value) && typeof value.id === 'string' && validPerson(value.person) &&
+    (value.message == null || typeof value.message === 'string')
+}
+function validInvitation(value: unknown): value is Invitation {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.email === 'string' && validRole(value.role)
+}
+function validPublication(value: unknown): value is Publication {
+  return isRecord(value) && sameOriginPath(value.url, '/public/') && typeof value.revision === 'string'
+}
+function validAccess(value: unknown): value is AccessOverview {
+  return isRecord(value) && (value.audience === 'specific' || value.audience === 'organization') &&
+    validOrganizationRole(value.organization_role) && Array.isArray(value.people) && value.people.every(validMember) &&
+    Array.isArray(value.requests) && value.requests.every(validAccessRequest) &&
+    Array.isArray(value.invitations) && value.invitations.every(validInvitation) &&
+    (value.publication === null || validPublication(value.publication)) &&
+    typeof value.can_publish_publicly === 'boolean'
+}
+function validRequestStatus(value: unknown): value is RequestStatus {
+  return value === 'none' || value === 'pending' || value === 'approved' || value === 'declined' || value === 'revoked'
+}
+
+export class HostedError extends Error {
+  constructor(readonly status: number) {
+    super('Hosted request failed')
+  }
+}
+
+function signalWithTimeout(signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(5000)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+export function hostedWrite(path: string, session: Session, payload?: object, method = 'POST', signal?: AbortSignal) {
+  return fetch(path, {
+    method,
+    signal: signalWithTimeout(signal),
+    headers: { 'X-Scena-CSRF': session.csrf_token, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+    body: payload && JSON.stringify(payload),
+  })
+}
+async function requireOk(response: Response) {
+  if (!response.ok) throw new HostedError(response.status)
+  return response
+}
+async function read(path: string, signal?: AbortSignal): Promise<unknown> {
+  const response = await requireOk(await fetch(path, { signal: signalWithTimeout(signal), cache: 'no-store' }))
+  return response.json()
+}
+
+export async function loadSession(signal?: AbortSignal): Promise<{ providers: Provider[], session: Session | null }> {
+  const data = await read('/api/auth/session', signal)
+  if (!isRecord(data) || !Array.isArray(data.providers) || !data.providers.every(validProvider)) throw Error()
+  if (data.authenticated === false) return { providers: data.providers, session: null }
+  if (data.authenticated !== true || !validPerson(data.user) || typeof data.csrf_token !== 'string') throw Error()
+  return { providers: data.providers, session: { user: data.user, csrf_token: data.csrf_token } }
+}
+
+export function loginUrl(provider: Provider) {
+  const url = new URL(provider.login_url, location.origin)
+  url.searchParams.set('return_to', location.pathname + location.search)
+  return url.href
+}
+
+export async function signOut(session: Session) {
+  await requireOk(await hostedWrite('/api/auth/logout', session, {}))
+}
+
+const access = reviewApi + '/access'
+
+export async function loadAccess(signal?: AbortSignal) {
+  const data = await read(access, signal)
+  if (!validAccess(data)) throw Error()
+  return data
+}
+
+export async function searchPeople(query: string, signal?: AbortSignal) {
+  const data = await read(access + '/people?' + new URLSearchParams({ q: query }), signal)
+  if (!isRecord(data) || !Array.isArray(data.people) || !data.people.every(validPerson)) throw Error()
+  return data.people
+}
+
+export async function requestStatus(signal?: AbortSignal) {
+  const data = await read(access + '/request', signal)
+  if (!isRecord(data) || !validRequestStatus(data.status)) throw Error()
+  return data.status
+}
+
+export async function sendRequest(session: Session, message: string) {
+  const response = await requireOk(await hostedWrite(access + '/request', session, { message }))
+  const data: unknown = await response.json()
+  if (!isRecord(data) || !validRequestStatus(data.status)) throw Error()
+  return data.status
+}
+
+export async function redeemInvite(session: Session, token: string, signal?: AbortSignal) {
+  const response = await requireOk(await hostedWrite(access + '/redeem', session, { token }, 'POST', signal))
+  const data: unknown = await response.json()
+  if (!isRecord(data) || (data.status !== 'pending' && data.status !== 'approved')) throw Error()
+  return data.status
+}
+
+export async function changeAccess(path: string, session: Session, payload?: object, method = 'POST') {
+  await requireOk(await hostedWrite(access + path, session, payload, method))
+}
+
+export async function createInvitation(session: Session, invitee: { email: string, user_id?: string }, role: Role) {
+  const response = await requireOk(await hostedWrite(access + '/invitations', session, { ...invitee, role }))
+  const data: unknown = await response.json()
+  if (!isRecord(data) || !sameOriginPath(data.url, '/reviews/')) throw Error()
+  const url = new URL(data.url, location.origin)
+  if (url.pathname !== location.pathname || !url.searchParams.has('invite')) throw Error()
+  return url.href
+}
+
+export async function loadPreviewTicket(session: Session, revision: string, preview: string, signal: AbortSignal) {
+  const response = await requireOk(
+    await hostedWrite(reviewApi + '/preview-ticket', session, { revision }, 'POST', signal),
+  )
+  const data: unknown = await response.json()
+  const url = isRecord(data) && typeof data.url === 'string' ? validatedTicket(data.url, preview) : undefined
+  if (!url) throw Error()
+  return url
+}
+
+export function validatedTicket(url: string, preview: string) {
+  try {
+    const path = new URL(preview, location.origin)
+    const ticket = new URL(url, location.origin)
+    if (path.origin === ticket.origin && path.pathname === ticket.pathname && !ticket.username && !ticket.password &&
+        !ticket.hash && /^[0-9a-f]{64}$/.test(ticket.searchParams.get('ticket') ?? '')) return ticket.href
+  } catch {
+    return undefined
+  }
+}
