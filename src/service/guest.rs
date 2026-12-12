@@ -70,6 +70,18 @@ struct Limits {
 }
 
 impl Limits {
+    fn check_pin_rate(&mut self, ip: IpAddr, invite: &str, now: Instant) -> Result<(), StatusCode> {
+        if self.ips.allow(ip, Duration::from_secs(60), 12, now)
+            && self
+                .pins
+                .allow(invite.to_owned(), Duration::from_secs(1), 1, now)
+        {
+            Ok(())
+        } else {
+            Err(StatusCode::TOO_MANY_REQUESTS)
+        }
+    }
+
     fn redeem(&mut self, token: &str, path: &str) -> Result<Ticket, StatusCode> {
         let ticket = self
             .tickets
@@ -91,12 +103,12 @@ impl<K> Default for Rate<K> {
 }
 
 impl<K: Eq + std::hash::Hash> Rate<K> {
-    fn allow(&mut self, key: K, duration: Duration, max: u32) -> bool {
-        self.0.retain(|_, (until, _)| *until > Instant::now());
+    fn allow(&mut self, key: K, duration: Duration, max: u32, now: Instant) -> bool {
+        self.0.retain(|_, (until, _)| *until > now);
         if self.0.len() >= 1024 && !self.0.contains_key(&key) {
             return false;
         }
-        let (_, count) = self.0.entry(key).or_insert((Instant::now() + duration, 0));
+        let (_, count) = self.0.entry(key).or_insert((now + duration, 0));
         if *count >= max {
             return false;
         }
@@ -215,12 +227,12 @@ async fn admit(app: &App, scope: &Scope, mut req: Request, next: Next) -> Respon
         return next.run(req).await;
     }
     if let Some(ip) = connecting_ip(headers)
-        && !scope
-            .limits
-            .lock()
-            .await
-            .requests
-            .allow(ip, Duration::from_secs(10), 80)
+        && !scope.limits.lock().await.requests.allow(
+            ip,
+            Duration::from_secs(10),
+            80,
+            Instant::now(),
+        )
     {
         return status(StatusCode::TOO_MANY_REQUESTS);
     }
@@ -308,7 +320,7 @@ async fn admit(app: &App, scope: &Scope, mut req: Request, next: Next) -> Respon
         let mut limits = scope.limits.lock().await;
         if !limits
             .writes
-            .allow(id.to_owned(), Duration::from_secs(10), 12)
+            .allow(id.to_owned(), Duration::from_secs(10), 12, Instant::now())
         {
             return status(StatusCode::TOO_MANY_REQUESTS);
         }
@@ -362,12 +374,8 @@ async fn unlock(
     };
     {
         let mut limits = scope.limits.lock().await;
-        if !limits.ips.allow(ip, Duration::from_secs(60), 12)
-            || !limits
-                .pins
-                .allow(invite.id.clone(), Duration::from_secs(1), 1)
-        {
-            return status(StatusCode::TOO_MANY_REQUESTS);
+        if let Err(code) = limits.check_pin_rate(ip, &invite.id, Instant::now()) {
+            return status(code);
         }
     }
     let valid = tokio::task::spawn_blocking(move || {
@@ -894,6 +902,23 @@ pub(super) fn owner_routes() -> Router<App> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_attempt_is_limited_until_invite_window_expires() {
+        let mut limits = Limits::default();
+        let ip = "192.0.2.1".parse().unwrap();
+        let now = Instant::now();
+
+        assert_eq!(limits.check_pin_rate(ip, "invite", now), Ok(()));
+        assert_eq!(
+            limits.check_pin_rate(ip, "invite", now + Duration::from_millis(999)),
+            Err(StatusCode::TOO_MANY_REQUESTS)
+        );
+        assert_eq!(
+            limits.check_pin_rate(ip, "invite", now + Duration::from_secs(1)),
+            Ok(())
+        );
+    }
 
     #[test]
     fn startup_diagnostics_keep_a_bounded_tail() {

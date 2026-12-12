@@ -2346,9 +2346,6 @@ exec sleep 120
             thread::sleep(Duration::from_millis(1050));
         }
         check(unlock(&locked_headers, wrong), 401);
-        if attempt == 0 {
-            check(unlock(&locked_headers, wrong), 429);
-        }
     }
     check(
         unlock(&locked_headers, locked["pin"].as_str().unwrap()),

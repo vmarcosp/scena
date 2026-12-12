@@ -33,7 +33,8 @@ SCENA_IMAGE=$image SCENA_PUBLIC_URL=https://reviews.example.org \
 for config in "$recipe"/deploy/fly/{fly,fly-prepare}.toml; do
   grep -Fx "  image = \"$image\"" "$config"
 done
-for guide in README.md docs/misc/howto-{authenticated-hosting,fly,portainer}.md; do
+for guide in README.md docs/misc/howto-{authenticated-hosting,fly,local-review,portainer}.md \
+  .agents/skills/scena/references/browser-preview.md; do
   test -s "$recipe/$guide"
 done
 
