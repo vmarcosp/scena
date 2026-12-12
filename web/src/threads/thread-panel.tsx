@@ -155,11 +155,8 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
 function ResolveButton({ thread, pending, onClick }: { thread: Thread, pending: boolean, onClick: () => void }) {
   const resolved = thread.lifecycle === 'resolved'
   const label = resolved ? 'Reopen' : 'Resolve'
-  return <ReviewButton aria-label={label} title={label} disabled={pending} onClick={onClick}
-    className="inline-flex shrink-0 items-center justify-center px-2 text-[.875rem] font-semibold">
-    <span className="hidden max-[360px]:inline-flex"><Icon name={resolved ? 'reopen' : 'check'} /></span>
-    <span className="max-[360px]:sr-only">{label}</span>
-  </ReviewButton>
+  return <IconButton icon={resolved ? 'reopen' : 'check'} label={label} title={label}
+    disabled={pending} onClick={onClick} />
 }
 
 function ThreadActions({ thread, review, canWrite, canReplace, container, onCopy, onReveal, onReplace }:
