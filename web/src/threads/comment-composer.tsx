@@ -22,8 +22,14 @@ export function targetName(target: Target) {
   return target.label || target.tag
 }
 
-export function threadTitle(target: Target, body: string) {
-  const words = (target.quote.trim() || target.label.trim() || body.trim()).split(/\s+/)
+const targetTypes: Record<string, string> = {
+  img: 'Image', svg: 'Image', figure: 'Figure', canvas: 'Canvas', video: 'Video', audio: 'Audio',
+  button: 'Button', input: 'Input', select: 'Select', textarea: 'Text field', a: 'Link',
+}
+
+export function threadTitle(target: Target) {
+  const type = 'tag' in target && Object.hasOwn(targetTypes, target.tag) ? targetTypes[target.tag] ?? 'Element' : 'Element'
+  const words = (target.quote.trim() || target.label.trim() || type).split(/\s+/)
   const prefix = Array.from(words.slice(0, 8).join(' '))
   const title = prefix.slice(0, 72).join('').trimEnd()
   return words.length > 8 || prefix.length > 72 ? title + '...' : title

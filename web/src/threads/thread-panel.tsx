@@ -56,7 +56,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
   const drag = useRef<{ id: number, y: number } | null>(null)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
-    threadTitle(pane.thread.original_target, pane.thread.body)
+    threadTitle(pane.thread.original_target)
   const titleLabel = pane.page === 'conversation' && number ? `Thread #${number}: ${targetTitle}` : undefined
   return <dialog ref={drawerRef} id="inbox-drawer" role={modal ? undefined : 'complementary'}
     aria-labelledby="inbox-title" data-review-occluder data-size={size} data-page={pane.page}
@@ -84,7 +84,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
         label={pane.page === 'replace' ? 'Back to conversation' : 'Back to inbox'}
         className="-ms-2 me-0.5" onClick={onBack} />}
       <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle} aria-label={titleLabel}
-        className={'inbox-heading m-0 min-w-0 flex-1 outline-none ' + (pane.page === 'conversation' ? 'truncate' : 'line-clamp-2')}>
+        className="inbox-heading m-0 min-w-0 flex-1 line-clamp-2 outline-none">
         {targetTitle}
       </h1>
       {pane.page === 'conversation' && <>
@@ -97,7 +97,7 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
       <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
     </header>
     {feedback}
-    {pane.page === 'list' && <InboxList {...pane} geometry={geometry} />}
+    {pane.page === 'list' && <InboxList {...pane} />}
     {pane.page === 'conversation' && <Conversation key={pane.thread.thread} {...pane} canWrite={canWrite}
       attachment={geometry.get(pane.thread.thread)} />}
     {pane.page === 'compose' && <CommentComposer composer={pane.composer} scrollClass={drawerScroll}
@@ -106,8 +106,8 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
   </dialog>
 }
 
-function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpen, geometry }:
-  Extract<Pane, { page: 'list' }> & { geometry: ReadonlyMap<string, TargetGeometry> }) {
+function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpen }:
+  Extract<Pane, { page: 'list' }>) {
   const search = query.trim().toLocaleLowerCase()
   const matches = threads.filter(({ thread }) => {
     if (thread.lifecycle !== filter) return false
@@ -133,25 +133,14 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
       </ReviewButton>
     </div>
     {matches.length ? <ul className="m-0 list-none p-0">
-      {matches.map(({ thread, number }) => {
-        const attachment = geometry.get(thread.thread)
-        return <li key={thread.thread} className="border-0 border-solid border-border [&+li]:border-t">
+      {matches.map(({ thread }) =>
+        <li key={thread.thread} className="border-0 border-solid border-border [&+li]:border-t">
           <ReviewButton data-thread-row={thread.thread} onClick={event => onOpen(thread, event.currentTarget)}
-            className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
-            <span aria-label={`Thread ${number}`}
-              className="grid size-7 place-items-center rounded-full bg-avatar text-xs font-bold tabular-nums text-action">{number}</span>
-            <span>
-              <strong className="block text-[.9375rem] leading-[1.25] font-[650]">{threadTitle(thread.original_target, thread.body)}</strong>
-              <span className="mt-0.5 line-clamp-2 text-xs leading-[1.35] text-muted">{thread.body}</span>
-            </span>
-            <span className="grid justify-items-end gap-1 text-right text-xs whitespace-nowrap text-muted">
-              {attachment && !attachment.box && (attachment.status === 'removed' || attachment.status === 'ambiguous')
-                ? targetStates[attachment.status] : <Icon name="right" />}
-              {!!thread.replies.length && <span>{thread.replies.length} {thread.replies.length === 1 ? 'reply' : 'replies'}</span>}
-            </span>
+            className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
+            <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{thread.body}</span>
+            <span className="text-muted"><Icon name="right" /></span>
           </ReviewButton>
-        </li>
-      })}
+        </li>)}
     </ul> : <p className="my-2 text-muted">{search ? 'No matching conversations.' : `No ${filter} threads.`}</p>}
   </div>
 }
@@ -186,27 +175,10 @@ function ThreadActions({ thread, review, canWrite, canReplace, container, onCopy
   </Menu.Root>
 }
 
-function Conversation({ thread, review, replies, canWrite, attachment, manualReference, onReveal }:
+function Conversation({ thread, review, replies, canWrite, attachment, manualReference }:
   Extract<Pane, { page: 'conversation' }> & { canWrite: boolean, attachment?: TargetGeometry }) {
-  const original = thread.original_target
-  const current = thread.current_target
-  const isQuote = 'kind' in current && current.kind === 'range'
-  const currentText = current.quote || targetName(current)
-  const originalText = original.quote || targetName(original)
   return <>
     <div className={drawerScroll}>
-      <ReviewButton onClick={onReveal}
-        className="review-attachment mt-1 mb-3 phone:mb-5 flex w-full items-start gap-2.5 px-3 py-2.5 text-left">
-        <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
-        <span className="min-w-0">
-          <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
-          <span className="block text-[.875rem] text-ink">{currentText}</span>
-        </span>
-      </ReviewButton>
-      {currentText !== originalText && <div className="mb-5 px-3 text-muted">
-        <span className="mb-0.5 block text-xs font-semibold">Original attachment</span>
-        <p className="m-0 text-[.875rem]">{originalText}</p>
-      </div>}
       {attachment && !attachment.box && attachment.status !== 'attached' &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
       {thread.lifecycle === 'resolved' && <p className="my-1 text-xs text-muted">

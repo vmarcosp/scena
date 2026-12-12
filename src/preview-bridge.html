@@ -1024,13 +1024,16 @@
     const id = el.hasAttribute('data-scena-anchor') && anchorId(el)
     const identity = id && Array.from(id).length <= 256 ? { anchor: id } : locator(el, 'element')
     if (!identity) return null
-    if (!prepared) return { ...identity, label: '', quote: '', before: '', after: '', incomplete: true, truncated: false }
+    const typeLabel = el.matches('img, svg, [role="img"]') ? 'Image'
+      : el.matches('video') ? 'Video' : el.matches('audio') ? 'Audio'
+      : el.matches('canvas') ? 'Canvas' : el.matches('figure') ? 'Figure' : ''
+    if (!prepared) return { ...identity, label: typeLabel, quote: '', before: '', after: '', incomplete: true, truncated: false }
     const generated = measureGenerated(el, details)
     const quote = capture(el, 2000, details, false, null, { generated })
     const previous = capture(document.body, 256, details, true, el)
     const next = capture(document.body, 256, details, false, el)
     const chars = Array.from(quote.value)
-    return { ...identity, label: chars.slice(0, 256).join(''), quote: quote.value,
+    return { ...identity, label: chars.slice(0, 256).join('') || typeLabel, quote: quote.value,
       before: previous.value, after: next.value,
       ...(details.incomplete ? { incomplete: true } : {}),
       truncated: quote.truncated || chars.length > 256 || previous.truncated || next.truncated }

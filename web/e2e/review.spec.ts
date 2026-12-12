@@ -190,7 +190,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await expect(resolved).toHaveAttribute('aria-pressed', 'true')
     await open.click()
     await query.fill('safe to switch')
-    await page.getByRole('button', { name: /Cut over.*switch traffic/ }).click()
+    await page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
     await expect(content).toHaveCSS('animation-duration', '0.16s')
     await expect(page.getByRole('heading', { name: 'Thread #1: 2. Cut over' })).toBeFocused()
     await page.getByRole('button', { name: 'Thread actions' }).click()
@@ -213,7 +213,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await reader.goto(page.url())
     await prepareControls(reader)
     await reader.getByRole('button', { name: /Threads, 1 open/ }).click()
-    await reader.getByRole('button', { name: /Cut over.*switch traffic/ }).click()
+    await reader.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
     await expect(reader.getByRole('textbox', { name: 'Reply' })).toHaveCount(0)
 
     const attempts: unknown[] = []
@@ -249,7 +249,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
 
     await page.getByRole('button', { name: 'Back to inbox' }).click()
     await query.fill('rollback checklist')
-    await page.getByRole('button', { name: /Cut over.*switch traffic/ }).click()
+    await page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
     const actions = page.getByRole('button', { name: 'Thread actions' })
     await actions.click()
     await expect(page.getByRole('menuitem', { name: 'Copy reference' })).toBeVisible()
@@ -313,10 +313,10 @@ test('distinguishes authors and agents and lets a named reader resolve', async (
     await reader.getByRole('button', { name: 'Save name', exact: true }).click()
     await prepareControls(reader)
     await reader.getByRole('button', { name: 'Threads, 2 open' }).click()
-    await reader.getByRole('button', { name: /replicate.*An agent comment/i }).click()
+    await reader.getByRole('button', { name: /An agent comment/i }).click()
     await expect(reader.getByRole('article').getByText('Agent', { exact: true })).toBeVisible()
     await reader.getByRole('button', { name: 'Back to inbox' }).click()
-    await reader.getByRole('button', { name: /Cut over.*switch traffic/ }).click()
+    await reader.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
     await expect(reader.getByRole('textbox', { name: 'Reply' })).toHaveCount(0)
     await reader.getByRole('button', { name: 'Resolve', exact: true }).click()
     await expect(reader.getByText('Resolved by Ana')).toBeVisible()
@@ -537,7 +537,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await expect(page.getByRole('button', { name: 'Threads, 1 open' })).toBeFocused()
 
     await page.getByRole('button', { name: 'Threads, 1 open' }).click()
-    await page.getByRole('button', { name: /Updated lower control.*bottom/ }).click()
+    await page.getByRole('button', { name: /What happens at the bottom/ }).click()
     const outline = page.locator('[data-scena-attachment-outline]').first()
     await expect(outline).toBeInViewport()
     expect((await outline.boundingBox())?.width).toBeCloseTo((await lower.boundingBox())?.width ?? 0)
@@ -555,9 +555,9 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await preview.getByRole('button', { name: '1. Replicate' }).click()
     await page.getByRole('button', { name: 'Confirm replacement' }).click()
     await expect(page.getByRole('heading', { name: 'Thread #1: Updated lower control' })).toBeVisible()
-    await expect(page.getByText('Original attachment', { exact: true })).toBeVisible()
-    await expect(page.getByRole('paragraph').filter({ hasText: /^Updated lower control$/ })).toBeVisible()
-    await page.getByRole('button', { name: 'Selected element 1. Replicate' }).click()
+    await expect(page.getByText('Selected element', { exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Thread actions' }).click()
+    await page.getByRole('menuitem', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
     await expect(page.locator('[data-scena-outline]').first()).toBeInViewport()
 
@@ -587,7 +587,7 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('button', { name: 'Post comment' }).click()
     await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeFocused()
-    const pin = page.getByRole('button', { name: 'Thread 1: Where do we check whether it is safe..., approximate location' })
+    const pin = page.getByRole('button', { name: 'Thread 1: Button, approximate location' })
     await expect(pin).toBeVisible()
     await expect(pin.getByText('1', { exact: true })).toHaveCSS('border-top-style', 'dashed')
     await pin.click()
@@ -600,7 +600,27 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
     await expect(page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Switch traffic' })).toBeVisible()
     await expect(pin).toBeHidden()
     await page.getByRole('button', { name: 'Threads, 1 open' }).click()
-    await expect(page.getByRole('button', { name: /Where do we check whether it is safe\.\.\./ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ })).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
+test('uses an image label in the conversation and the comment in the Inbox', async ({ page }) => {
+  const html = fixture.replace('</nav>', '</nav><img id="plan" data-scena-anchor alt="Plan" width="80" height="80" ' +
+    'src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2280%22%3E' +
+    '%3Crect width=%2280%22 height=%2280%22 fill=%22teal%22/%3E%3C/svg%3E">')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.frameLocator('iframe').getByRole('img', { name: 'Plan' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Give the plan more space.')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await openOnlyThread(page)
+    await expect(page.getByRole('heading', { name: 'Thread #1: Image' })).toHaveText('Image')
+    await expect(page.getByText('Selected element', { exact: true })).toHaveCount(0)
   } finally {
     review.dispose()
   }
@@ -756,9 +776,13 @@ test('captures a native desktop drag across inline elements', async ({ page }) =
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Clarify this passage.')
     const scrollBefore = await passage.evaluate(() => window.scrollY)
     await page.getByRole('button', { name: 'Post comment' }).click()
-    await openOnlyThread(page)
-    await expect(page.getByRole('button', { name: 'Selected text ' + quote })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Thread #1: Select these visible words and the rest of...' })).toBeVisible()
+    await page.getByRole('button', { name: 'Threads, 1 open' }).click()
+    const row = page.locator('[data-thread-row]')
+    await expect(row).toHaveText('Clarify this passage.')
+    await row.click()
+    await expect(page.getByText('Selected text', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Thread #1: Select these visible words and the rest of...' }))
+      .toHaveText('Select these visible words and the rest of...')
     const outline = page.locator('[data-scena-attachment-outline]').first()
     await expect(outline).toBeVisible()
     await expect(outline).toHaveCSS('background-color', 'rgba(67, 136, 252, 0.133)')
