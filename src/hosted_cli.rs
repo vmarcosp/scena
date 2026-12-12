@@ -157,7 +157,7 @@ impl AuthRemote {
             .route("/auth/callback", get(loopback))
             .with_state(Arc::new(state));
         let (stop, stopped) = oneshot::channel();
-        let task = tokio::spawn(async move {
+        let mut task = tokio::spawn(async move {
             axum::serve(listener, router)
                 .with_graceful_shutdown(async {
                     let _ = stopped.await;
@@ -186,7 +186,10 @@ impl AuthRemote {
         }
         let result = tokio::time::timeout(Duration::from_secs(LOGIN_TTL as u64), receiver).await;
         let _ = stop.send(());
-        task.await??;
+        match tokio::time::timeout(Duration::from_secs(2), &mut task).await {
+            Ok(result) => result??,
+            Err(_) => task.abort(),
+        }
         let code = result
             .context("CLI sign-in timed out")?
             .context("CLI sign-in closed")?;
@@ -203,7 +206,10 @@ impl AuthRemote {
             valid_token(&token),
             "instance returned an invalid CLI credential"
         );
-        save_token(profile, &credential_path(profile, &self.origin), &token)?;
+        if let Err(error) = save_token(profile, &credential_path(profile, &self.origin), &token) {
+            let _ = self.revoke_token(&token).await;
+            return Err(error);
+        }
         println!("Signed in to {}", self.origin);
         Ok(())
     }
@@ -237,20 +243,7 @@ impl AuthRemote {
     pub(crate) async fn logout(&self, profile: &Path) -> Result<()> {
         let path = credential_path(profile, &self.origin);
         if let Some(token) = read_token(&path)? {
-            let response = self
-                .client
-                .post(format!("{}/api/auth/logout", self.origin))
-                .bearer_auth(&token)
-                .send()
-                .await?;
-            ensure!(
-                matches!(
-                    response.status(),
-                    StatusCode::NO_CONTENT | StatusCode::UNAUTHORIZED
-                ),
-                "instance rejected CLI logout ({})",
-                response.status()
-            );
+            self.revoke_token(&token).await?;
             let _guard = lock_credentials(profile)?;
             if read_token(&path)?.as_deref() == Some(&token) {
                 std::fs::remove_file(path)?;
@@ -258,6 +251,23 @@ impl AuthRemote {
             }
         }
         println!("Signed out of {}", self.origin);
+        Ok(())
+    }
+    async fn revoke_token(&self, token: &str) -> Result<()> {
+        let response = self
+            .client
+            .post(format!("{}/api/auth/logout", self.origin))
+            .bearer_auth(token)
+            .send()
+            .await?;
+        ensure!(
+            matches!(
+                response.status(),
+                StatusCode::NO_CONTENT | StatusCode::UNAUTHORIZED
+            ),
+            "instance rejected CLI logout ({})",
+            response.status()
+        );
         Ok(())
     }
 }
@@ -300,4 +310,36 @@ async fn loopback(
             .into_response();
     }
     StatusCode::GONE.into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn saved_credentials_are_private_and_scoped_to_canonical_https_instances() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin = "https://scena.example.test";
+        let path = credential_path(dir.path(), origin);
+        let token = random_token().unwrap();
+        save_token(dir.path(), &path, &token).unwrap();
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
+        assert_eq!(
+            read_credential(dir.path(), "https://SCENA.example.test:443/")
+                .unwrap()
+                .as_deref(),
+            Some(token.as_str())
+        );
+        for other in [
+            "https://scena.example.test:8443",
+            "http://scena.example.test",
+            "https://scena.example.test/path",
+            "https://review.example.test",
+        ] {
+            assert!(read_credential(dir.path(), other).unwrap().is_none());
+        }
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(read_credential(dir.path(), origin).is_err());
+    }
 }
