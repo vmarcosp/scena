@@ -92,31 +92,51 @@ try {
   await page.click("a[download]");
   const copy = await saved;
   assert.equal(copy.suggestedFilename(), "self-hosting.html");
-  const offline = await browser.newContext({ offline: true, reducedMotion: "reduce", viewport: { width: 320, height: 640 } });
+  const offline = await browser.newContext({
+    offline: true,
+    reducedMotion: "reduce",
+    viewport: { width: 320, height: 640 },
+  });
   const download = await offline.newPage();
-  download.setDefaultTimeout(3500);
-  download.on("pageerror", error => issues.add(error.message));
+  offline.setDefaultTimeout(3500);
+  offline.on("weberror", (error) => issues.add(error.error().message));
   const html = readFileSync(await copy.path(), "utf8");
   assert(Buffer.byteLength(html) < 5 * 1024 * 1024);
   await download.setContent(html);
   await download.click("#laptop");
   assert.match(await download.innerText(".result"), /stays open/);
   // Use the review iframe's sandbox so the demo cannot rely on form submission.
-  await download.setContent('<iframe width="320" height="610" sandbox="allow-scripts"></iframe>');
-  await download.locator("iframe").evaluate((frame, source) => {
-    (frame as HTMLIFrameElement).srcdoc = source;
-  }, html);
-  const artifact = download.frames()[1];
+  const review = await offline.newPage();
+  await review.route("https://review.test/", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<iframe width="320" height="610" sandbox="allow-scripts" src="https://preview.test/"></iframe>',
+    }),
+  );
+  await review.route("https://preview.test/", (route) =>
+    route.fulfill({ contentType: "text/html", body: html }),
+  );
+  await review.goto("https://review.test/");
+  const artifact = review.frame({ url: "https://preview.test/" });
   assert(artifact);
   await artifact.click("#laptop", { timeout: 3500 });
   assert.match(await artifact.locator(".result").innerText(), /stays open/);
-  assert(await artifact.evaluate(() =>
-    document.images.length > 0 && [...document.images].every(img => img.naturalWidth > 0) &&
-    [...document.querySelectorAll("svg image")].every(img => img.getAttribute("href")?.startsWith("data:"))
-  ));
+  assert(
+    await artifact.evaluate(
+      () =>
+        document.images.length > 0 &&
+        [...document.images].every((img) => img.naturalWidth > 0) &&
+        [...document.querySelectorAll("svg image")].every((img) =>
+          img.getAttribute("href")?.startsWith("data:"),
+        ),
+    ),
+  );
   await artifact.click("#start");
   await artifact.click('[data-host="fly"]');
-  assert.equal(await artifact.innerText("#manual"), "scena.marcos.id/docs/fly/");
+  assert.equal(
+    await artifact.innerText("#manual"),
+    "scena.marcos.id/docs/fly/",
+  );
   await artifact.click("#path [data-next]");
   await artifact.click('button[data-route="preview"]');
   assert.match(await artifact.innerText("#routing p"), /sandbox/);
