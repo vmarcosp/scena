@@ -2,6 +2,7 @@ mod guest;
 mod hosted;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
+mod hosted_publication;
 
 pub use hosted::serve_hosted;
 

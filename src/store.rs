@@ -1,5 +1,6 @@
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
+pub(crate) mod hosted_publication;
 pub mod invites;
 
 use crate::portable::Document;

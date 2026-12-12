@@ -202,12 +202,14 @@ pub async fn serve_authenticated(
     let _lock = hosted_auth::lock_volume(directory, false)?;
     let store = Store::open_protected(directory).await?;
     store.init_access().await?;
+    crate::store::hosted_publication::install(store.pool()).await?;
     let app = Arc::new(HostedAuth::new(store, public_url, preview_origin, config).await?);
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding authenticated listener on {listen}"))?;
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let private = super::hosted_access::router(app.clone());
+    let private = super::hosted_access::router(app.clone())
+        .merge(super::hosted_publication::router(app.clone()));
     let shutdown = app.shutdown.clone();
     axum::serve(listener, protected_router(app, private))
         .with_graceful_shutdown(async move {

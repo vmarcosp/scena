@@ -435,7 +435,14 @@ async fn management(
     Path(id): Path<String>,
 ) -> AccessResult<Json<Value>> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
-    Ok(Json(db::management(&mut tx, &id).await?))
+    let mut result = db::management(&mut tx, &id).await?;
+    let publication = store::hosted_publication::current(&mut tx, &id)
+        .await?
+        .map(|publication| publication.link(&app.app_origin));
+    result["publication"] = serde_json::to_value(publication)?;
+    result["can_publish_publicly"] = json!(true);
+    tx.commit().await?;
+    Ok(Json(result))
 }
 #[derive(Deserialize)]
 struct Search {
