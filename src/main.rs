@@ -198,7 +198,7 @@ enum HostedCommand {
     FirstReview(first_review::FirstReview),
     /// Set up private HTTP or authenticated HTTPS hosting. Run without flags for the wizard.
     Setup(hosted_setup::Setup),
-    /// Check authenticated storage or HTTPS routing without changing deployment settings.
+    /// Check hosted storage, snapshots, or private HTTP and authenticated HTTPS routing.
     Doctor(hosted_doctor::Doctor),
     /// Initialize an empty authenticated volume.
     Init {
@@ -221,7 +221,7 @@ enum HostedCommand {
         #[arg(long)]
         backup: PathBuf,
     },
-    /// Restore a SQLite snapshot and revoke restored credentials.
+    /// Restore into an empty directory and revoke any restored authenticated credentials.
     Restore {
         #[arg(long)]
         data_dir: PathBuf,

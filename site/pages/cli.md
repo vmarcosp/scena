@@ -46,7 +46,7 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 
 ## Hosted commands
 
-Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.0 or a [matching source build](/docs/deploy/#build-from-a-checkout).
+Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.1 or later, or a [matching source build](/docs/deploy/#build-from-a-checkout).
 
 | Command | Purpose |
 | --- | --- |
@@ -54,7 +54,8 @@ Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.0 or a [matchin
 | `scena hosted setup --headless --app HOST --preview HOST --issuer URL --client-id ID --output DIR` | Generate an authenticated project. Use `--target compose`, `portainer` or `fly`. |
 | `--deploy --secret-file FILE` | Start an authenticated Compose project and wait for container health. |
 | `--dry-run --json` | Print the plan without writing files or starting services. |
-| `scena hosted doctor --data-dir DIR` | Check authenticated storage and administrator state as the service user. |
+| `scena hosted doctor --data-dir DIR` | Check private or authenticated storage as the service user. |
+| `scena hosted doctor --private-ip IP` | Check private app and preview ports from a trusted device. |
 | `scena hosted doctor --public-url APP --preview-origin PREVIEW` | Check routing and versions. Add `--review ID` to test the event stream after login. |
 | `scena hosted doctor --backup FILE` | Inspect a private SQLite snapshot before a restore rehearsal. |
 | `scena hosted first-review --create-organization NAME` | Publish a built-in sample as a new organization owner. For an existing team use `--organization ID`. |

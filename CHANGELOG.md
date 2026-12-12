@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.1
+
+- Back up a running private server with `scena hosted backup`. Check the snapshot with `scena hosted doctor --backup` and restore it to empty storage. Restoring preserves the access mode and revokes authenticated sessions and credentials.
+- Run `scena hosted doctor --private-ip ADDRESS` from a trusted device to check the app and preview ports.
+- Check data ownership and permissions before upgrading. Scena rejects group or world writable data directories and database files readable by other users. For a private v0.6.0 server, [copy the volume before upgrading](https://scena.marcos.id/docs/hardening/).
+- Add `--verify-provenance` to the installer to require a GitHub attestation for the downloaded archive. The default install still checks SHA-256.
+- The [automation guide](https://scena.marcos.id/docs/authenticated-hosting/) now saves the credential ID for revocation.
+
 ## v0.6.0
 
 - Ask the Scena skill to open your first review, or run `scena start` to try the built-in sample. Pass a file or folder to review your own HTML. The terminal wizard and headless commands support local reviews, private links and hosted instances.

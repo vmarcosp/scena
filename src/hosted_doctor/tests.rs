@@ -74,7 +74,7 @@ async fn validates_readiness_role_version_body_and_legacy_response() {
             }),
         );
         let (origin, server) = serve(router).await;
-        let app = readiness(&client, &origin, "app").await;
+        let app = readiness(&client, &origin, "app", "authenticated").await;
         server.abort();
         assert!(app.check("app_ready").status == status, "{name}");
         let preview = Readiness::Verified(env!("CARGO_PKG_VERSION").to_owned());
@@ -147,4 +147,52 @@ fn requires_a_complete_refresh_from_an_active_stream() {
     assert!(!has_refresh_event(b": comment\n\n"));
     assert!(has_refresh_event(b"data: refresh\n\n"));
     assert!(has_refresh_event(b"event: access\r\ndata: refresh\r\n\r\n"));
+}
+
+#[tokio::test]
+async fn private_doctor_requires_both_host_roles_and_preview_isolation() {
+    fn router(role: &'static str, reviews: StatusCode) -> Router {
+        Router::new()
+            .route(
+                "/readyz",
+                get(move || async move {
+                    (
+                        [
+                            (READY_MODE, "private"),
+                            (READY_HOST_ROLE, role),
+                            (READY_VERSION, env!("CARGO_PKG_VERSION")),
+                        ],
+                        "ready",
+                    )
+                }),
+            )
+            .route("/api/reviews", get(move || async move { reviews }))
+    }
+    let (app, app_server) = serve(router("app", StatusCode::OK)).await;
+    let (preview, preview_server) = serve(router("preview", StatusCode::NOT_FOUND)).await;
+    let (leaky, leaky_server) = serve(router("preview", StatusCode::OK)).await;
+    let app = app.port().unwrap();
+    let preview = preview.port().unwrap();
+    for (first, second, expected) in [
+        (app, preview, vec![]),
+        (
+            preview,
+            app,
+            vec!["app_ready", "preview_ready", "preview_isolation"],
+        ),
+        (app, leaky.port().unwrap(), vec!["preview_isolation"]),
+        (app, app, vec!["origins"]),
+    ] {
+        let mut checks = Vec::new();
+        private_checks(std::net::Ipv4Addr::LOCALHOST, first, second, &mut checks).await;
+        let failures: Vec<_> = checks
+            .iter()
+            .filter(|c| c.status == Status::Fail)
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(failures, expected);
+    }
+    app_server.abort();
+    preview_server.abort();
+    leaky_server.abort();
 }

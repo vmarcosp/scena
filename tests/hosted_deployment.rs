@@ -219,3 +219,32 @@ fn first_review_requires_one_explicit_destination() {
         assert_eq!(out.status.code(), Some(2));
     }
 }
+
+#[test]
+fn private_doctor_reports_connection_failures_in_a_fresh_cli_process() {
+    // Hold two non-listening sockets so the kernel rejects connections on our own ports.
+    let reserve = || {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        socket
+    };
+    let app = reserve();
+    let preview = reserve();
+    let result = hosted()
+        .args([
+            "doctor",
+            "--json",
+            "--private-ip",
+            "127.0.0.1",
+            "--app-port",
+        ])
+        .arg(app.local_addr().unwrap().port().to_string())
+        .arg("--preview-port")
+        .arg(preview.local_addr().unwrap().port().to_string())
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(check(&report, "app_ready")["status"], "fail");
+    assert_eq!(check(&report, "preview_ready")["status"], "fail");
+}

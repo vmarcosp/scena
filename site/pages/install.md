@@ -39,3 +39,36 @@ scena --version
 ```
 
 [Start your first review](/docs/quickstart/), [change the install location](/docs/configuration/#installer), or [update Scena](/docs/update/).
+
+## Verify the release workflow
+
+From v0.6.1, add `--verify-provenance` to require a GitHub attestation
+before the installer extracts the archive. Install a recent GitHub CLI,
+sign in with `gh auth login` and check `gh attestation verify --help`.
+The check requires Scena's release workflow on `main` and a GitHub-hosted
+runner. Failure leaves the existing binary and skills in place.
+
+To pin both the installer and the build, set `SCENA_SOURCE_SHA` to the
+40-character lowercase commit ID you reviewed for the release. Run these
+commands in a fresh directory. Adjust the version when upgrading.
+
+```sh
+export SCENA_REF=v0.6.1
+: "${SCENA_SOURCE_SHA:?Set the reviewed release commit first}"
+export SCENA_SOURCE_SHA
+curl -fsSL "https://raw.githubusercontent.com/vmarcosp/scena/$SCENA_SOURCE_SHA/install.sh" -o install.sh &&
+  bash install.sh --verify-provenance --with-skill
+```
+
+For the hosting archive, download it from the same release and run
+the following command in the download directory.
+
+```sh
+gh attestation verify "scena-hosting-$SCENA_REF.tar.gz" \
+  --repo vmarcosp/scena --signer-workflow vmarcosp/scena/.github/workflows/release.yml \
+  --source-ref refs/heads/main --source-digest "$SCENA_SOURCE_SHA" --deny-self-hosted-runners
+```
+
+Unset `SCENA_REF` and `SCENA_SOURCE_SHA` after the check. Every install
+checks SHA-256. Repeat the verified installation for each upgrade if you
+require provenance. The default `scena update` uses the standard checksum path.

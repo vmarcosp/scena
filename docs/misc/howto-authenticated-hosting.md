@@ -189,10 +189,9 @@ export SCENA_REMOTE=https://reviews.example.org
 scena auth status
 scena list
 scena export "$REVIEW_ID" --output review.html
-scena auth logout
 ```
 
-To give a job scoped access, issue a credential for one review. Keep
+While signed in as a manager, issue a credential for one review. Keep
 the issued token in a private file. Use the credential ID to revoke it.
 
 ```sh
@@ -202,11 +201,15 @@ chmod 700 "$credential_dir"
 scena automation issue "$REVIEW_ID" --role commenter --expires-in 3600 > "$credential_dir/issued.json"
 jq -r '.token' "$credential_dir/issued.json" > "$credential_dir/automation.token"
 chmod 600 "$credential_dir/automation.token"
-jq -r '.id' "$credential_dir/issued.json"
+CREDENTIAL_ID=$(jq -er '.id' "$credential_dir/issued.json")
 rm "$credential_dir/issued.json"
 SCENA_AUTOMATION_TOKEN_FILE="$credential_dir/automation.token" scena threads list "$REVIEW_ID"
 scena automation revoke "$REVIEW_ID" "$CREDENTIAL_ID"
 ```
+
+Check that the same job can no longer list threads with the revoked token.
+Keep the ID until you confirm revocation. Remove the job's token file
+and run `scena auth logout` when you finish.
 
 ## Upgrade, back up, or restore
 

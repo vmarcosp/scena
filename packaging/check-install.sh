@@ -98,6 +98,30 @@ cmp "$work/original-binary" "$SCENA_BIN_DIR/scena"
 test -L "$SCENA_SKILLS_DIR/scena"
 cp "$work/good-checksums" "$SCENA_TEST_RELEASE/SHA256SUMS"
 
+cat > "$work/mock/gh" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+test "$1 $2" = "attestation verify"
+test "${3##*/}" = "$SCENA_TEST_ASSET"
+test ! -e "${3%.tar.gz}"
+shift 3
+test "$*" = "--repo vmarcosp/scena --signer-workflow vmarcosp/scena/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners --source-digest $SCENA_SOURCE_SHA"
+test "$SCENA_TEST_ATTEST" = pass
+MOCK
+chmod +x "$work/mock/gh"
+export SCENA_SOURCE_SHA=1111111111111111111111111111111111111111
+export SCENA_TEST_ATTEST=fail
+if install_scena --verify-provenance > "$work/rejected" 2>&1; then
+  printf 'Installer accepted unverified provenance.\n' >&2
+  exit 1
+fi
+grep -q 'Could not verify provenance' "$work/rejected"
+cmp "$work/original-binary" "$SCENA_BIN_DIR/scena"
+test -L "$SCENA_SKILLS_DIR/scena"
+export SCENA_TEST_ATTEST=pass
+install_scena --verify-provenance > "$work/verified"
+unset SCENA_SOURCE_SHA SCENA_TEST_ATTEST
+
 rm -- "$SCENA_SKILLS_DIR/scena"
 mkdir "$SCENA_SKILLS_DIR/scena"
 touch "$SCENA_SKILLS_DIR/scena/obsolete"

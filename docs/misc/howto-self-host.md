@@ -18,6 +18,7 @@ load the artifact from a second hostname. Both modes store reviews in SQLite.
 | Docker Standalone with a web console | [Portainer](howto-portainer.md) | Local Compose runtime test, web console unverified |
 | Managed Machine with a local disk | [Fly.io](howto-fly.md) | Offline configuration only |
 
+[Check network access and rehearse recovery](howto-harden.md) before your first upgrade.
 Keep private-IP instances off public networks. Plan for downtime during
 updates. A single volume keeps reviews across restarts. Keep a backup on
 separate storage.
@@ -25,7 +26,7 @@ separate storage.
 ## Install the CLI
 
 For Docker Compose, install Docker with the Compose plugin on your host.
-Install Scena v0.6.0 or later on the same host. The wizard uses the matching
+Install Scena v0.6.1 or later on the same host. The wizard uses the matching
 image from GitHub Container Registry by default.
 
 ```sh

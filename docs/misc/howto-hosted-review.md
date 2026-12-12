@@ -10,7 +10,7 @@ stable IPv4 address. It serves HTTP without DNS, TLS, or a sign-in provider.
 
 ## Requirements
 
-- Install Scena v0.6.0 and Docker with Compose on the server.
+- Install Scena v0.6.1 or later and Docker with Compose on the server.
   [Install the CLI](howto-install.md)
 - Choose a stable private IPv4 address on the Docker host. Setup accepts
   RFC 1918 addresses, including `192.168.1.20`, and shared VPN addresses in
@@ -66,6 +66,10 @@ to update an existing review and keep its URL and threads.
 If startup fails after setup writes the files, run `docker compose ps` and
 `docker compose logs --tail 50` in that directory. Fix the cause and run
 `docker compose up -d --wait` there to keep the original project and volume.
+
+With v0.6.1 or later, run `scena hosted doctor --private-ip 192.168.1.20`
+from a trusted device. [Back up and rehearse recovery](howto-harden.md)
+before upgrading, especially from a private v0.6.0 instance.
 
 ## Build and run with Docker
 

@@ -12,6 +12,17 @@ When the user asks to install Scena, try a review, choose where to run it, or
 set up a server, follow [Open the first Scena review](references/first-review.md).
 Run the setup on the intended machine and return the review link.
 
+## Check access before sharing
+
+- Confirm the destination and audience before uploading a private artifact.
+  Use a named invite for a guest. Keep author links on the author's devices.
+- For private hosting, confirm full access for everyone who can reach the
+  service. Check the VPN or firewall policy separately. For accounts or
+  internet access, require authenticated hosting with two HTTPS names.
+- Keep sign-in codes, credentials and private URLs out of shared output.
+  Use the [server checklist](https://scena.marcos.id/docs/hardening/) before
+  changing access or storage.
+
 ## Optional taste
 
 Without `--taste`, skip all taste references and bundled fonts. Do not choose a taste.
