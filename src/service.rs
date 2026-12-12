@@ -1,5 +1,6 @@
 mod guest;
 mod hosted;
+pub(crate) mod hosted_auth;
 
 pub use hosted::serve_hosted;
 

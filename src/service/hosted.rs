@@ -171,6 +171,7 @@ pub async fn serve_hosted(
     public_url: &str,
     preview_origin: &str,
 ) -> Result<()> {
+    let _lock = crate::store::hosted_auth::lock_volume(data_dir, false)?;
     let app = build_hosted_app(
         Store::open_hosted(data_dir).await?,
         public_url,
