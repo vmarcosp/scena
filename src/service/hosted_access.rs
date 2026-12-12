@@ -387,6 +387,9 @@ async fn events(
             return None;
         }
         loop {
+            if *s.app.shutdown.borrow() {
+                return None;
+            }
             if s.version >= 0 {
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
