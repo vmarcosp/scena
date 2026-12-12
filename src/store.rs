@@ -36,6 +36,7 @@ pub enum StoreError {
     NotFound,
     Forbidden,
     Unauthorized,
+    RateLimited,
     Stale,
     LifecycleChanged,
     Conflict,
@@ -48,6 +49,7 @@ impl fmt::Display for StoreError {
         match self {
             Self::Forbidden => f.write_str("permission denied"),
             Self::Unauthorized => f.write_str("sign in required"),
+            Self::RateLimited => f.write_str("try again shortly"),
             Self::NotFound => f.write_str("review or thread not found"),
             Self::Stale => f.write_str("revision changed; select a target again"),
             Self::LifecycleChanged => f.write_str("thread status changed"),
@@ -78,6 +80,7 @@ impl IntoResponse for StoreError {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::Stale | Self::LifecycleChanged => StatusCode::CONFLICT,
             Self::Conflict => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Invalid => StatusCode::BAD_REQUEST,

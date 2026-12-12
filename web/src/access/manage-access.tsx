@@ -167,7 +167,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
   }
 
   function publish(action: 'publish' | 'withdraw') {
-    void mutate(() => changeAccess('/publication', session, action === 'publish' ? { revision } : undefined,
+    void mutate(() => changeAccess('/publication', session, action === 'publish' ? { revision, title } : undefined,
       action === 'publish' ? 'POST' : 'DELETE'), action === 'publish' ? 'Revision published.' : 'Public link withdrawn.', () => {
       setConfirmPublication(undefined)
       setCopying(undefined)
@@ -351,7 +351,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
             {overview.publication && <ReviewButton onClick={() => {
               if (overview.publication) void copyLink(overview.publication.url, 'Public link')
             }}>Copy public link</ReviewButton>}
-            {overview.publication?.revision !== revision &&
+            {(overview.publication?.revision !== revision || overview.publication?.title !== title) &&
               <ReviewButton onClick={() => setConfirmPublication('publish')}>Publish current revision</ReviewButton>}
             {overview.publication && <ReviewButton onClick={() => setConfirmPublication('withdraw')}>Withdraw</ReviewButton>}
           </div>}

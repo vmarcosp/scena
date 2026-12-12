@@ -1,4 +1,4 @@
-use super::hosted_auth::HostedAuth;
+use super::{hosted_auth::HostedAuth, rate_limit::RateLimit};
 use crate::store::{
     StoreError,
     hosted_access::{Action, audit, authorize},
@@ -7,21 +7,35 @@ use crate::store::{
 };
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Request, State},
     http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
 use serde::Deserialize;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
 pub(crate) fn router(app: Arc<HostedAuth>) -> Router {
     Router::new()
-        .route("/public/{id}", get(public_page).head(head_public_page))
+        .route(
+            "/public/{id}",
+            get(public_page)
+                .head(head_public_page)
+                .layer(middleware::from_fn_with_state(
+                    Arc::new(RateLimit::new(120, Duration::from_secs(1))),
+                    gate,
+                )),
+        )
         .route(
             "/preview/public/{id}/{ticket}",
-            get(public_preview).head(reject_head),
+            get(public_preview)
+                .head(reject_head)
+                .layer(middleware::from_fn_with_state(
+                    Arc::new(RateLimit::new(240, Duration::from_secs(1))),
+                    gate,
+                )),
         )
         .route(
             "/api/reviews/{id}/access/publication",
@@ -31,10 +45,18 @@ pub(crate) fn router(app: Arc<HostedAuth>) -> Router {
         .with_state(app)
 }
 
+async fn gate(State(limit): State<Arc<RateLimit>>, request: Request, next: Next) -> Response {
+    if limit.allow() {
+        return next.run(request).await;
+    }
+    (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "1")]).into_response()
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PublishInput {
     revision: String,
+    title: String,
 }
 
 async fn publish(
@@ -54,7 +76,7 @@ async fn publish(
     let review = review.to_string();
     let mut tx = app.store.pool().begin_with("BEGIN IMMEDIATE").await?;
     authorize(&mut tx, &principal, &review, Action::Manage).await?;
-    let (publication, created) = pin(&mut tx, &review, &input.revision)
+    let pinned = pin(&mut tx, &review, &input.revision, &input.title)
         .await?
         .ok_or(StoreError::Stale)?;
     if created {
@@ -68,7 +90,7 @@ async fn publish(
         .await?;
     }
     tx.commit().await?;
-    Ok(Json(publication.link(&app.app_origin)))
+    Ok(Json(pinned.publication.link(&app.app_origin)))
 }
 
 async fn unpublish(

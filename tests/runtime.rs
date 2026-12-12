@@ -321,11 +321,13 @@ fn detached_handoff_and_delivery() {
         .filter(|value| value.starts_with("/assets/"))
     {
         let (head, body) = get(&host, asset);
-        assert!(head.contains(if asset.ends_with(".js") {
-            "text/javascript"
-        } else {
-            "text/css"
-        }));
+        let mime = match Path::new(&asset).extension().and_then(|ext| ext.to_str()) {
+            Some("js") => "text/javascript",
+            Some("css") => "text/css",
+            Some("svg") => "image/svg+xml",
+            extension => panic!("unexpected embedded asset extension: {extension:?}"),
+        };
+        assert!(head.contains(mime));
         assert!(!body.is_empty());
         count += 1;
     }

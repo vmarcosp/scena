@@ -13,7 +13,7 @@ export type Capabilities = { comment: boolean, edit: boolean, manage_access: boo
 export type Member = Person & { role: Role | null, manage_access: boolean, inherited_role?: OrganizationRole | null }
 export type AccessRequest = { id: string, person: Person, message?: string | null }
 export type Invitation = { id: string, email: string, role: Role }
-export type Publication = { url: string, revision: string }
+export type Publication = { url: string, revision: string, title: string }
 export type RequestStatus = 'none' | 'pending' | 'approved' | 'declined' | 'revoked'
 export type AccessOverview = {
   audience: Audience
@@ -67,7 +67,7 @@ function validInvitation(value: unknown): value is Invitation {
   return isRecord(value) && typeof value.id === 'string' && typeof value.email === 'string' && validRole(value.role)
 }
 function validPublication(value: unknown): value is Publication {
-  return isRecord(value) && sameOriginPath(value.url, '/public/') && typeof value.revision === 'string'
+  return isRecord(value) && sameOriginPath(value.url, '/public/') && typeof value.revision === 'string' && typeof value.title === 'string'
 }
 function validAccess(value: unknown): value is AccessOverview {
   return isRecord(value) && (value.audience === 'specific' || value.audience === 'organization') &&
@@ -94,6 +94,7 @@ function signalWithTimeout(signal?: AbortSignal) {
 export function hostedWrite(path: string, session: Session, payload?: object, method = 'POST', signal?: AbortSignal) {
   return fetch(path, {
     method,
+    referrerPolicy: 'same-origin',
     signal: signalWithTimeout(signal),
     headers: { 'X-Scena-CSRF': session.csrf_token, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
     body: payload && JSON.stringify(payload),

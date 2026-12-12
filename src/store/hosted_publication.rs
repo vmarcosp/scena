@@ -1,3 +1,4 @@
+use super::StoreError;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{SqliteConnection, SqlitePool};
@@ -38,12 +39,14 @@ pub(crate) async fn install(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 pub(crate) struct Publication {
     pub(crate) id: String,
     pub(crate) revision: String,
+    title: String,
 }
 
 #[derive(Serialize)]
 pub(crate) struct PublicLink {
     url: String,
     revision: String,
+    title: String,
 }
 
 impl Publication {
@@ -51,6 +54,7 @@ impl Publication {
         PublicLink {
             url: format!("{app_origin}/public/{}", self.id),
             revision: self.revision,
+            title: self.title,
         }
     }
 }
@@ -60,7 +64,7 @@ pub(crate) async fn current(
     review: &str,
 ) -> Result<Option<Publication>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, revision FROM hosted_publications
+        "SELECT id, revision, title FROM hosted_publications
          WHERE review = ? AND withdrawn_at IS NULL",
     )
     .bind(review)
@@ -70,32 +74,46 @@ pub(crate) async fn current(
 
 // The caller authorizes Manage access and records an audit entry in this
 // same write transaction.
+pub(crate) struct Pinned {
+    pub(crate) publication: Publication,
+    pub(crate) created: bool,
+    pub(crate) withdrawn: Option<String>,
+}
+
 pub(crate) async fn pin(
     conn: &mut SqliteConnection,
     review: &str,
     revision: &str,
-) -> Result<Option<(Publication, bool)>, sqlx::Error> {
+    approved_title: &str,
+) -> Result<Option<Pinned>, sqlx::Error> {
     if let Some(existing) = current(conn, review).await?
         && existing.revision == revision
+        && existing.title == approved_title
     {
-        return Ok(Some((existing, false)));
+        return Ok(Some(Pinned {
+            publication: existing,
+            created: false,
+            withdrawn: None,
+        }));
     }
 
     // The title describes the currently reviewed revision. Capture it before
     // an editor publishes another revision or changes the title.
     let record: Option<(String, String)> = sqlx::query_as(
         "SELECT artifact, COALESCE(title, 'Untitled artifact')
-         FROM registrations WHERE review = ? AND revision = ?",
+         FROM registrations WHERE review = ? AND revision = ?
+         AND COALESCE(title, 'Untitled artifact') = ?",
     )
     .bind(review)
     .bind(revision)
+    .bind(approved_title)
     .fetch_optional(&mut *conn)
     .await?;
     let Some((artifact, title)) = record else {
         return Ok(None);
     };
 
-    withdraw(conn, review).await?;
+    let withdrawn = withdraw(conn, review).await?;
     let id = Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO hosted_publications(id, review, artifact, revision, title)
@@ -105,16 +123,18 @@ pub(crate) async fn pin(
     .bind(review)
     .bind(artifact)
     .bind(revision)
-    .bind(title)
+    .bind(&title)
     .execute(conn)
     .await?;
-    Ok(Some((
-        Publication {
+    Ok(Some(Pinned {
+        publication: Publication {
             id,
             revision: revision.to_owned(),
+            title,
         },
-        true,
-    )))
+        created: true,
+        withdrawn,
+    }))
 }
 
 pub(crate) async fn withdraw(
@@ -144,7 +164,7 @@ fn digest(ticket: &str) -> String {
 pub(crate) async fn issue_ticket(
     pool: &SqlitePool,
     publication: Uuid,
-) -> Result<Option<(String, String)>, sqlx::Error> {
+) -> Result<Option<(String, String)>, StoreError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let publication = publication.to_string();
     let title: Option<String> = sqlx::query_scalar(
@@ -160,14 +180,18 @@ pub(crate) async fn issue_ticket(
         .execute(&mut *tx)
         .await?;
     let ticket = Uuid::new_v4().simple().to_string();
-    sqlx::query(
+    let issued = sqlx::query(
         "INSERT INTO hosted_public_tickets(digest, publication, expires_at)
-         VALUES (?, ?, unixepoch() + 30)",
+         SELECT ?, ?, unixepoch() + 30
+         WHERE (SELECT count(*) FROM hosted_public_tickets) < 2048",
     )
     .bind(digest(&ticket))
     .bind(publication)
     .execute(&mut *tx)
     .await?;
+    if issued.rows_affected() == 0 {
+        return Err(StoreError::RateLimited);
+    }
     tx.commit().await?;
     Ok(Some((title, ticket)))
 }
@@ -229,11 +253,24 @@ mod tests {
         install(&db).await.unwrap();
 
         let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let (public, created) = pin(&mut tx, "review", "a").await.unwrap().unwrap();
-        assert!(created);
-        let (same, created) = pin(&mut tx, "review", "a").await.unwrap().unwrap();
-        assert_eq!(same.id, public.id);
-        assert!(!created);
+        assert!(
+            pin(&mut tx, "review", "a", "Stale title")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let pinned = pin(&mut tx, "review", "a", "Approved title")
+            .await
+            .unwrap()
+            .unwrap();
+        let public = pinned.publication;
+        assert!(pinned.created);
+        let same = pin(&mut tx, "review", "a", "Approved title")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(same.publication.id, public.id);
+        assert!(!same.created);
         tx.commit().await.unwrap();
 
         sqlx::query("UPDATE registrations SET revision = 'b', title = 'Internal title'")

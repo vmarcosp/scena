@@ -213,6 +213,8 @@ scena hosted restore --data-dir /srv/scena/restore --backup /srv/backups/scena.s
 Restore into a fresh private directory as the user that runs Scena. Start a
 separate instance on the restored data. Verify the expected access policy,
 publication state, content, and history before bringing it into service.
+An older snapshot can contain a link or invitation that someone later
+withdrew. Review these records before reopening ingress.
 Old browser and CLI sessions, automation credentials, and preview tickets
 expire on restore. Users sign in again. Use the pre-migration snapshot and
 old binary in an isolated trusted environment to rehearse rollback.
