@@ -10,7 +10,7 @@ use crate::store::{
 use anyhow::{Context, Result, ensure};
 use axum::{
     Form, Json, Router,
-    extract::{DefaultBodyLimit, OriginalUri, Path, Query, Request, State},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Redirect, Response},
@@ -69,7 +69,7 @@ impl HostedAuth {
         );
         let app_origin = app.origin().ascii_serialization();
         let preview_origin = preview.origin().ascii_serialization();
-        let shell_csp = format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'").parse()?;
+        let shell_csp = format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'").parse()?;
         let preview_csp = format!("{PREVIEW_CSP}; frame-ancestors {app_origin}").parse()?;
         Ok(Self {
             store,
@@ -355,25 +355,8 @@ async fn session(
     }))
 }
 
-async fn shell(
-    State(app): State<Arc<HostedAuth>>,
-    OriginalUri(uri): OriginalUri,
-    headers: HeaderMap,
-) -> Result<Html<String>, StatusCode> {
-    let principal = app.authenticate(&headers).await.map_err(internal)?;
-    if let Some(principal) = principal.filter(|principal| principal.kind == CredentialKind::Browser)
-    {
-        let csrf = principal.csrf_token().unwrap_or_default();
-        return Ok(page(
-            &app,
-            "Review sign-in",
-            &format!(
-                "<p>You are signed in.</p><p><a href=\"/auth/bootstrap\">Set up the instance administrator</a></p><form method=\"post\" action=\"/auth/logout\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\"><button>Sign out</button></form>"
-            ),
-        ));
-    }
-    let return_to = safe_return(uri.path_and_query().map(|path| path.as_str()));
-    Ok(login_page(&app, &return_to, "Sign in to Scena"))
+async fn shell(State(app): State<Arc<HostedAuth>>) -> Html<String> {
+    super::hosted::shell_html("authenticated", &app.preview_origin)
 }
 
 fn page(app: &HostedAuth, title: &str, content: &str) -> Html<String> {
