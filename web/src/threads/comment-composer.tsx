@@ -4,7 +4,8 @@ import { requestId } from '../request-id'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
 import { Icon, ReviewButton } from '../ui/review-controls'
-import { hosted, writeReview } from '../review/use-review'
+import { hosted } from '../review/use-review'
+import type { ReviewWriter } from '../review/use-review'
 import { commentLimit, useDraft } from './draft-storage'
 
 export type Pick = { revision: string, target: Target }
@@ -56,10 +57,12 @@ type ComposerOptions = {
   onPosted: (sentToAgent: boolean) => void
   refresh: () => Promise<unknown>
   reportUnavailable: () => void
+  write: ReviewWriter
+  persist: boolean
 }
 
-export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable }: ComposerOptions) {
-  const [{ body, sendToAgent, attempt }, update] = useDraft('comment', parseDraft, emptyDraft)
+export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, persist }: ComposerOptions) {
+  const [{ body, sendToAgent, attempt }, update] = useDraft('comment', parseDraft, emptyDraft, persist)
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
   const posting = useRef(false)
@@ -78,7 +81,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
     setNotice('')
     update(() => ({ body, sendToAgent, attempt: payload }))
     try {
-      const response = await writeReview('/threads', payload)
+      const response = await write('/threads', payload)
       if (response.status === 409) {
         update(() => ({ body, sendToAgent }))
         clearPick()

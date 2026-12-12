@@ -5,9 +5,9 @@ import { targetStates } from '../preview/use-preview-bridge'
 import type { TargetGeometry } from '../preview/preview-protocol'
 import { menuItem, menuPopup } from '../review/review-toolbar'
 import { guest } from '../review/guest-access'
-import { actorRoles, readOnly } from '../review/use-review'
+import { actorRoles } from '../review/use-review'
 import type { Actor, Snapshot, Thread } from '../review/use-review'
-import { buttonClass, Icon, IconButton, ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
+import { buttonClass, Icon, IconButton, PanelFilters, ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
@@ -47,12 +47,13 @@ type ThreadPanelProps = {
   headingRef: Ref<HTMLHeadingElement>
   geometry: ReadonlyMap<string, TargetGeometry>
   canWrite: boolean
+  canManageThreads: boolean
   onBack: () => void
   onClose: () => void
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
@@ -95,8 +96,8 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
         {conversation ? <>
           <div className="flex-1" />
           {attachment?.status === 'ambiguous' && <UnconfirmedLocation />}
-          {!guest && !readOnly && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
-          <ThreadActions {...pane} canWrite={canWrite} container={modal ? drawerRef : undefined} />
+          {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
+          <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
         </> : title}
         {modal && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
           label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
@@ -133,14 +134,11 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
       <input type="search" className="review-field min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
         placeholder="Search threads…" autoComplete="off" value={query} onChange={event => onQuery(event.target.value)} />
     </label>
-    <div role="group" aria-label="Thread status" className="mb-1 flex items-center gap-3 border-0 border-b border-solid border-border">
-      <ReviewButton className="inbox-filter rounded-b-none px-1" aria-pressed={filter === 'open'} onClick={() => onFilter('open')}>
-        Open <span className="ml-1 text-xs tabular-nums text-muted">{openCount}</span>
-      </ReviewButton>
-      <ReviewButton className="inbox-filter rounded-b-none px-1" aria-pressed={filter === 'resolved'} onClick={() => onFilter('resolved')}>
-        Resolved <span className="ml-1 text-xs tabular-nums text-muted">{threads.length - openCount}</span>
-      </ReviewButton>
-    </div>
+    <PanelFilters<Filter> label="Thread status" current={filter} onChange={onFilter} className="mb-1"
+      options={[
+        { value: 'open', label: 'Open', count: openCount },
+        { value: 'resolved', label: 'Resolved', count: threads.length - openCount },
+      ]} />
     {matches.length ? <ul className="m-0 list-none p-0">
       {matches.map(({ thread }) =>
         <li key={thread.thread} className="border-0 border-solid border-border [&+li]:border-t">
@@ -161,8 +159,8 @@ function ResolveButton({ thread, pending, onClick }: { thread: Thread, pending: 
     disabled={pending} onClick={onClick} />
 }
 
-function ThreadActions({ thread, review, canWrite, canReplace, container, onCopy, onReveal, onReplace }:
-  Extract<Pane, { page: 'conversation' }> & { canWrite: boolean, container?: RefObject<HTMLDialogElement | null> }) {
+function ThreadActions({ thread, review, showReplace, canReplace, container, onCopy, onReveal, onReplace }:
+  Extract<Pane, { page: 'conversation' }> & { showReplace: boolean, container?: RefObject<HTMLDialogElement | null> }) {
   return <Menu.Root>
     <Menu.Trigger className={buttonClass + ' inline-flex items-center justify-center px-0'} aria-label="Thread actions">
       <Icon name="more" />
@@ -172,7 +170,7 @@ function ThreadActions({ thread, review, canWrite, canReplace, container, onCopy
         <Menu.Popup className={menuPopup}>
           <Menu.Item className={menuItem} onClick={onReveal}>Show on artifact</Menu.Item>
           <Menu.Item className={menuItem} onClick={() => onCopy(review.review + '/' + thread.thread)}>Copy reference</Menu.Item>
-          {!guest && canWrite &&
+          {!guest && showReplace &&
             <Menu.Item className={menuItem} disabled={!canReplace} onClick={onReplace}>Replace attachment</Menu.Item>
           }
         </Menu.Popup>
