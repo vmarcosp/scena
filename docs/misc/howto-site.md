@@ -1,6 +1,6 @@
 # Develop and publish the Scena site
 
-The public site runs on Cloudflare at [scena-site.marcosoliveira.workers.dev](https://scena-site.marcosoliveira.workers.dev/). Astro builds the home page, examples, and docs into `site/dist/`. The Scena review app in `web/` has its own build.
+The public site runs on Cloudflare at [scena.marcos.id](https://scena.marcos.id/). Astro builds the home page, examples, and docs into `site/dist/`. The Scena review app in `web/` has its own build.
 
 ## Run it locally
 
@@ -58,7 +58,7 @@ The worker configuration lives in [`site/wrangler.jsonc`](../../site/wrangler.js
 | Production deploy command | `npx wrangler deploy` |
 | Preview command | `npx wrangler preview` |
 | Watch paths for both | `site/*`, `docs/*`, `CHANGELOG.md` |
-| Build environment | `NODE_VERSION=24`, `SITE_URL=https://scena-site.marcosoliveira.workers.dev` |
+| Build environment | `NODE_VERSION=24`, `SITE_URL=https://scena.marcos.id` |
 
 Keep the full repository checkout available to the build so Astro can read the imported guides and changelog. Configure the deploy token in Cloudflare. Never commit its value.
 
@@ -75,7 +75,7 @@ cd site
 npm ci
 npx wrangler login
 npx wrangler whoami
-SITE_URL=https://scena-site.marcosoliveira.workers.dev npm run build
+SITE_URL=https://scena.marcos.id npm run build
 npx wrangler deploy
 ```
 
