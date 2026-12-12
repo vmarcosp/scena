@@ -101,3 +101,25 @@ fn json_includes_configuration_failures_and_keeps_local_results() {
         assert_eq!(json["checks"][1]["status"], "fail");
     }
 }
+
+#[test]
+fn first_review_requires_one_explicit_destination() {
+    for args in [
+        vec![],
+        vec!["--json"],
+        vec![
+            "--create-organization",
+            "Example",
+            "--organization",
+            "6d74b6b5-70f7-46c1-9a16-364cad23f997",
+        ],
+    ] {
+        let out = hosted()
+            .arg("first-review")
+            .args(args)
+            .env_remove("SCENA_REMOTE")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+    }
+}

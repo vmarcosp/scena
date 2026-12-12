@@ -1,4 +1,5 @@
 mod dispatch;
+mod first_review;
 mod hosted_cli;
 mod hosted_doctor;
 mod hosted_operations;
@@ -181,6 +182,8 @@ enum AuthCommand {
 
 #[derive(Subcommand)]
 enum HostedCommand {
+    /// Publish a built-in sample to a signed-in team instance.
+    FirstReview(first_review::FirstReview),
     /// Generate a private Compose deployment directory for an authenticated instance.
     Setup(hosted_setup::Setup),
     /// Check authenticated storage or HTTPS routing without changing deployment settings.
@@ -523,6 +526,10 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     if let Operation::Hosted { command } = command {
         use store::hosted_auth;
         match command {
+            HostedCommand::FirstReview(args) => {
+                args.run(require_remote(remote_arg, &owner::profile()?)?)
+                    .await?;
+            }
             HostedCommand::Setup(args) => hosted_setup::run(args)?,
             HostedCommand::Doctor(args) => hosted_doctor::run(args).await?,
             HostedCommand::Init { data_dir } => {
