@@ -35,6 +35,12 @@ impl Fixture {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let volume = dir.path().join("volume");
+        Store::open_hosted(&volume)
+            .await
+            .unwrap()
+            .pool()
+            .close()
+            .await;
         hosted_auth::migrate(&volume, "Imported", &dir.path().join("backup.sqlite3"))
             .await
             .unwrap();

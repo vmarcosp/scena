@@ -3,7 +3,10 @@ use anyhow::{Context, Result, ensure};
 use rustix::fs::{FlockOperation, OFlags, flock};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, Sqlite, SqlitePool, Transaction, sqlite::SqliteConnectOptions};
+use sqlx::{
+    FromRow, Sqlite, SqlitePool, Transaction,
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+};
 use std::{
     fs::{File, OpenOptions},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
@@ -237,13 +240,23 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
         "use an organization name with 1 to 200 bytes and no control characters"
     );
     ensure!(!backup.try_exists()?, "choose an unused backup path");
+    let options = Store::database_options(directory, false, true)
+        .context("migrate requires an existing trusted hosted database; use scena hosted init for a new volume")?;
     let _lock = lock_volume(directory, true)?;
     require_protected_directory(directory)?;
-    if directory.join(DATABASE).try_exists()? {
-        Store::database_options(directory, false, true)?;
-    }
-    let store = Store::open_hosted(directory).await?;
+    let store = Store(
+        SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await?,
+    );
+    let mode = database_mode(&store.0).await?;
+    ensure!(
+        mode == "hosted",
+        "migrate requires trusted hosted storage, found {mode} storage"
+    );
     write_backup(&store.0, backup).await?;
+    store.initialize_schema(directory, "hosted").await?;
 
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::raw_sql(
@@ -284,6 +297,14 @@ pub(crate) async fn backup(directory: &Path, destination: &Path) -> Result<()> {
 pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
     let _lock = lock_volume(directory, true)?;
     require_protected_directory(directory)?;
+    let target = directory.join(DATABASE);
+    match target.symlink_metadata() {
+        Ok(_) => anyhow::bail!(
+            "restore requires a fresh volume; choose a directory without an existing database"
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error.into()),
+    }
     let metadata = backup.symlink_metadata()?;
     ensure!(
         metadata.is_file() && metadata.mode() & 0o077 == 0,
@@ -325,24 +346,6 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
     }
     staged.close().await;
 
-    let target = directory.join(DATABASE);
-    if target.try_exists()? {
-        let existing =
-            SqlitePool::connect_with(Store::database_options(directory, false, true)?).await?;
-        let existing_mode = database_mode(&existing).await?;
-        ensure!(
-            existing_mode == AUTHENTICATED || existing_mode == "hosted",
-            "target must contain hosted Scena storage"
-        );
-        let journal: String = sqlx::query_scalar("PRAGMA journal_mode=DELETE")
-            .fetch_one(&existing)
-            .await?;
-        ensure!(
-            journal.eq_ignore_ascii_case("delete"),
-            "could not close the current database journal"
-        );
-        existing.close().await;
-    }
     for suffix in ["-wal", "-shm", "-journal"] {
         ensure!(
             !directory.join(format!("{DATABASE}{suffix}")).try_exists()?,
@@ -350,8 +353,8 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
         );
     }
     temp.as_file().sync_all()?;
-    temp.persist(target)
-        .context("replacing restored database")?;
+    temp.persist_noclobber(target)
+        .context("installing restored database into a fresh volume")?;
     File::open(directory)?.sync_all()?;
     Ok(())
 }

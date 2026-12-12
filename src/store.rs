@@ -537,15 +537,22 @@ impl Store {
     }
 
     async fn init_database(directory: &Path, mode: &str) -> anyhow::Result<Self> {
-        let hosted = mode != "local";
         let options = Self::database_options(directory, true, mode != "hosted")?;
         // A single owner connection serializes read/modify/write transactions.
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await?;
+        let store = Self(
+            SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(options)
+                .await?,
+        );
+        store.initialize_schema(directory, mode).await?;
+        Ok(store)
+    }
+
+    async fn initialize_schema(&self, directory: &Path, mode: &str) -> anyhow::Result<()> {
+        let hosted = mode != "local";
         // Claim the mode in the same write transaction as schema initialization.
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS storage_mode (
                  id INTEGER PRIMARY KEY CHECK(id = 1),
@@ -666,7 +673,7 @@ impl Store {
             }
         }
         tx.commit().await?;
-        Ok(Self(pool))
+        Ok(())
     }
 
     pub async fn paths(&self) -> Result<Vec<(String, PathBuf)>> {

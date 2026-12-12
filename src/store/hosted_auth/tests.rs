@@ -139,6 +139,7 @@ async fn same_subject_keeps_an_identity_and_bootstrap_has_one_winner() {
 async fn cli_handoff_and_restore_revoke_all_credentials() {
     let directory = tempfile::tempdir().unwrap();
     let data = directory.path().join("active");
+    let restored_volume = directory.path().join("restored");
     let version = directory.path().join("protected.sqlite3");
     init(&data).await.unwrap();
     let store = Store::open_protected(&data).await.unwrap();
@@ -230,8 +231,11 @@ async fn cli_handoff_and_restore_revoke_all_credentials() {
     assert!(restore(&data, &version).await.is_err());
     drop(active);
     store.pool().close().await;
-    restore(&data, &version).await.unwrap();
-    let restored = Store::open_protected(&data).await.unwrap();
+    let existing = std::fs::read(data.join(DATABASE)).unwrap();
+    assert!(restore(&data, &version).await.is_err());
+    assert_eq!(std::fs::read(data.join(DATABASE)).unwrap(), existing);
+    restore(&restored_volume, &version).await.unwrap();
+    let restored = Store::open_protected(&restored_volume).await.unwrap();
     for (token, cookie) in [
         (&browser_token, true),
         (&cli_token, false),
@@ -249,6 +253,26 @@ async fn cli_handoff_and_restore_revoke_all_credentials() {
     let (_, new) = sign_in(&restored, "https://issuer.test", "subject").await;
     assert_eq!(new.user_id, browser.user_id);
     assert!(!restored.redeem_bootstrap(&new, &bootstrap).await.unwrap());
+}
+
+#[tokio::test]
+async fn migration_requires_an_existing_trusted_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("missing");
+    let backup = dir.path().join("backup.sqlite3");
+    assert!(migrate(&data, "Product", &backup).await.is_err());
+    assert!(!data.exists());
+    assert!(!backup.exists());
+
+    std::fs::create_dir(&data).unwrap();
+    assert!(migrate(&data, "Product", &backup).await.is_err());
+    assert!(!data.join(DATABASE).exists());
+    assert!(!backup.exists());
+
+    init(&data).await.unwrap();
+    assert!(migrate(&data, "Product", &backup).await.is_err());
+    assert!(!backup.exists());
+    assert!(Store::open_protected(&data).await.is_ok());
 }
 
 #[tokio::test]
