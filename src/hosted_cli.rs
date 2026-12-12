@@ -236,17 +236,17 @@ impl AuthRemote {
     }
 
     pub(crate) async fn status(&self, profile: &Path) -> Result<()> {
-        if let Some(session) = self.current_session(profile).await? {
-            if let (Some(user), Some(id)) = (session.user, session.credential_id) {
-                println!(
-                    "Signed in to {} as {}\nUser {}\nCredential {}",
-                    self.origin,
-                    crate::terminal::visible(&user.name),
-                    crate::terminal::visible(&user.id),
-                    crate::terminal::visible(&id)
-                );
-                return Ok(());
-            }
+        if let Some(session) = self.current_session(profile).await?
+            && let (Some(user), Some(id)) = (session.user, session.credential_id)
+        {
+            println!(
+                "Signed in to {} as {}\nUser {}\nCredential {}",
+                self.origin,
+                crate::terminal::visible(&user.name),
+                crate::terminal::visible(&user.id),
+                crate::terminal::visible(&id)
+            );
+            return Ok(());
         }
         println!("Signed out of {}", self.origin);
         Ok(())
