@@ -1,3 +1,4 @@
+import { verifyMobile } from "./verify-mobile.ts";
 import { chromium } from "playwright";
 import { strict as assert } from "node:assert";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
@@ -29,6 +30,7 @@ try {
     reducedMotion: "reduce",
     permissions: ["clipboard-write", "clipboard-read"],
   });
+  await verifyMobile(browser, origin);
   const page = await context.newPage();
   page.setDefaultTimeout(3500);
   const issues = new Set<string>();
@@ -60,7 +62,7 @@ try {
       )
         issues.add(url + " links to missing " + pathname + hash);
     }
-    for (const width of [1440, 375]) {
+    for (const width of [1440, 768, 375, 320]) {
       await page.setViewportSize({ width, height: 900 });
       const extra = await page.evaluate(async () => {
         await document.fonts.ready;
@@ -88,6 +90,42 @@ try {
   await page.selectOption("#origins [name=provider]", "google");
   await page.fill("#origins [name=preview]", "reviews.team.test");
   assert(await page.locator("#origins + div button").isDisabled());
+  const motion = await context.newPage();
+  await motion.emulateMedia({ reducedMotion: "no-preference" });
+  await motion.setViewportSize({ width: 390, height: 844 });
+  await motion.goto("/");
+  // The ribbon should flex without painting its hundreds of strands again.
+  const ribbons = await motion.evaluate(async () => {
+    const silk = document.querySelector(".silk")!;
+    let strokes = 0;
+    for (const canvas of silk.querySelectorAll("canvas")) {
+      const context = canvas.getContext("2d")!;
+      const stroke = context.stroke.bind(context);
+      context.stroke = () => {
+        strokes++;
+        stroke();
+      };
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return { active: silk.getAnimations({ subtree: true }).length, strokes };
+  });
+  assert(ribbons.active > 0);
+  assert.equal(ribbons.strokes, 0);
+  for (const selector of [".flow", ".thread", ".network", ".last"]) {
+    await motion.locator(selector).evaluate((el) =>
+      el.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+    await motion.waitForFunction((selector) => {
+      const section = document.querySelector(selector);
+      return section && section.getAnimations({ subtree: true }).length > 0;
+    }, selector, { timeout: 3500 });
+    assert(await motion.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await motion.emulateMedia({ reducedMotion: "reduce" });
+  await motion.waitForFunction(() => document.getAnimations().length === 0, null, {
+    timeout: 3500,
+  });
+  await motion.close();
 
   // The mobile reader must reserve the correct space even on a slow connection.
   const mobile = await context.newPage();
@@ -137,6 +175,7 @@ try {
       const level = preview.locator("input");
       await level.press("End");
       assert.equal(await level.inputValue(), "100");
+      assert.equal(await preview.locator("output").innerText(), "4.0 m");
     } else if (slug === "diagram") {
       await preview.getByText("Cache miss", { exact: true }).click();
       assert.match(
@@ -152,6 +191,25 @@ try {
     assert.equal(await (await download).failure(), null);
   }
   await page.goto("/");
+  assert(await page.locator("#demo .comment").isVisible());
+  assert(await page.locator("#demo .prompt").isHidden());
+  assert(await page.locator("#demo .level").isHidden());
+  assert(await page.locator(".proposal mark").isVisible());
+  await page.click("#send");
+  assert(await page.getByRole("radio", {name: "11:30 pm"}).isChecked());
+  for (const [time, result] of [
+    ["11:15 pm", "5 minutes too early"],
+    ["11:45 pm", "25 minutes to board"],
+    ["11:30 pm", "10 minutes to board"],
+  ]) {
+    await page.getByRole("radio", {name: time}).check();
+    assert.equal(await page.locator(".buffer span:visible").innerText(), result);
+  }
+  await page.locator("#steps button").nth(4).click();
+  assert.match(await page.locator(".publish").innerText(), /four Fridays/);
+  await page.locator("#steps button").nth(2).click();
+  assert(await page.locator(".proposal mark").isVisible());
+  assert(await page.locator(".schedule").isHidden());
   for (const i of [1, 2, 3, 4, 0]) {
     await page.locator(".tasteList button").nth(i).click();
     assert.equal(
@@ -176,6 +234,10 @@ try {
     await page.evaluate(() => navigator.clipboard.readText()),
     /--with-skill/,
   );
+  await page.goto("/?example=river#demo");
+  await page.locator("#steps button").nth(3).click();
+  await page.locator("#demo .level input").press("End");
+  assert.equal(await page.locator("#demo .level output").innerText(), "4.0 m");
   await page.goto("/?example=diagram#demo");
   assert.equal(
     await page.locator("#demo .stage").getAttribute("data-kind"),

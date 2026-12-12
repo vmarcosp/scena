@@ -674,10 +674,10 @@ dialog nav span {
   }
 }
 @media (max-width: 540px) {
-  .guide-map svg text:last-child {
+  .guide-map:not(.topology) svg text:last-child {
     display: none;
   }
-  .guide-map svg text:first-child {
+  .guide-map:not(.topology) svg text:first-child {
     font-size: 24px !important;
   }
 }

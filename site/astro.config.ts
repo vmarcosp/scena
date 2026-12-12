@@ -1,8 +1,12 @@
 import { defineConfig } from "astro/config";
 import tailwindcss from "@tailwindcss/vite";
 
+// Existing Workers Builds still supply the original workers.dev URL.
+const origin = process.env.SITE_URL && new URL(process.env.SITE_URL).origin;
 export default defineConfig({
-  site: process.env.SITE_URL && new URL(process.env.SITE_URL).origin,
+  site: origin === "https://scena-site.marcosoliveira.workers.dev"
+    ? "https://scena.marcos.id"
+    : origin,
   output: "static",
   devToolbar: { enabled: false },
   server: { port: Number(process.env.PORT || 4184) },

@@ -1,6 +1,6 @@
 # Develop and publish the Scena site
 
-The public site runs on Cloudflare at [scena-site.marcosoliveira.workers.dev](https://scena-site.marcosoliveira.workers.dev/). Astro builds the home page, examples, and docs into `site/dist/`. The Scena review app in `web/` has its own build.
+The public site runs on Cloudflare at [scena.marcos.id](https://scena.marcos.id/). Astro builds the home page, examples, and docs into `site/dist/`. The Scena review app in `web/` has its own build.
 
 ## Run it locally
 
@@ -26,6 +26,8 @@ npm --prefix site run dev -- stop
 | Guides and navigation | `site/pages/` and the ordered groups in `site/guides.ts` |
 | Imported guides | Files under `docs/` and `CHANGELOG.md`, listed in the `imported` map in `site/guides.ts` |
 | Fonts and artwork | `site/public/assets/`, including font licenses |
+
+After changing the logo or hero ribbons, run `npm --prefix site run build`, then `(cd site && node render-social.ts)`. Check the 1200 × 630 preview in `site/public/assets/scena.png` and commit it. Bump the image URL version in `Page.astro` so link previews pick up the new artwork.
 
 Keep guide headings unique within each page. Test all three artifacts after changing shared markup. Use the `tw:` prefix for Tailwind utilities. Keep typography, responsive layout rules, and motion in the page stylesheets.
 
@@ -56,7 +58,7 @@ The worker configuration lives in [`site/wrangler.jsonc`](../../site/wrangler.js
 | Production deploy command | `npx wrangler deploy` |
 | Preview command | `npx wrangler preview` |
 | Watch paths for both | `site/*`, `docs/*`, `CHANGELOG.md` |
-| Build environment | `NODE_VERSION=24`, `SITE_URL=https://scena-site.marcosoliveira.workers.dev` |
+| Build environment | `NODE_VERSION=24`, `SITE_URL=https://scena.marcos.id` |
 
 Keep the full repository checkout available to the build so Astro can read the imported guides and changelog. Configure the deploy token in Cloudflare. Never commit its value.
 
@@ -73,7 +75,7 @@ cd site
 npm ci
 npx wrangler login
 npx wrangler whoami
-SITE_URL=https://scena-site.marcosoliveira.workers.dev npm run build
+SITE_URL=https://scena.marcos.id npm run build
 npx wrangler deploy
 ```
 

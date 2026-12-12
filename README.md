@@ -12,8 +12,8 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#start-a-review">Try the example</a> ·
-  <a href="https://scena-site.marcosoliveira.workers.dev/">Website</a> ·
-  <a href="https://scena-site.marcosoliveira.workers.dev/docs/">Documentation</a> ·
+  <a href="https://scena.marcos.id/">Website</a> ·
+  <a href="https://scena.marcos.id/docs/">Documentation</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 

@@ -1,13 +1,19 @@
 ---
+import Proposal from "./Proposal.astro";
+import { stories } from "../../content.ts";
 import river from "../samples/river.html?raw";
 import diagram from "../samples/diagram.html?raw";
 import essay from "../samples/essay.html?raw";
+const { proposal } = stories;
 ---
 <div class="hero">
   <div class="silk" aria-hidden="true">
-    <canvas></canvas><canvas></canvas>
+    <div class="ribbon"></div><div class="ribbon"></div>
   </div>
-  <h1>Make it with AI.<br />Review it <em>together.</em></h1>
+  <h1>
+    <span>Make it with AI.</span><br />
+    <span>Review it <em>together.</em></span>
+  </h1>
   <p>
     Turn prompts into interactive HTML with any coding agent. <br />Review
     locally, then share on your own server.
@@ -32,12 +38,14 @@ import essay from "../samples/essay.html?raw";
       role="region"
       aria-label="Simulated Scena review"
       class="stage"
-      data-kind="river"
+      data-kind="proposal"
+      data-stories={JSON.stringify(stories)}
       data-step="2"
     >
-      <Fragment set:html={river} />
+      <Proposal />
       <Fragment set:html={diagram} />
       <Fragment set:html={essay} />
+      <Fragment set:html={river.replace('class="art"', 'class="art" hidden')} />
       <div class="cursor">
         <i data-i="pointer"></i><span>Marcos</span>
       </div>
@@ -50,7 +58,7 @@ import essay from "../samples/essay.html?raw";
           >
             <i data-i="close"></i></button
         ></strong>
-        <p>Can we simulate different water levels here?</p>
+        <p>{proposal.comment}</p>
         <button id="send">Pass to agent <i data-i="arrow"></i></button>
       </div>
       <div class="margin">
@@ -77,25 +85,20 @@ import essay from "../samples/essay.html?raw";
       </form>
       <div class="prompt">
         <strong><i data-i="terminal"></i> Coding agent</strong>
-        <p>
-          Build an interactive proposal for a riverfront park. Show the
-          restored river and a new footbridge.
-        </p>
+        <p>{proposal.prompt}</p>
         <code>scena open ./index.html</code>
       </div>
       <div class="exchange">
         <strong><i data-i="terminal"></i> Coding agent</strong
-        ><span>Update the bridge view using this thread.</span
+        ><span>{proposal.instruction}</span
         ><code>scena threads show "$thread_ref"</code>
       </div>
       <div class="reply">
-        <strong><i data-i="terminal"></i> Coding agent</strong>Added a
-        water level slider. Try it on the river.
+        <strong><i data-i="terminal"></i> Coding agent</strong>{proposal.reply}
       </div>
       <div class="publish">
         <code>scena publish ./index.html</code
-        ><strong><b>A</b> Ana · Team review</strong>Can we show the
-        walking route too?
+        ><strong><b>A</b> Ana · Team review</strong>{proposal.followup}
       </div>
     </div>
     <div class="controls" aria-label="Demo playback">

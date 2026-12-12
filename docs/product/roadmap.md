@@ -9,7 +9,7 @@ their agent. The browser updates when the agent edits the file.
 | Workflow | Status | Guide |
 | --- | --- | --- |
 | Local review | Shipped in v0.1.0. Local threads persist across restarts. | [Local review](../misc/howto-local-review.md) |
-| Share one review | Invite a guest while your local Scena process runs. Revoke the invite when the review ends. | [Sharing](https://scena-site.marcosoliveira.workers.dev/docs/sharing/) |
+| Share one review | Invite a guest while your local Scena process runs. Revoke the invite when the review ends. | [Sharing](https://scena.marcos.id/docs/sharing/) |
 | Publish on a private network | Use a team instance with SQLite and a dedicated preview origin. The review stays online when the author leaves. | [Trusted-network hosting](../misc/howto-hosted-review.md) |
 | Authenticated team hosting | Available from the source checkout. v0.3.0 supports trusted-network hosting. | [Authenticated hosting](../misc/howto-authenticated-hosting.md) |
 

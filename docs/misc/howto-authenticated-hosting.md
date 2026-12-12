@@ -261,6 +261,4 @@ old binary in an isolated trusted environment to rehearse rollback.
 | Updates arrive late | Keep the review event stream open at the proxy. Check browser connectivity and the active session. |
 | Storage opens only with the old binary | Use the migration command against the stopped trusted volume. Confirm the backup path and directory owner. |
 
-Use the [hosted login QA](howto-test-hosted-login.md) fixture to rehearse
-a fresh generic deployment. Use a pilot volume before changing production
-routing or migrating a live installation.
+Use a pilot volume before migrating a live installation.

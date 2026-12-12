@@ -50,5 +50,3 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 Pass `--remote URL` or set `SCENA_REMOTE` for hosted client commands. Use the hosted app URL. [Configuration](/docs/configuration/) lists the server variables.
 
 See [Deploy Scena](/docs/deploy/) for configuration, login and recovery.
-
-See [development](/docs/development/) to build and test the CLI from a checkout.

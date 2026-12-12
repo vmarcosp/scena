@@ -37,6 +37,22 @@ export const install = {
   "Skill only": "npx skills add vmarcosp/scena",
 };
 export const stories = {
+  proposal: {
+    title: "One more train",
+    prompt: "Draft a Friday train proposal for hospital staff. Their shift ends at 11 pm, after the last train.",
+    comment: "What time should it leave? The walk to Central takes 20 minutes.",
+    instruction: "Compare departure times against the walk from the hospital.",
+    reply: "I’d pick 11:30 pm. Try the other departures to see how much time riders have.",
+    followup: "11:30 works for us. Can we try it for four Fridays?",
+  },
+  river: {
+    title: "The River Returns",
+    prompt: "Build an interactive proposal for a riverfront park. Show the restored river and a new footbridge.",
+    comment: "Can we simulate different water levels here?",
+    instruction: "Update the bridge view using this thread.",
+    reply: "Added a water level slider. Try it on the river.",
+    followup: "Can we show the walking route too?",
+  },
   diagram: {
     title: "How a request travels",
     prompt:

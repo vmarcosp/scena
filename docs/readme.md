@@ -1,6 +1,6 @@
 # Scena documentation
 
-Visit the [public documentation](https://scena-site.marcosoliveira.workers.dev/docs/) for installation and day-to-day use. This index covers the source guides and contributor references.
+Visit the [public documentation](https://scena.marcos.id/docs/) for installation and day-to-day use. This index covers the source guides and contributor references.
 
 | Document | What it covers |
 | --- | --- |
