@@ -1,4 +1,4 @@
-use crate::{owner, thread_reference};
+use crate::{owner, terminal::Terminal, thread_reference};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
@@ -130,7 +130,15 @@ impl Dispatch {
             .operation(&format!("reviews/{}", self.review), b"")
             .await?;
         let mut terminate = signal(SignalKind::terminate())?;
-        println!("Ready");
+        let terminal = Terminal::stdout();
+        if terminal.interactive() {
+            println!(
+                "{}",
+                terminal.card("Dispatcher ready", &[("Review ID", &self.review)])
+            );
+        } else {
+            println!("Ready");
+        }
         std::io::stdout().flush()?;
         tokio::select! {
             result = self.consume(profile, &owner) => result,
@@ -176,11 +184,23 @@ impl Dispatch {
             anyhow::bail!("dispatcher failed to start; see {}", log.display());
         }
         drop(lines);
-        println!("Dispatcher {pid}\nLog {}", log.display());
+        let terminal = Terminal::stdout();
+        if terminal.interactive() {
+            println!(
+                "{}",
+                terminal.card(
+                    "Dispatcher running in background",
+                    &[("PID", &pid), ("Log", &log.display()),]
+                )
+            );
+        } else {
+            println!("Dispatcher {pid}\nLog {}", log.display());
+        }
         Ok(())
     }
 
     async fn consume(&self, profile: &Path, owner: &owner::Owner) -> Result<()> {
+        let terminal = Terminal::stderr();
         let watch = format!("reviews/{}/threads/watch", self.review);
         loop {
             let event = owner.operation(&watch, b"").await?;
@@ -201,7 +221,14 @@ impl Dispatch {
             if let (Some(agent), Some(session)) = (self.agent, &self.session) {
                 self.resume(agent, session, profile, thread, reference)
                     .await?;
-                eprintln!("Sent {reference}; waiting for the agent to acknowledge it");
+                if terminal.interactive() {
+                    eprintln!("{}", terminal.heading("Sent to agent"));
+                    eprintln!("{}", terminal.field("Thread", reference));
+                    eprintln!("{}", terminal.detail("Waiting for acknowledgement."));
+                    eprintln!("{}", terminal.close());
+                } else {
+                    eprintln!("Sent {reference}; waiting for the agent to acknowledge it");
+                }
                 let wait = async {
                     loop {
                         if !request_pending(owner, &route).await? {
@@ -234,7 +261,11 @@ impl Dispatch {
                         .await?;
                 }
             }
-            eprintln!("Handled {reference}");
+            if terminal.interactive() {
+                eprintln!("{}", terminal.notice(&format!("Handled {reference}")));
+            } else {
+                eprintln!("Handled {reference}");
+            }
         }
     }
 

@@ -181,6 +181,20 @@ pub async fn serve_hosted(
         .with_context(|| format!("binding hosted listener on {listen}"))?;
     let mut stopped = app.shutdown.subscribe();
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let terminal = crate::terminal::Terminal::stderr();
+    if terminal.interactive() {
+        eprintln!(
+            "{}",
+            terminal.card(
+                "Hosted review service",
+                &[
+                    ("Listening", &listener.local_addr()?),
+                    ("App URL", &app.app_origin),
+                    ("Preview URL", &app.preview_origin),
+                ]
+            )
+        );
+    }
     let shutdown = app.shutdown.clone();
     let router = hosted_router(app);
     axum::serve(listener, router)

@@ -958,6 +958,19 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     app.owner.publish(profile)?;
     drop(startup);
+    let terminal = crate::terminal::Terminal::stderr();
+    if !detached && terminal.interactive() {
+        eprintln!(
+            "{}",
+            terminal.card(
+                "Local review service",
+                &[
+                    ("Listening", &app.owner.origin()),
+                    ("Profile", &profile.display()),
+                ]
+            )
+        );
+    }
     let shutdown = app.shutdown.clone();
     let result = axum::serve(listener, routes)
         .with_graceful_shutdown(async move {

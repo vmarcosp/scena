@@ -7,20 +7,23 @@ mod service;
 mod sources;
 mod store;
 mod tailnet;
+mod terminal;
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::json;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::{
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, ExitCode, Stdio},
 };
+use terminal::Terminal;
+use tokio::io::{AsyncBufReadExt, BufReader};
 use uuid::Uuid;
 
 #[derive(Parser)]
-#[command(version, about = "Browse portable HTML in a private local review")]
+#[command(version, about = "Open and review portable HTML")]
 struct Cli {
     /// Remote hosted Scena URL (or set SCENA_REMOTE).
     #[arg(long, global = true)]
@@ -31,6 +34,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Operation {
+    /// Open a local artifact or reopen an existing review.
     Open {
         #[arg(required_unless_present = "review", conflicts_with = "review")]
         file_or_folder: Option<PathBuf>,
@@ -43,6 +47,7 @@ enum Operation {
         #[arg(long)]
         json: bool,
     },
+    /// Read, post, and deliver review comments.
     Threads {
         #[command(subcommand)]
         command: ThreadCommand,
@@ -103,6 +108,7 @@ enum Operation {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Run the local review service or a hosted instance.
     Serve {
         /// Listen address for hosted mode (for example 0.0.0.0:8787).
         #[arg(long)]
@@ -117,6 +123,7 @@ enum Operation {
         #[arg(long)]
         preview_origin: Option<String>,
     },
+    /// Stop the local review service for the current profile.
     Stop,
     /// Update the binary and restart the current profile, interrupting running previews.
     Update,
@@ -217,7 +224,25 @@ async fn update(profile: &Path) -> Result<()> {
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| installed_directory.to_owned());
-    eprintln!("Updating Scena will interrupt running previews and shared links for this profile.");
+    let terminal = Terminal::stderr();
+    let interactive = terminal.interactive() && Terminal::stdout().interactive();
+    let warning =
+        "Updating Scena will interrupt running previews and shared links for this profile.";
+    if interactive {
+        let _ = terminal::ribbon::play(terminal).await;
+        eprintln!("{}", terminal.heading("Update Scena"));
+        eprintln!(
+            "{}",
+            terminal.field("Current", concat!("v", env!("CARGO_PKG_VERSION")))
+        );
+        eprintln!(
+            "{}",
+            terminal.warning("Open previews and shared links will disconnect.")
+        );
+        eprintln!("{}", terminal.stage("Fetch installer"));
+    } else {
+        eprintln!("{warning}");
+    }
 
     let installer = tempfile::NamedTempFile::new()?;
     let status = tokio::process::Command::new("curl")
@@ -231,18 +256,52 @@ async fn update(profile: &Path) -> Result<()> {
         status.success(),
         "Scena installer download failed ({status})"
     );
-    let status = tokio::process::Command::new("bash")
+    let mut install = tokio::process::Command::new("bash");
+    install
         .arg(installer.path())
-        .env("SCENA_BIN_DIR", &directory)
-        .status()
-        .await
-        .context("could not run the Scena installer with Bash")?;
+        .env("SCENA_BIN_DIR", &directory);
+    let start_context = "could not run the Scena installer with Bash";
+    let status = if interactive {
+        eprintln!("{}", terminal.stage("Install release"));
+        let mut child = install
+            .stdout(Stdio::piped())
+            .spawn()
+            .context(start_context)?;
+        let output = child.stdout.take().context("missing installer output")?;
+        let mut reader = BufReader::new(output);
+        let mut line = Vec::new();
+        while reader.read_until(b'\n', &mut line).await? != 0 {
+            let output = String::from_utf8_lossy(&line);
+            let output = output.trim_end();
+            if !output.is_empty() {
+                eprintln!(
+                    "{}",
+                    terminal.detail(output.strip_prefix("  ").unwrap_or(output))
+                );
+            }
+            line.clear();
+        }
+        child.wait().await?
+    } else {
+        install.status().await.context(start_context)?
+    };
     anyhow::ensure!(status.success(), "Scena installer failed ({status})");
 
-    if owner::restart_if_running(profile, &directory.join("scena"))
+    if interactive {
+        eprintln!("{}", terminal.stage("Check current profile"));
+    }
+    let restarted = owner::restart_if_running(profile, &directory.join("scena"))
         .await
-        .context("could not restart Scena after installation")?
-    {
+        .context("could not restart Scena after installation")?;
+    if interactive {
+        if restarted {
+            eprintln!(
+                "{}",
+                terminal.detail("Scena restarted. Reopen your reviews to reconnect.")
+            );
+        }
+        eprintln!("{}", terminal.finish("Update complete"));
+    } else if restarted {
         println!("Scena restarted. Reopen your reviews to reconnect.");
     }
     Ok(())
@@ -262,8 +321,26 @@ fn require_remote(cli_remote: Option<String>) -> Result<remote::Remote> {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
-    let cli = Cli::parse();
+async fn main() -> ExitCode {
+    let terminal = Terminal::stdout();
+    let mut parser = Cli::command().styles(terminal::help_styles());
+    if terminal.interactive() {
+        parser = parser.before_help(terminal.help_banner());
+    }
+    if terminal.interactive() && !terminal.color() {
+        parser = parser.color(clap::ColorChoice::Never);
+    }
+    let mut matches = parser.get_matches();
+    let cli = Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|error| error.exit());
+    if let Err(error) = run(cli, terminal).await {
+        Terminal::stderr().report_error(&error);
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     let remote_arg = cli.remote;
     let command = cli.command;
     if let Operation::Serve {
@@ -331,7 +408,22 @@ async fn main() -> Result<()> {
                 let url = published["review_url"].as_str().unwrap_or("");
                 let doc_title = published["title"].as_str().unwrap_or("");
                 let version = published["version"].as_i64().unwrap_or(1);
-                println!("Review {id}\nTitle {doc_title}\nVersion {version}\nReview URL {url}");
+                if terminal.interactive() {
+                    println!(
+                        "{}",
+                        terminal.card(
+                            "Published review",
+                            &[
+                                ("Title", &doc_title),
+                                ("Review ID", &id),
+                                ("Version", &version),
+                                ("Review URL", &url),
+                            ]
+                        )
+                    );
+                } else {
+                    println!("Review {id}\nTitle {doc_title}\nVersion {version}\nReview URL {url}");
+                }
             }
         }
         Operation::List { json } => {
@@ -339,6 +431,31 @@ async fn main() -> Result<()> {
             let reviews = remote.list().await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&reviews)?);
+            } else if terminal.interactive() {
+                println!("{}", terminal.heading("Hosted reviews"));
+                if reviews.is_empty() {
+                    println!("{}", terminal.detail("No reviews published."));
+                }
+                for item in reviews {
+                    println!("{}", terminal.stage(&item.title));
+                    println!("{}", terminal.field("Review ID", &item.review));
+                    println!("{}", terminal.field("Version", item.version));
+                    println!(
+                        "{}",
+                        terminal.field(
+                            "Threads",
+                            format_args!("{}/{} open", item.open_threads, item.total_threads)
+                        )
+                    );
+                    println!(
+                        "{}",
+                        terminal.field(
+                            "Review URL",
+                            format_args!("{}/reviews/{}", remote.base_url(), item.review)
+                        )
+                    );
+                }
+                println!("{}", terminal.close());
             } else if reviews.is_empty() {
                 println!("No reviews published.");
             } else {
@@ -361,6 +478,12 @@ async fn main() -> Result<()> {
             let html = remote.export(review).await?;
             if let Some(path) = output {
                 std::fs::write(&path, html.as_bytes())?;
+                if terminal.interactive() {
+                    println!(
+                        "{}",
+                        terminal.card("Review exported", &[("File", &path.display())])
+                    );
+                }
             } else {
                 std::io::stdout().write_all(html.as_bytes())?;
             }
@@ -495,7 +618,12 @@ async fn main() -> Result<()> {
             };
             println!("{result}");
         }
-        Operation::Stop => owner::stop(&profile).await?,
+        Operation::Stop => {
+            owner::stop(&profile).await?;
+            if terminal.interactive() {
+                println!("{}", terminal.notice("Local review service stopped"));
+            }
+        }
         Operation::Update => update(&profile).await?,
         Operation::Share {
             command,
@@ -517,19 +645,31 @@ async fn main() -> Result<()> {
                     owner
                         .operation(&format!("shares/{invite}/revoke"), b"")
                         .await?;
+                    if terminal.interactive() {
+                        println!("{}", terminal.notice("Invite revoked"));
+                    }
                 }
                 Some(ShareCommand::Stop { review }) => {
                     owner
                         .operation(&format!("shares/{review}/stop"), b"")
                         .await?;
+                    if terminal.interactive() {
+                        println!("{}", terminal.notice("Quick Tunnel stopped"));
+                    }
                 }
                 None => {
                     let review = review
                         .filter(|_| tunnel)
                         .context("expected scena share <review> --tunnel")?;
-                    eprintln!(
-                        "Cloudflare Quick Tunnels are for testing and have no uptime guarantee."
-                    );
+                    let warning =
+                        "Cloudflare Quick Tunnels are for testing and have no uptime guarantee.";
+                    let stderr = Terminal::stderr();
+                    if stderr.interactive() {
+                        eprintln!("{}", stderr.heading("Open a Quick Tunnel"));
+                        eprintln!("{}", stderr.warning(warning));
+                    } else {
+                        eprintln!("{warning}");
+                    }
                     let origin = owner.start_tunnel(review).await?;
                     quick_tunnel::wait_for_shell(&origin, review).await?;
                     let result = owner
@@ -539,7 +679,24 @@ async fn main() -> Result<()> {
                             "ttl":ttl.unwrap_or(7 * 86400)}),
                         )
                         .await?;
-                    println!("{result}");
+                    if terminal.interactive() {
+                        let invite: serde_json::Value = serde_json::from_str(&result)?;
+                        println!("{}", terminal.heading("Guest invite"));
+                        println!(
+                            "{}",
+                            terminal.field("Invite URL", invite["url"].as_str().unwrap_or(""))
+                        );
+                        println!(
+                            "{}",
+                            terminal.field("Invite ID", invite["id"].as_str().unwrap_or(""))
+                        );
+                        if let Some(pin) = invite["pin"].as_str() {
+                            println!("{}", terminal.field("PIN", pin));
+                        }
+                        println!("{}", terminal.close());
+                    } else {
+                        println!("{result}");
+                    }
                 }
             }
         }
@@ -552,9 +709,11 @@ async fn main() -> Result<()> {
                     serde_json::to_value(node)?,
                 )
                 .await?;
-            if write {
+            let parsed = (write || terminal.interactive())
+                .then(|| serde_json::from_str::<serde_json::Value>(&links))
+                .transpose()?;
+            if let (true, Some(response)) = (write, &parsed) {
                 let authority = format!("#{}", owner.review_authority(&review.to_string()));
-                let response: serde_json::Value = serde_json::from_str(&links)?;
                 anyhow::ensure!(
                     response["ip_url"]
                         .as_str()
@@ -562,7 +721,27 @@ async fn main() -> Result<()> {
                     "owner does not support author links; run scena stop and retry"
                 );
             }
-            println!("{links}");
+            if terminal.interactive() {
+                let response = parsed.as_ref().context("missing Tailscale links")?;
+                println!(
+                    "{}",
+                    terminal.heading(if write {
+                        "Tailscale author link"
+                    } else {
+                        "Tailscale review link"
+                    })
+                );
+                println!(
+                    "{}",
+                    terminal.field("IP URL", response["ip_url"].as_str().unwrap_or(""))
+                );
+                if let Some(dns) = response["dns_url"].as_str() {
+                    println!("{}", terminal.field("DNS URL", dns));
+                }
+                println!("{}", terminal.close());
+            } else {
+                println!("{links}");
+            }
         }
         Operation::Open {
             file_or_folder,
@@ -602,15 +781,21 @@ async fn main() -> Result<()> {
                         "source_path": review.source,
                     })
                 );
+            } else if terminal.interactive() {
+                println!(
+                    "{}",
+                    terminal.card(
+                        "Local review",
+                        &[
+                            ("Source", &review.source),
+                            ("Review ID", &id),
+                            ("Launcher", &browser_url),
+                            ("Review URL", &review_url),
+                        ]
+                    )
+                );
             } else {
-                let mut display = String::new();
-                for ch in review.source.chars() {
-                    if ch.is_control() {
-                        display.extend(ch.escape_default());
-                    } else {
-                        display.push(ch);
-                    }
-                }
+                let display = terminal::visible(&review.source);
                 println!("Review {id}\n{browser_url}\nSource {display}");
                 println!("Review URL {review_url}");
             }
@@ -628,7 +813,14 @@ async fn main() -> Result<()> {
                     .stderr(Stdio::null())
                     .spawn();
                 if let Err(error) = result {
-                    eprintln!("Browser launch failed: {error}");
+                    let stderr = Terminal::stderr();
+                    if stderr.interactive() {
+                        eprintln!("{}", stderr.heading("Browser launch failed"));
+                        eprintln!("{}", stderr.detail(&error.to_string()));
+                        eprintln!("{}", stderr.close());
+                    } else {
+                        eprintln!("Browser launch failed: {error}");
+                    }
                 }
             }
         }
