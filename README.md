@@ -43,6 +43,8 @@ To install the CLI on its own, run the installer without `--with-skill`.
 curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash
 ```
 
+For [verified installs](docs/misc/howto-install.md#verify-the-release-workflow), add `--verify-provenance` with GitHub CLI installed and authenticated.
+
 The binary goes in `~/.local/bin`. With `--with-skill`, the skill goes in
 `~/.agents/skills/scena`. Add `~/.local/bin` to `PATH` if prompted.
 

@@ -11,26 +11,30 @@ info() { printf '  %s%s%s\n' "$cyan" "$*" "$reset"; }
 fail() { printf '\n  %sError:%s %s\n' "$red" "$reset" "$*" >&2; exit 1; }
 usage() {
   cat <<'HELP'
-Usage: bash install.sh [--with-skill] [--help]
+Usage: bash install.sh [--with-skill] [--verify-provenance] [--help]
 
 Install or update Scena from a GitHub release.
 Installs the binary only by default.
 
 Options:
   --with-skill     Also install or update the global Scena skill and its starters
+  --verify-provenance  Require a GitHub attestation from Scena's release workflow
   -h, --help       Show this help
 
 Environment:
   SCENA_BIN_DIR     Binary destination (default: ~/.local/bin)
   SCENA_SKILLS_DIR  Skills parent directory for --with-skill (default: ~/.agents/skills)
   SCENA_REF         Release tag, such as v0.1.0 (default: latest)
+  SCENA_SOURCE_SHA  Optional full commit SHA to require with --verify-provenance
   NO_COLOR          Disable colors
 HELP
 }
 with_skill=false
+verify=false
 while [[ $# -gt 0 ]]; do
   case $1 in
     --with-skill) with_skill=true ;;
+    --verify-provenance) verify=true ;;
     --help|-h) usage; exit 0 ;;
     *) fail "Unknown argument: $1. Use --help." ;;
   esac
@@ -51,6 +55,14 @@ esac
 for command in curl tar "${checksum[0]}"; do
   command -v "$command" >/dev/null 2>&1 || fail "Missing $command."
 done
+
+if [[ -n ${SCENA_SOURCE_SHA:-} ]]; then
+  $verify || fail 'SCENA_SOURCE_SHA requires --verify-provenance.'
+  [[ $SCENA_SOURCE_SHA =~ ^[0-9a-f]{40}$ ]] || fail 'Expected a full lowercase commit SHA.'
+fi
+if $verify; then
+  command -v gh >/dev/null 2>&1 || fail 'Install GitHub CLI (gh) to verify provenance.'
+fi
 
 bin_dir=${SCENA_BIN_DIR:-"$HOME/.local/bin"}
 skills_dir=${SCENA_SKILLS_DIR:-"$HOME/.agents/skills"}
@@ -96,6 +108,15 @@ expected=$(awk -v archive="$archive" '$2 == archive { print $1 }' "$work/SHA256S
 actual=$("${checksum[@]}" "$work/$archive")
 [[ $expected =~ ^[0-9a-f]{64}$ && ${actual%% *} = "$expected" ]] \
   || fail "Checksum verification failed for $archive."
+if $verify; then
+  policy=(--repo vmarcosp/scena --signer-workflow vmarcosp/scena/.github/workflows/release.yml
+    --source-ref refs/heads/main --deny-self-hosted-runners)
+  if [[ -n ${SCENA_SOURCE_SHA:-} ]]; then
+    policy+=(--source-digest "$SCENA_SOURCE_SHA")
+  fi
+  gh attestation verify "$work/$archive" "${policy[@]}" \
+    || fail "Could not verify provenance for $archive. Check gh authentication and the release version."
+fi
 tar -xzf "$work/$archive" -C "$work" || fail "Could not extract $archive."
 binary="$work/$package/bin/scena"
 installed_version=$("$binary" --version) || fail "Could not run the Scena binary for $platform/$architecture."

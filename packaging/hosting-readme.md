@@ -12,6 +12,8 @@ The `SCENA_IMAGE` file records the full image reference for this release.
 - [Fly.io](docs/misc/howto-fly.md) uses both files in `deploy/fly`. They
   already reference the release image.
 
+[Check network access and rehearse recovery](docs/misc/howto-harden.md) before an upgrade.
+
 ## Install
 
 Download the CLI archive for your computer from the same

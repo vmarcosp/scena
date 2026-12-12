@@ -67,6 +67,10 @@ If startup fails after setup writes the files, run `docker compose ps` and
 `docker compose logs --tail 50` in that directory. Fix the cause and run
 `docker compose up -d --wait` there to keep the original project and volume.
 
+With v0.6.1 or later, run `scena hosted doctor --private-ip 192.168.1.20`
+from a trusted device. [Back up and rehearse recovery](howto-harden.md)
+before upgrading, especially from a private v0.6.0 instance.
+
 ## Build and run with Docker
 
 For a manual deployment, run this from the root of the [Scena repository](https://github.com/vmarcosp/scena).

@@ -92,7 +92,10 @@ scena hosted setup --headless --private-ip 192.168.1.2 \
   --accept-full-access --output scena-private --deploy --json
 ```
 
-Use the returned app URL to open the first review from the client. If startup
+With matching v0.6.1 or later binaries, run
+`scena hosted doctor --private-ip 192.168.1.2 --json` from the client using
+the actual server address and ports. Use the app URL from setup to open
+the first review from the client. If startup
 fails after setup writes its files, diagnose the saved deployment in place.
 Keep the original directory and data volume.
 

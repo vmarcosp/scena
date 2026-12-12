@@ -20,32 +20,12 @@ docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}
 For the manual Docker example, the container is `scena-hosted` and the
 volume is `scena-data`. Save any reverse proxy configuration separately.
 
-## Back up the volume
+## Back up and rehearse recovery
 
-Stop writes before you copy the data. Set `container` and `volume` from
-your deployment, then run the backup from a private directory. Choose a
-fresh filename for each snapshot.
-
-```sh
-umask 077
-docker stop "$container"
-docker run --rm -v "$volume:/data:ro" alpine tar -C /data -czf - . > scena-data.tar.gz
-tar -tzf scena-data.tar.gz
-docker start "$container"
-```
-
-Keep the archive private. It contains the hosted artifacts and conversations. Keep a separate copy of the author's working HTML.
-
-## Rehearse a restore
-
-Create a new, empty volume. Substitute a new name if this one already exists.
-
-```sh
-docker volume create scena-restore-test
-docker run --rm -i -v scena-restore-test:/data alpine tar -C /data -xzf - < scena-data.tar.gz
-```
-
-Run the [loopback example](/docs/self-hosting/#loopback-test-no-reverse-proxy) with the restored volume, a different container name, and an unused port. Change the host port in both URLs as well. Check the catalog, a published revision, and an existing thread before you rely on the backup.
+Follow [the recovery guide](/docs/hardening/#back-up-before-an-upgrade).
+Private servers running v0.6.0 need an offline volume copy. From v0.6.1,
+use `scena hosted backup` for either access mode and test the snapshot on a
+new volume. Check a known review and comment before you upgrade.
 
 ## Update the server
 

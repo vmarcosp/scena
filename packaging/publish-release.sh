@@ -119,4 +119,5 @@ if [[ -z $release ]]; then
   gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" --notes-file "$fixup/notes"
 fi
 gh release upload "$tag" --clobber "${uploads[@]}"
-gh release edit "$tag" --draft=false
+# Publish only after the workflow attests the final, digest-pinned archives.
+printf 'prepared=true\n' >> "$GITHUB_OUTPUT"

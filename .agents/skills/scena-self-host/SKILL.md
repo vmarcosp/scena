@@ -16,6 +16,16 @@ volumes. Check whether this is a new installation, maintenance, or recovery.
 Preserve the existing Compose project name, configuration, and data. For local
 or temporary shares, use the Scena skill’s first-review guide.
 
+## Check access and storage
+
+- Confirm the audience, both network routes and the VPN or firewall policy.
+  A successful doctor check only describes this client's route.
+- Check service ownership and data permissions before upgrading.
+  Keep credentials out of chat and logs.
+- Verify a recovery copy before changing storage. Keep the previous image
+  digest and original volume. Follow the [recovery guide](https://scena.marcos.id/docs/hardening/)
+  to check an existing review and comment on a separate volume.
+
 ## Set up a server on a trusted network
 
 Confirm a private IPv4 address on the Docker host. Tell the operator that
@@ -31,7 +41,9 @@ scena hosted setup --headless --private-ip "$PRIVATE_IP" --accept-full-access \
   --output "$NEW_DIR" --deploy --json
 ```
 
-From the client network, check that the app opens. Publish the built-in sample
+With matching v0.6.1 or newer binaries, run
+`scena hosted doctor --private-ip "$PRIVATE_IP" --json` from the client
+network. Supply custom ports when applicable. Check that the app opens. Publish the built-in sample
 with `scena start --remote "$APP_URL" --headless --json` or add the operator’s
 HTML path. Open the review and verify that the preview loads and accepts a
 comment. Return the URL and the saved deployment directory. If startup fails,
@@ -113,7 +125,10 @@ verify delivery without a reload. Revoke the grant and verify the open tab.
 
 ## Maintain and recover
 
-Record the image digest, project name and volume. For Compose, run these
+Check the running version first. A private server on v0.6.0 or earlier
+needs the offline volume procedure in the recovery guide. Do not migrate
+the database to make a backup. For v0.6.1 and later or authenticated
+servers, use a matching CLI. For Compose, run these
 commands in the project directory before an upgrade. Store the resulting
 snapshot on protected storage outside the host.
 
@@ -131,8 +146,10 @@ scena hosted doctor --data-dir "$CHECK/restore"
 
 Keep the auth config and secrets separately. Remove the temporary container
 snapshot after checking the export. Test sign-in and a known review on
-isolated storage. Restored sessions and credentials are revoked. Change
-`SCENA_IMAGE` in the original `.env` and run `docker compose up -d --wait`
+isolated storage. Authenticated restores revoke
+sessions and credentials. For authenticated Compose, change `SCENA_IMAGE`
+in the original `.env`. For generated private stacks, update the image
+reference in `compose.yaml`. Run `docker compose up -d --wait`
 only after authorization. Never delete the volume during an update.
 
 Report the hostnames, version, volume, passed checks, untested steps and

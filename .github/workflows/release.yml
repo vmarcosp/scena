@@ -220,6 +220,8 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     concurrency:
       group: publish-${{ needs.prepare.outputs.tag }}
       cancel-in-progress: false
@@ -245,10 +247,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Publish
+      - name: Prepare draft and upload final archives
+        id: draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           ./packaging/publish-release.sh "$TAG" release-notes.md release-assets "$IMAGE_REPOSITORY" image-digests
+      - name: Attest final release archives
+        if: steps.draft.outputs.prepared == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: release-assets/SHA256SUMS
+          create-storage-record: false
+      - name: Publish attested release
+        if: steps.draft.outputs.prepared == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false

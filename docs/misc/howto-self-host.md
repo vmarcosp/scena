@@ -18,6 +18,7 @@ load the artifact from a second hostname. Both modes store reviews in SQLite.
 | Docker Standalone with a web console | [Portainer](howto-portainer.md) | Local Compose runtime test, web console unverified |
 | Managed Machine with a local disk | [Fly.io](howto-fly.md) | Offline configuration only |
 
+[Check network access and rehearse recovery](howto-harden.md) before your first upgrade.
 Keep private-IP instances off public networks. Plan for downtime during
 updates. A single volume keeps reviews across restarts. Keep a backup on
 separate storage.
