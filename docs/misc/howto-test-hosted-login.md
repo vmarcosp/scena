@@ -42,6 +42,9 @@ target/debug/scena auth status
 ```
 
 Open the printed URL, approve the CLI flow, and complete provider sign-in.
+Repeat in the same browser while the issuer session is still active. Confirm
+the CLI completes the loopback callback without a second password prompt or
+a blocked form redirect.
 Use `hosted bootstrap` and the app's `/auth/bootstrap` page to assign the
 owner before access QA. Stop the launcher containers using the names it
 prints. [Authenticated hosting guide](howto-authenticated-hosting.md)
@@ -75,3 +78,42 @@ credential. All three should fail.
 
 Google release qualification needs a registered client and real account.
 Capture that result separately from the generic issuer run.
+
+## Test the Compose wizard
+
+Build the CLI as above and install jq. Use a separate run instead of the native fixture. On Linux, free loopback
+ports 443 and 8787 first. This mode exposes the disposable issuer to the
+Docker bridge on port 18445. Use an isolated Docker host. Check that
+`reviews.localhost` and `preview.localhost` both resolve to loopback.
+
+```sh
+mkdir -p .qa
+RUN="$PWD/.qa/compose-oidc"
+SCENA_QA_COMPOSE=1 bash tests/hosted-oidc/start.sh "$RUN"
+docker build -t scena:local .
+export SCENA_PROFILE="$RUN/profile" SCENA_REMOTE=https://reviews.localhost
+export SSL_CERT_FILE="$RUN/ca.pem"
+target/debug/scena hosted setup --external-proxy --app reviews.localhost \
+  --preview preview.localhost --client-id scena --image scena:local \
+  --issuer "$(jq -r .issuer "$RUN/origins.json")" --ca-file "$RUN/ca.pem" \
+  --output "$RUN/stack" --deploy --secret-file "$RUN/oidc-secret"
+```
+
+Follow the [bootstrap walkthrough](howto-authenticated-hosting.md#bootstrap-and-share-a-review)
+using the two fixture hostnames. Run Compose commands inside `$RUN/stack`.
+Check both routes and the event stream with the published review ID.
+
+```sh
+target/debug/scena hosted doctor --public-url "$SCENA_REMOTE" \
+  --preview-origin https://preview.localhost --review "$REVIEW_ID" \
+  --auth-config "$RUN/auth.json"
+```
+
+After testing, run `docker compose down --volumes` only inside this
+disposable stack directory. From the original shell, stop the two fixture
+containers using the prefix saved at startup.
+
+```sh
+prefix=$(cat "$RUN/container-prefix")
+docker rm -f "$prefix-issuer" "$prefix-proxy"
+```

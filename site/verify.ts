@@ -11,6 +11,7 @@ const docs = JSON.parse(readFileSync("dist/search.json", "utf8")) as Array<{
 const routes = [
   "/",
   "/examples/",
+  "/examples/self-hosting/",
   ...["river", "diagram", "essay"].map((name) => "/examples/" + name + "/"),
   ...docs.map((d) => d.url),
 ];
@@ -71,6 +72,53 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  for (const url of ["/", "/docs/", "/docs/deploy/", "/examples/"]) {
+    await page.goto(url);
+    await page.locator(".hosting-callout").click();
+    await page.waitForURL("**/examples/self-hosting/");
+  }
+  await page.click("#laptop");
+  assert.match(await page.locator(".result").innerText(), /stays open/);
+  await page.click("#server");
+  assert.equal(await page.locator("#access").innerText(), "Offline");
+  await page.click("#server");
+  assert.equal(await page.locator("#access").innerText(), "Can review");
+  for (const [label, target] of [["Portainer", "portainer"], ["Fly.io", "fly"], ["Compose", "compose"]]) {
+    await page.getByRole("button", { name: label }).click();
+    assert.equal(await page.locator("#guide").getAttribute("href"), "/docs/" + (target === "compose" ? "deploy" : target) + "/");
+    assert.equal(await page.locator("#recipe code").innerText(), "scena hosted setup --target " + target);
+  }
+  const saved = page.waitForEvent("download");
+  await page.click("a[download]");
+  const copy = await saved;
+  assert.equal(copy.suggestedFilename(), "self-hosting.html");
+  const offline = await browser.newContext({ offline: true });
+  const artifact = await offline.newPage();
+  await artifact.setContent(readFileSync(await copy.path(), "utf8"));
+  await artifact.click("#laptop", { timeout: 3500 });
+  assert.match(await artifact.locator(".result").innerText(), /stays open/);
+  assert(await artifact.locator("img").evaluate((img) => img instanceof HTMLImageElement && img.naturalWidth > 0));
+  await offline.close();
+
+  await page.goto("/docs/deploy/");
+  await page.locator("#origins input").first().fill("reviews.team.test");
+  assert.match(await page.locator("#origins + div code").innerText(), /--app reviews.team.test/);
+  assert.match(await page.locator("#callback").innerText(), /reviews.team.test\/auth\/callback\/google/);
+  await page.selectOption("#origins [name=provider]", "local");
+  await page.selectOption("#origins [name=proxy]", "external");
+  await page.fill("#origins [name=issuer]", "https://sso.team.test/oidc");
+  assert.match(await page.locator("#callback").innerText(), /callback\/local/);
+  const plan = await page.locator("#origins + div code").innerText();
+  assert(plan.includes("--external-proxy") && plan.includes("https://sso.team.test/oidc"));
+  const app = page.locator("#origins input").first();
+  await app.fill("my--dry-run.team.test");
+  assert((await page.locator("#origins + div code").innerText()).includes("--app my--dry-run.team.test"));
+  await app.fill("reviews.team.test");
+  await page.fill("#origins [name=issuer]", "https://sso.team.test/$(id)");
+  assert(await page.locator("#origins + div button").isDisabled());
+  await page.selectOption("#origins [name=provider]", "google");
+  await page.fill("#origins [name=preview]", "reviews.team.test");
+  assert(await page.locator("#origins + div button").isDisabled());
   const motion = await context.newPage();
   await motion.emulateMedia({ reducedMotion: "no-preference" });
   await motion.setViewportSize({ width: 390, height: 844 });
@@ -123,6 +171,8 @@ try {
   await page.fill("dialog input", "self-hosting");
   await page.waitForSelector("dialog a");
   await page.keyboard.press("Enter");
+  await page.waitForURL("**/docs/deploy/");
+  await page.locator('article a[href="/docs/self-hosting/"]').first().click();
   await page.waitForURL("**/docs/self-hosting/");
   await page.selectOption("select", "dark");
   await page.reload();
@@ -147,7 +197,7 @@ try {
   await page.waitForSelector('button[data-markdown]:has-text("Copied")');
   assert.match(
     await page.evaluate(() => navigator.clipboard.readText()),
-    /^# Self-hosting/,
+    /^# Trusted private server/,
   );
   for (const slug of ["river", "diagram", "essay"]) {
     await page.goto("/examples/" + slug + "/");

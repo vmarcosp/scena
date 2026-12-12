@@ -35,7 +35,9 @@ scena auth status
 scena org list
 ```
 
-Set `ORG_ID` to the target organization's ID, then publish as an editor.
+For a new team, an administrator can run `scena hosted first-review --create-organization Product` to create the organization and publish a sample.
+
+For an existing team, set `ORG_ID` to the target organization's ID, then publish as an editor.
 
 ```sh
 scena publish ./proposal.html --organization "$ORG_ID"

@@ -23,11 +23,17 @@ npm --prefix site run dev -- stop
 | --- | --- |
 | Home | `site/src/pages/index.astro` and `site/src/components/` |
 | Demo, gallery, and downloads | Shared markup in `site/src/samples/` and copy in `site/content.ts` |
+| [Interactive hosting guide](https://scena.marcos.id/examples/self-hosting/) | `site/src/samples/self-hosting.html`, `site/examples/self-hosting.*` and `site/self-hosting.ts` |
 | Guides and navigation | `site/pages/` and the ordered groups in `site/guides.ts` |
 | Imported guides | Files under `docs/` and `CHANGELOG.md`, listed in the `imported` map in `site/guides.ts` |
 | Fonts and artwork | `site/public/assets/`, including font licenses |
 
 After changing the logo or hero ribbons, run `npm --prefix site run build`, then `(cd site && node render-social.ts)`. Check the 1200 × 630 preview in `site/public/assets/scena.png` and commit it. Bump the image URL version in `Page.astro` so link previews pick up the new artwork.
+
+The hosting guide shares its markup, styles and script with the downloadable
+HTML file. The portable version embeds the illustration, fonts and licenses.
+After editing it, test the switches and deployment choices offline. Run
+`scena open site/dist/examples/self-hosting/artifact.html` to check the review.
 
 Keep guide headings unique within each page. Test all three artifacts after changing shared markup. Use the `tw:` prefix for Tailwind utilities. Keep typography, responsive layout rules, and motion in the page stylesheets.
 

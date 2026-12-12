@@ -23,7 +23,7 @@ trap 'rm -rf -- "$stage"' EXIT
 
 mkdir -p "$stage/$package"/{bin,skills,fixtures}
 install -m 755 "$binary" "$stage/$package/bin/scena"
-cp -R .agents/skills/scena "$stage/$package/skills/"
+cp -R .agents/skills/{scena,scena-self-host} "$stage/$package/skills/"
 install -m 644 tests/fixtures/proposal.html "$stage/$package/fixtures/proposal.html"
 install -m 644 README.md LICENSE "$stage/$package/"
 find "$stage/$package" -type d -exec chmod 755 {} +

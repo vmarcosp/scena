@@ -1,0 +1,41 @@
+services:
+  scena:
+    image: ${SCENA_IMAGE:?Set SCENA_IMAGE to a versioned Scena image}
+    command: ["--authenticated", "--init-if-empty"]
+    environment:
+      SCENA_LISTEN: 0.0.0.0:8787
+      SCENA_DATA_DIR: /data
+      SCENA_PUBLIC_URL: ${SCENA_PUBLIC_URL:?Set the HTTPS app origin}
+      SCENA_PREVIEW_ORIGIN: ${SCENA_PREVIEW_ORIGIN:?Set the HTTPS preview origin}
+      SCENA_AUTH_CONFIG: /config/auth.json
+    volumes:
+      - type: bind
+        source: /srv/scena/data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/scena/config
+        target: /config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/scena/secrets
+        target: /secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - ingress
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    restart: unless-stopped
+
+networks:
+  ingress:
+    external: true
+    name: ${SCENA_PROXY_NETWORK:?Set the existing proxy network name}

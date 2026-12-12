@@ -1,6 +1,9 @@
 mod dispatch;
+mod first_review;
 mod hosted_cli;
+mod hosted_doctor;
 mod hosted_operations;
+mod hosted_setup;
 mod owner;
 mod portable;
 mod quick_tunnel;
@@ -140,6 +143,9 @@ enum Operation {
         /// Require OIDC identities and protected hosted storage.
         #[arg(long)]
         authenticated: bool,
+        /// Initialize new authenticated storage before serving. Never migrate existing data.
+        #[arg(long, requires = "authenticated")]
+        init_if_empty: bool,
         /// JSON file with hosted OIDC provider settings (or set SCENA_AUTH_CONFIG).
         #[arg(long, requires = "authenticated")]
         auth_config: Option<PathBuf>,
@@ -149,7 +155,7 @@ enum Operation {
         #[command(subcommand)]
         command: AuthCommand,
     },
-    /// Manage a hosted instance's local storage and initial administrator.
+    /// Set up, diagnose, and maintain a hosted instance.
     Hosted {
         #[command(subcommand)]
         command: HostedCommand,
@@ -176,6 +182,12 @@ enum AuthCommand {
 
 #[derive(Subcommand)]
 enum HostedCommand {
+    /// Publish a built-in sample to a signed-in team instance.
+    FirstReview(first_review::FirstReview),
+    /// Generate a Compose, Portainer, or Fly.io deployment for authenticated hosting.
+    Setup(hosted_setup::Setup),
+    /// Check authenticated storage or HTTPS routing without changing deployment settings.
+    Doctor(hosted_doctor::Doctor),
     /// Initialize an empty authenticated volume.
     Init {
         #[arg(long)]
@@ -440,6 +452,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         public_url,
         preview_origin,
         authenticated,
+        init_if_empty,
         auth_config,
     } = command
     {
@@ -486,6 +499,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             if authenticated {
                 let config = auth_config
                     .context("authenticated mode requires --auth-config or SCENA_AUTH_CONFIG")?;
+                if init_if_empty {
+                    store::hosted_auth::init_if_empty(&data_dir).await?;
+                }
                 service::hosted_auth::serve_authenticated(
                     &listen,
                     &data_dir,
@@ -510,6 +526,12 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     if let Operation::Hosted { command } = command {
         use store::hosted_auth;
         match command {
+            HostedCommand::FirstReview(args) => {
+                args.run(require_remote(remote_arg, &owner::profile()?)?)
+                    .await?;
+            }
+            HostedCommand::Setup(args) => hosted_setup::run(args)?,
+            HostedCommand::Doctor(args) => hosted_doctor::run(args).await?,
             HostedCommand::Init { data_dir } => {
                 hosted_auth::init(&data_dir).await?;
                 println!("Authenticated volume ready.");

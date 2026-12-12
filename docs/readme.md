@@ -6,6 +6,7 @@ Visit the [public documentation](https://scena.marcos.id/docs/) for installation
 | --- | --- |
 | [Installation and updates](misc/howto-install.md) | Binary and skill installation, destinations, requirements, and Linux archives. |
 | [Local review guide](misc/howto-local-review.md) | Profiles, artifact constraints, thread references, and portability checks. |
+| [Deploy Scena](misc/howto-self-host.md) | Choose a host, generate configuration, and check the deployment. |
 | [Hosted review guide](misc/howto-hosted-review.md) | Private-network hosted server, separate preview origin, Docker build, and remote CLI. |
 | [Authenticated hosting](misc/howto-authenticated-hosting.md) | Compose, HTTPS, Google and generic OIDC, bootstrap, access, and recovery. |
 | [Hosted login QA](misc/howto-test-hosted-login.md) | Test OIDC, access, and migration in a disposable instance. |
@@ -18,4 +19,5 @@ Visit the [public documentation](https://scena.marcos.id/docs/) for installation
 | [Review interface](product/review-ui.md) | Margin, theme preferences, Inspect, Inbox, and pins. |
 | [Architecture](architecture/readme.md) | The stack, preview boundary, comment anchors, and the three deployment modes. |
 | [Architecture decisions](architecture/adr/readme.md) | Decisions and the reasoning behind them. |
+| [Portable hosting RFC](architecture/rfc/0003-portable-hosting.md) | Deployment contract and acceptance checks for one authenticated server. |
 | [Self-hosting design RFC](product/self-hosting-design.md) and [security RFC](architecture/rfc/0002-hosted-security.md) | Historical design and implementation contracts for authenticated hosting. |

@@ -80,6 +80,22 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
     let app_host = "app.example.test";
     let app_origin = "https://app.example.test";
     let preview_host = "preview.example.test";
+    for (host, expected, role) in [
+        (app_host, 200, Some("app")),
+        (preview_host, 200, Some("preview")),
+        ("wrong.example.test", 403, None),
+    ] {
+        let response = request(Method::GET, host, "/readyz").send().await.unwrap();
+        assert_eq!(response.status(), expected);
+        if let Some(role) = role {
+            assert_eq!(response.headers()[READY_HOST_ROLE], role);
+            assert_eq!(response.headers()[READY_MODE], "authenticated");
+            assert_eq!(response.headers()[READY_VERSION], env!("CARGO_PKG_VERSION"));
+            assert_eq!(response.text().await.unwrap(), "ready");
+        } else {
+            assert!(!response.headers().contains_key(READY_HOST_ROLE));
+        }
+    }
     assert_eq!(
         request(Method::GET, "wrong.example.test", "/api/auth/session")
             .header("x-forwarded-host", app_host)

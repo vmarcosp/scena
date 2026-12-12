@@ -25,6 +25,7 @@ Scena refreshes the open review when the file changes.
 
 Reviews run on your machine by default. The artifact stays a standalone HTML file
 you can open in a browser, send to someone, or commit to Git.
+To keep reviews online, [deploy a team instance](docs/misc/howto-self-host.md).
 Scena is experimental. Commands and storage formats may change.
 
 ## Install
@@ -48,7 +49,7 @@ The binary goes in `~/.local/bin`. With `--with-skill`, the skill goes in
 To install only the public Scena skill with the Skills CLI:
 
 ```sh
-npx skills add vmarcosp/scena
+npx skills add vmarcosp/scena --skill scena
 ```
 
 See the [installation guide](docs/misc/howto-install.md) for platform requirements and skill options.

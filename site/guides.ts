@@ -23,10 +23,15 @@ const groups: Record<string, string[]> = {
   Collaborate: [
     "sharing",
     "publishing",
+    "authentication",
+  ],
+  Hosting: [
+    "deploy",
+    "authenticated-hosting",
+    "portainer",
+    "fly",
     "self-hosting",
     "operations",
-    "authentication",
-    "authenticated-hosting",
   ],
   Reference: [
     "cli",
@@ -39,7 +44,10 @@ const groups: Record<string, string[]> = {
 const imported: Record<string, [string, string]> = {
   review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
-  "self-hosting": ["docs/misc/howto-hosted-review.md", "Self-hosting"],
+  deploy: ["docs/misc/howto-self-host.md", "Self-hosting"],
+  portainer: ["docs/misc/howto-portainer.md", "Portainer"],
+  fly: ["docs/misc/howto-fly.md", "Fly.io"],
+  "self-hosting": ["docs/misc/howto-hosted-review.md", "Trusted private server"],
   "authenticated-hosting": [
     "docs/misc/howto-authenticated-hosting.md",
     "Authenticated hosting",
@@ -82,11 +90,6 @@ function content(slug: string, group: string): Page {
     md =
       md.replace("## Requirements", "<!-- hosted -->\n\n## Requirements") +
       "\n\nSee [backup, restore and updates](/docs/operations/) before changing the server.\n";
-  if (slug === "authenticated-hosting")
-    md = md.replace(
-      "## Configure DNS",
-      "> Use a server and CLI built from the same revision. Scena v0.3.0 supports [trusted private networks](/docs/self-hosting/) only.\n\n## Configure DNS",
-    );
   if (slug === "review")
     md = md.replace(
       "## Use the artifact",
@@ -117,17 +120,27 @@ function content(slug: string, group: string): Page {
   let html = markdown
     .render(md)
     .replace(/<!-- (loop|hosted|toolbar) -->/g, (_, name) => diagram(name));
-  if (slug === "self-hosting") {
-    const start = html.indexOf(
-      'id="behind-a-reverse-proxy-on-a-private-network"',
-    );
+  if (slug === "self-hosting" || slug === "deploy") {
+    const deploy = slug === "deploy";
+    const heading = deploy
+      ? "generate-a-compose-directory"
+      : "behind-a-reverse-proxy-on-a-private-network";
+    const start = html.indexOf(`id="${heading}"`);
     const index = html.indexOf("<pre>", start);
-    if (start < 0 || index < 0)
-      throw new Error("Private Docker example missing");
-
+    if (start < 0 || index < 0) throw new Error("Missing example for " + heading);
+    const options = deploy
+      ? `<label>HTTPS proxy<select name="proxy"><option value="caddy">Bundled Caddy</option><option value="external">Existing host proxy</option></select></label>
+         <label>Sign-in<select name="provider"><option value="google">Google</option><option value="local">OpenID Connect</option></select></label>
+         <label hidden>Issuer URL<input name="issuer" type="url" spellcheck="false" value="https://login.example.org/realms/reviews"></label>
+         <p id="callback" aria-live="polite"></p>`
+      : "";
     html =
       html.slice(0, index) +
-      `<form id="origins" hidden><label>App hostname<input spellcheck="false" value="scena.example.lan"></label><label>Preview hostname<input spellcheck="false" value="scena-preview.example.lan"></label><output aria-live="polite"></output></form>` +
+      `<form id="origins" hidden autocomplete="off">
+        <label>App hostname<input name="app" spellcheck="false" value="scena.example.lan"></label>
+        <label>Preview hostname<input name="preview" spellcheck="false" value="scena-preview.example.lan"></label>
+        ${options}<output aria-live="polite"></output>
+      </form>` +
       html.slice(index);
   }
   const description = stripped(

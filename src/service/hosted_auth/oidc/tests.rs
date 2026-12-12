@@ -28,7 +28,6 @@ fn provider() -> Provider {
     Provider {
         id: "fixture".to_owned(),
         label: "Local test".to_owned(),
-        authorization_origin: ISSUER.to_owned(),
         issuer,
         client_id: ClientId::new("scena".to_owned()),
         secret: ClientSecret::new(SECRET.to_owned()),
@@ -120,4 +119,37 @@ fn verifies_signed_claims_and_binds_only_verified_email() {
             .verify_token(&client, &token(valid, SECRET, "wrong-access-token"), &nonce)
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn cli_consent_ends_the_form_navigation_before_sso_redirects() {
+    use super::super::{HostedAuth, start_login};
+    use crate::store::{Store, hosted_auth};
+    let dir = tempfile::tempdir().unwrap();
+    hosted_auth::init(dir.path()).await.unwrap();
+    let app = HostedAuth::build(
+        Store::open_protected(dir.path()).await.unwrap(),
+        "https://app.example.test",
+        "https://preview.example.test",
+        vec![provider()],
+    )
+    .unwrap();
+    let cli = start_login(&app, "fixture", "/".into(), Some("flow".into()))
+        .await
+        .ok()
+        .unwrap();
+    assert_eq!(cli.status(), 200);
+    assert!(
+        cli.headers()["refresh"]
+            .to_str()
+            .unwrap()
+            .starts_with("0; url=https://issuer.example.test/authorize?")
+    );
+    assert!(!cli.headers().contains_key("location"));
+    let browser = start_login(&app, "fixture", "/".into(), None)
+        .await
+        .ok()
+        .unwrap();
+    assert_eq!(browser.status(), 303);
+    assert!(browser.headers().contains_key("location"));
 }

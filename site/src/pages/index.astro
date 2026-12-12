@@ -1,4 +1,5 @@
 ---
+import HostingCallout from "../components/HostingCallout.astro";
 import { network } from "../../maps.ts";
 import Marketing from "../layouts/Marketing.astro";
 import Hero from "../components/Hero.astro";
@@ -111,9 +112,10 @@ import "../../demo.css";
         Publish to a private Scena instance. Your team can review while
         you’re offline. Publish the next revision to the same link.
       </p>
-      <a class="link" href="/docs/self-hosting/"
+      <a class="link" href="/docs/deploy/"
         >Self-host Scena <i data-i="arrow"></i
       ></a>
+      <HostingCallout />
       <p class="note">
         <a href="/docs/authentication/#google-and-single-sign-on"
           >Google sign-in and SSO</a

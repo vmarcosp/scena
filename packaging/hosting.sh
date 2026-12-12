@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+export LC_ALL=C
+umask 022
+
+tag=${1:-}
+digest=${2:-}
+if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || ( -n $digest && ! $digest =~ ^sha256:[0-9a-f]{64}$ ) ]]; then
+  printf 'Usage: %s vX.Y.Z [sha256:DIGEST]\n' "$0" >&2
+  exit 1
+fi
+
+image="ghcr.io/vmarcosp/scena:$tag${digest:+@$digest}"
+archive="scena-hosting-$tag.tar.gz"
+mkdir -p target
+stage=$(mktemp -d target/.hosting.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+mkdir -m 700 "$stage/recipe"
+
+root="$stage/recipe"
+# Keep the existing Compose entry point at the archive root.
+install -m 644 deploy/authenticated/{.env.example,.gitignore,Caddyfile,auth.google.example.json,auth.oidc.example.json,compose.yaml,compose.external.yaml} "$root"
+install -Dm 644 packaging/hosting-readme.md "$root/README.md"
+install -Dm 644 deploy/authenticated/compose.yaml "$root/deploy/authenticated/compose.yaml"
+install -Dm 644 deploy/fly/fly.toml "$root/deploy/fly/fly.toml"
+install -Dm 644 deploy/fly/fly-prepare.toml "$root/deploy/fly/fly-prepare.toml"
+install -Dm 644 deploy/portainer/compose.yaml "$root/deploy/portainer/compose.yaml"
+mkdir -p "$root/docs/misc"
+install -m 644 docs/misc/howto-{authenticated-hosting,fly,hosted-review,install,portainer,self-host,test-hosted-login}.md "$root/docs/misc"
+install -Dm 644 docs/architecture/adr/0003-isolated-preview.md "$root/docs/architecture/adr/0003-isolated-preview.md"
+
+sed -i "s|^SCENA_IMAGE=.*|SCENA_IMAGE=$image|" "$root/.env.example"
+sed -i "s|^  image = \"ghcr.io/vmarcosp/scena:vX.Y.Z\"|  image = \"$image\"|" "$root"/deploy/fly/*.toml
+printf '%s\n' "$image" > "$root/SCENA_IMAGE"
+
+tar --sort=name --format=gnu --mtime=@0 --numeric-owner --owner=0 --group=0 \
+  -C "$root" -cf - . | gzip -n > "$stage/$archive"
+mv -f -- "$stage/$archive" "target/$archive"
+printf '%s\n' "target/$archive"

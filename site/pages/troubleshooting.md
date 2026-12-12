@@ -29,3 +29,19 @@ Copy the reference again from the thread menu. Supply both parts separated by `/
 ## A guest link fails
 
 Confirm Scena still runs in the original profile and `cloudflared` is available on `PATH`. Check `scena share list "$review_id"` for the invite state. Send the full URL from the create command, with the fragment. After a restart, create a fresh invite and send the new URL. See [sharing](/docs/sharing/).
+
+## A hosted review fails to load
+
+Check the release first. If `scena hosted setup --help` fails, see [Build from a checkout](/docs/deploy/#build-from-a-checkout). For a running instance, test both HTTPS names from the reviewer's network.
+
+```sh
+scena hosted doctor --public-url https://reviews.example.org \
+  --preview-origin https://preview.example.org --json
+```
+
+| Symptom | Next check |
+| --- | --- |
+| The app works but the preview stays blank | Check the preview DNS record, certificate and Host header. Route both names to the same instance. |
+| Comments arrive only after reloading | Sign in on the CLI and repeat the check with `--review ID`. Disable response buffering for the event stream. |
+| Login returns a redirect error | Compare the registered callback URL with the one printed by setup. Check the provider ID and app hostname. |
+| The container exits after an upgrade | Check the original project name, volume and UID 568 permissions. Preserve the data and [rehearse a restore](/docs/authenticated-hosting/#upgrade-back-up-or-restore). |

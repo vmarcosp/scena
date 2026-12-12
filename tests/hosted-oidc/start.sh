@@ -15,11 +15,16 @@ app_port=${SCENA_QA_APP_PORT:-18443}
 preview_port=${SCENA_QA_PREVIEW_PORT:-18444}
 issuer_port=${SCENA_QA_ISSUER_PORT:-18445}
 issuer_address=127.0.0.1
-if [[ ${SCENA_QA_DOCKER_BRIDGE:-0} == 1 ]]; then
+if [[ ${SCENA_QA_COMPOSE:-0} == 1 || ${SCENA_QA_DOCKER_BRIDGE:-0} == 1 ]]; then
     issuer_address=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
 fi
 app="https://localhost:$app_port"
 preview="https://127.0.0.2:$preview_port"
+if [[ ${SCENA_QA_COMPOSE:-0} == 1 ]]; then
+    app=https://reviews.localhost
+    preview=https://preview.localhost
+    backend_port=8787
+fi
 issuer="https://$issuer_address:$issuer_port/realms/scena"
 
 printf '%s\n' "$tag" > "$run/container-prefix"
@@ -34,7 +39,7 @@ cat > "$run/tls.ext" <<EXT
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
-subjectAltName=DNS:localhost,IP:127.0.0.2,IP:$issuer_address
+subjectAltName=DNS:localhost,DNS:reviews.localhost,DNS:preview.localhost,IP:127.0.0.2,IP:$issuer_address
 EXT
 openssl x509 -req -sha256 -days 2 -in "$run/tls.csr" \
     -CA "$run/ca.pem" -CAkey "$run/ca.key" -CAcreateserial \
@@ -109,7 +114,7 @@ realm = {
     reverse_proxy 127.0.0.1:{backend}
 }}
 {preview} {{
-    bind 127.0.0.2
+    bind {"127.0.0.1" if preview == "https://preview.localhost" else "127.0.0.2"}
     tls /qa/tls.pem /qa/tls.key
     reverse_proxy 127.0.0.1:{backend}
 }}

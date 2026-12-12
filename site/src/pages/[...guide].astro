@@ -1,4 +1,6 @@
 ---
+import HostingCallout from "../components/HostingCallout.astro";
+import HostingExample from "../components/HostingExample.astro";
 import GuideMenu from "../components/GuideMenu.astro";
 import Page from "../layouts/Page.astro";
 import { pages } from "../../guides.ts";
@@ -15,6 +17,8 @@ export function getStaticPaths() {
 interface Props { page: Guide }
 const { page } = Astro.props;
 const { body, outline } = article(page.html);
+const showGuide = ["/docs/", "/docs/deploy/", "/docs/authenticated-hosting/"].includes(page.url);
+const introEnd = showGuide ? body.indexOf("</p>") + 4 : 0;
 const index = pages.findIndex(p => p.url === page.url);
 const neighbors = [
   { item: pages[index - 1], rel: "prev", label: "Previous" },
@@ -54,7 +58,12 @@ const markdown = page.url + "index.md";
       ))}
     </GuideMenu>
     <main id="main">
-      <article set:html={body} />
+      <article>
+        {showGuide && <Fragment set:html={body.slice(0, introEnd)} />}
+        {showGuide && <HostingCallout />}
+        <Fragment set:html={body.slice(introEnd)} />
+      </article>
+      {body.includes('id="origins"') && <HostingExample />}
       <footer>
         <a href="#main">Back to top</a>
         <a href={page.source}>Edit on GitHub <Fragment set:html={icon("external")} /></a>

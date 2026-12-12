@@ -42,7 +42,7 @@ export function exampleUrl(example: Example) {
   return `/examples/${example.slug}/`;
 }
 
-function assetDataUrl(path: string) {
+export function assetDataUrl(path: string) {
   const type = path.endsWith(".svg") ? "image/svg+xml" : "font/woff2";
   const bytes = readFileSync(new URL(path.replace(/^\//, ""), publicDir));
   return `data:${type};base64,${bytes.toString("base64")}`;

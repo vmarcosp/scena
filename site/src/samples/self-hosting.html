@@ -1,0 +1,135 @@
+<header class="cover">
+  <div>
+    <div class="eyebrow">Scena &nbsp; / &nbsp; A guide to self-hosting</div>
+    <h1>A home for<br />your <em>reviews.</em></h1>
+    <p>
+      Publish a proposal, close your laptop and let a teammate review it
+      tomorrow. What keeps the link working?
+    </p>
+  </div>
+  <img
+    width="540"
+    height="338"
+    src="/assets/hosting.svg"
+    alt="An engraved lighthouse on a small island, with the sun behind it."
+  />
+</header>
+
+<section id="experiment" data-scena-anchor>
+  <div class="chapter"><span>01</span> Try the connection</div>
+  <h2>Close your laptop.</h2>
+  <p>
+    Imagine you’ve published <strong>proposal.html</strong>. Switch each machine
+    on or off to see what your teammate can still do.
+  </p>
+  <div class="circuit">
+    <div>
+      <svg viewBox="0 0 100 72" aria-hidden="true">
+        <g class="lid">
+          <rect x="14" y="6" width="72" height="48" rx="3" />
+          <path d="m41 24-7 6 7 6m18-12 7 6-7 6m-6-16-6 20" />
+        </g>
+        <path d="M7 54h86l-7 6H14z" />
+      </svg>
+      <strong>Your laptop</strong>
+      <button id="laptop" aria-pressed="true" aria-label="Laptop power">
+        On
+      </button>
+    </div>
+    <div>
+      <svg viewBox="0 0 100 72" aria-hidden="true">
+        <path d="M16 7h68v24H16zM16 37h68v24H16zM26 19h26M26 49h26" />
+        <g class="lamps">
+          <circle cx="73" cy="19" r="3" />
+          <circle cx="73" cy="49" r="3" />
+        </g>
+      </svg>
+      <strong>Scena server</strong>
+      <button id="server" aria-pressed="true" aria-label="Server power">
+        On
+      </button>
+    </div>
+    <div>
+      <svg viewBox="0 0 100 72" aria-hidden="true">
+        <path d="M14 7h72v54H14zM14 19h72M20 13h1m5 0h1m5 0h1" />
+        <path class="message" d="M33 28h34v17H50l-8 7v-7h-9zM42 36h16" />
+        <path class="offline" d="M43 33l14 14m0-14L43 47" />
+      </svg>
+      <strong>Teammate</strong>
+      <span id="access">Can review</span>
+    </div>
+  </div>
+  <div class="result" role="status">
+    <h3>Two copies, one shared link.</h3>
+    <p>
+      You keep the editable file. Scena stores the published copy and the
+      discussion on the server. Your teammate opens that copy.
+    </p>
+  </div>
+</section>
+
+<section id="origins" data-scena-anchor>
+  <div class="chapter"><span>02</span> Behind the link</div>
+  <h2>Two addresses. One server.</h2>
+  <p>
+    Point two HTTPS names at the same server. A reverse proxy, such as Caddy,
+    forwards each request with its original hostname.
+  </p>
+  <dl>
+    <div>
+      <dt>reviews.example.org</dt>
+      <dd>
+        Your teammate signs in here. Scena checks access and saves comments.
+      </dd>
+    </div>
+    <div>
+      <dt>preview.example.org</dt>
+      <dd>
+        The browser opens the HTML in an isolated frame here. This address can’t
+        serve the app’s private API.
+      </dd>
+    </div>
+  </dl>
+  <p>
+    Keep one Scena process running. Mount a persistent volume at
+    <code>/data</code> for the SQLite database. It holds revisions, accounts and
+    threads. Keep a backup on another machine.
+  </p>
+</section>
+
+<section id="path" data-scena-anchor>
+  <div class="chapter"><span>03</span> Your first deployment</div>
+  <h2>Where will it run?</h2>
+  <div class="choices" role="group" aria-label="Choose a deployment">
+    <button aria-pressed="true">Compose</button
+    ><button aria-pressed="false">Portainer</button
+    ><button aria-pressed="false">Fly.io</button>
+  </div>
+  <div id="recipe" aria-live="polite">
+    <h3>A Docker host you manage</h3>
+    <p>
+      Use a home server or VPS. Let Caddy handle HTTPS, or route both names
+      through your existing proxy.
+    </p>
+    <code>scena hosted setup --target compose</code>
+  </div>
+  <ol>
+    <li>
+      Set up DNS for both names. Register the callback shown by the wizard with
+      Google or your OpenID Connect provider.
+    </li>
+    <li>
+      Save the client secret in the private file the wizard names. Follow the
+      generated steps to start the server.
+    </li>
+    <li>
+      Sign in, claim the first administrator account and connect your CLI.
+      Publish a sample and invite a teammate to comment.
+    </li>
+  </ol>
+  <p class="fine">
+    This illustration runs entirely in your browser. The wizard requires a Scena
+    build with <code>hosted setup</code>. Find the guide at
+    scena.marcos.id/docs/deploy/.
+  </p>
+</section>

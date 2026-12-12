@@ -41,11 +41,15 @@ install checks. Share the PR URL and the check results with the maintainer.
 
 ## 4. Verify publication after merge
 
-The merge to `main` starts the Release workflow. It builds the four archives
-for the merge commit and publishes the tag, archives, and `SHA256SUMS`.
+The merge to `main` starts the Release workflow. It publishes the native
+archives, Compose bundle, checksums and multi-platform image for the release tag.
 Check the workflow run, then use `gh release view vX.Y.Z` to check the release.
 Confirm the release includes Linux x86-64, Linux ARM64, macOS Intel, and macOS
-Apple silicon archives and the checksum file.
+Apple silicon archives, `scena-hosting-vX.Y.Z.tar.gz` and `SHA256SUMS`.
+Inspect `ghcr.io/vmarcosp/scena:vX.Y.Z` with `docker buildx imagetools inspect`.
+Check linux/amd64, linux/arm64, SBOM and provenance. Verify an anonymous
+pull before announcing the image. On first publication the package owner
+may need to enable public visibility in GitHub Packages.
 
 If an upload fails, rerun the failed workflow jobs from the merge commit. The
 workflow resumes the draft and publishes it after all uploads succeed.

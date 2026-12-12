@@ -27,6 +27,10 @@ use url::Url;
 
 pub(crate) use oidc::secure_http;
 
+pub(crate) const READY_MODE: &str = "x-scena-mode";
+pub(crate) const READY_HOST_ROLE: &str = "x-scena-host-role";
+pub(crate) const READY_VERSION: &str = "x-scena-version";
+
 const SESSION_COOKIE: &str = "__Host-scena-session";
 const LOGIN_COOKIE: &str = "__Host-scena-login";
 const CLI_COOKIE: &str = "__Host-scena-cli";
@@ -167,6 +171,14 @@ pub(crate) fn https_origin(raw: &str) -> Result<Url> {
     Ok(url)
 }
 
+pub(crate) async fn inspect_oidc(config: &std::path::Path, app: &Url) -> Result<Vec<String>> {
+    let providers = Provider::load(config, &app.origin().ascii_serialization()).await?;
+    Ok(providers
+        .iter()
+        .map(|provider| provider.callback_url().to_owned())
+        .collect())
+}
+
 fn authority(url: &Url) -> String {
     let host = url.host().unwrap();
     match url.port() {
@@ -246,6 +258,7 @@ pub(crate) fn protected_router(app: Arc<HostedAuth>, private: Router) -> Router 
 pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
     Router::new()
         .route("/healthz", get(async || "ok"))
+        .route("/readyz", get(ready))
         .route("/assets/{name}", get(super::asset))
         .route("/", get(shell))
         .route("/reviews/{id}", get(shell))
@@ -266,6 +279,24 @@ pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
         .route("/api/auth/cli/exchange", post(cli_exchange))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(app)
+}
+
+async fn ready(State(app): State<Arc<HostedAuth>>) -> Result<Response, StatusCode> {
+    let mode: String = sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id = 1")
+        .fetch_one(app.store.pool())
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if mode != "authenticated" {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    Ok((
+        [
+            (READY_MODE, "authenticated"),
+            (READY_VERSION, env!("CARGO_PKG_VERSION")),
+        ],
+        "ready",
+    )
+        .into_response())
 }
 
 async fn reject_head() -> StatusCode {
@@ -325,7 +356,7 @@ async fn admission(State(app): State<Arc<HostedAuth>>, request: Request, next: N
     let csp = if parts.method == Method::GET && path == "/healthz" {
         &app.shell_csp
     } else if matches(&app.preview_authority) {
-        if parts.method != Method::GET || !path.starts_with("/preview/") {
+        if parts.method != Method::GET || (path != "/readyz" && !path.starts_with("/preview/")) {
             return StatusCode::NOT_FOUND.into_response();
         }
         &app.preview_csp
@@ -350,8 +381,19 @@ async fn admission(State(app): State<Arc<HostedAuth>>, request: Request, next: N
     } else {
         return StatusCode::FORBIDDEN.into_response();
     };
+    let ready_host = (path == "/readyz").then(|| {
+        if matches(&app.preview_authority) {
+            "preview"
+        } else {
+            "app"
+        }
+    });
     let mut response = next.run(Request::from_parts(parts, body)).await;
+    let ready = response.status() == StatusCode::OK;
     let headers = response.headers_mut();
+    if let Some(role) = ready_host.filter(|_| ready) {
+        headers.insert(READY_HOST_ROLE, HeaderValue::from_static(role));
+    }
     headers.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
@@ -520,6 +562,7 @@ async fn start_login(
 ) -> Result<Response, LoginError> {
     let provider = app.provider(id).ok_or(StatusCode::NOT_FOUND)?;
     let browser = random_token().map_err(internal)?;
+    let cli = cli_flow.is_some();
     let (url, state, login) = provider.authorize(return_to, cli_flow).await;
     let stored = app
         .store
@@ -527,7 +570,21 @@ async fn start_login(
         .await
         .map_err(internal)?;
     accept_pending(stored)?;
-    let mut response = Redirect::to(url.as_str()).into_response();
+    // A warm SSO session can redirect straight back to the CLI. Chromium applies
+    // the consent form's CSP to that entire chain. Start a new navigation instead.
+    let mut response = if cli {
+        let link = format!(
+            r#"<a href="{}">Continue to sign in</a>"#,
+            escape(url.as_str())
+        );
+        (
+            [("refresh", format!("0; url={url}"))],
+            page(app, "Signing in to the Scena CLI", &link),
+        )
+            .into_response()
+    } else {
+        Redirect::to(url.as_str()).into_response()
+    };
     set_cookie(&mut response, LOGIN_COOKIE, &browser, LOGIN_TTL);
     Ok(response)
 }
@@ -818,21 +875,6 @@ async fn cli_page(
         &format!(
             "<p>Continue if you started this sign-in from your terminal.</p><form method=\"post\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">{options}</form>"
         ),
-    );
-    // Chromium applies form-action to the redirect after the CLI consent form.
-    let form_origins = app
-        .providers
-        .iter()
-        .map(|provider| provider.authorization_origin.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let policy = app.shell_csp.to_str().expect("shell CSP is ASCII").replace(
-        "form-action 'self'",
-        &format!("form-action 'self' {form_origins}"),
-    );
-    response.headers_mut().insert(
-        "content-security-policy",
-        policy.parse().expect("validated form origins"),
     );
     set_cookie(&mut response, CLI_COOKIE, &csrf, LOGIN_TTL);
     Ok(response)

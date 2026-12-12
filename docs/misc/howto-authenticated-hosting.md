@@ -17,8 +17,8 @@ private and preserve each incoming Host at the proxy. The browser must
 reach both names. Scena also needs outbound HTTPS to the identity provider.
 
 The examples use [Docker Compose](../../deploy/authenticated/compose.yaml).
-Install Docker with its Compose plugin and check out the Scena revision you
-want to deploy. Install that same Scena version on the author's machine.
+Install Docker with its Compose plugin. Install the same Scena version on
+the author's machine. [Choose a deployment](howto-self-host.md) for the setup wizard and other platforms.
 [Install the CLI](howto-install.md)
 
 ## Configure DNS, TLS, and sign-in
@@ -26,32 +26,51 @@ want to deploy. Install that same Scena version on the author's machine.
 1. Point both hostnames at the proxy. Use valid certificates for both.
 2. Register a confidential web client in one of the identity providers below.
    Save its client ID and secret. Use an exact redirect URI.
-3. In the checkout, copy the sample files and set the hostnames in `.env`.
-   Keep `SCENA_BIND_IP=127.0.0.1` when an existing ingress handles public
-   traffic. For a proxy that directly serves clients, set the interface IP
+3. Use the directory from `scena hosted setup`, or extract the matching
+   `scena-hosting-vX.Y.Z.tar.gz` from [Releases](https://github.com/vmarcosp/scena/releases)
+   into a private directory. Check its SHA-256 against SHA256SUMS. The archive
+   pins the image in `.env.example`. For a checkout, run
+   `docker build -t scena:local .` from the root and enter `deploy/authenticated`.
+   Use the local image in `.env` when testing an unreleased CLI.
+   Set the hostnames in `.env` before starting.
+   For a host proxy, set `COMPOSE_PROFILES=` and
+   `COMPOSE_FILE=compose.yaml:compose.external.yaml` in `.env`. Route both names
+   to `127.0.0.1:8787` and preserve Host. For Caddy, keep `COMPOSE_PROFILES=proxy`
+   and set `SCENA_BIND_IP` to the interface IP
    on the host. Allow TCP 80 and 443 to that proxy if Caddy obtains public
    certificates. Keep port 8787 closed.
-4. Copy the provider configuration and supply the matching secret file.
+4. If you used `--deploy`, skip the manual commands below and continue
+   with [bootstrap](#bootstrap-and-share-a-review). Otherwise, supply the
+   matching secret file. For Google, substitute `google-client-secret`
+   and `auth.google.example.json` in the commands below. Apply the same
+   file permissions to `secrets/issuer-ca.pem` if you use a private CA.
    The container runs as UID 568 and needs read access. Keep the secret out
    of version control, logs, and command arguments.
 
 ```sh
-cd deploy/authenticated
-cp .env.example .env
-cp auth.oidc.example.json auth.json
-mkdir -m 700 secrets
-install -m 0400 /dev/null secrets/oidc-client-secret
+# Skip these three commands if setup generated the directory.
+cp -n .env.example .env
+cp -n auth.oidc.example.json auth.json
+mkdir -m 700 -p secrets
+# Edit .env and auth.json before continuing. Use a new secret file.
+(umask 077; touch secrets/oidc-client-secret)
 # Write the client secret using your secret manager or a private editor.
 # Set the provider URL and client ID in auth.json.
-sudo chown 568:568 secrets secrets/oidc-client-secret
-sudo chown 568:568 auth.json
-sudo chmod 0400 auth.json
+sudo chmod 0400 auth.json secrets/oidc-client-secret
+sudo chown 568:568 auth.json secrets secrets/oidc-client-secret
 docker compose config --quiet
-docker compose build scena
-docker compose run --rm --no-deps --entrypoint scena scena hosted init --data-dir /data
 docker compose up -d
-docker compose logs --tail 50 scena proxy
+docker compose logs --tail 50
 ```
+
+The container initializes an empty volume on startup. It refuses to convert
+a trusted server automatically. Keep the Compose project name stable across
+updates so Docker reuses the same named volume. When upgrading the previous
+checkout recipe, add `SCENA_IMAGE` and `COMPOSE_PROFILES=proxy` to the existing
+`.env` before restarting. Keep the original project directory and volume.
+Back up first. For a new install, an unexpected file or empty database in
+the data directory stops automatic initialization. Inspect the mount and
+recover the expected data before retrying.
 
 Use `auth.google.example.json` and `secrets/google-client-secret` for Google.
 Configure multiple providers by adding entries with distinct IDs. Each entry
@@ -108,12 +127,12 @@ Verify both hosts from the author's computer.
 ```sh
 APP=https://reviews.example.org
 PREVIEW=https://preview.example.org
-curl -fsS "$APP/healthz"
-curl -fsS "$PREVIEW/healthz"
+scena hosted doctor --public-url "$APP" --preview-origin "$PREVIEW"
+docker compose exec scena scena hosted doctor --data-dir /data
 ```
 
 1. Sign in to the app with the administrator's account.
-2. From `deploy/authenticated`, generate the one-time bootstrap credential.
+2. From your deployment directory, generate the one-time bootstrap credential.
 
    ```sh
    docker compose exec scena scena hosted bootstrap --data-dir /data
@@ -121,17 +140,19 @@ curl -fsS "$PREVIEW/healthz"
 
 3. Open `https://reviews.example.org/auth/bootstrap` in the signed-in
    browser. Enter the credential and confirm. Keep it out of chat and logs.
-4. Sign in to the same app from the author's CLI. Use the Scena user ID
-   in auth status as `OWNER_ID`.
+4. Sign in to the same app from the author's CLI. Publish the built-in
+   sample in a new organization.
 
    ```sh
    export SCENA_REMOTE=https://reviews.example.org
    scena auth login
    scena auth status
-   scena org create "Product" --owner "$OWNER_ID"
-   scena org list
-   scena publish ./proposal.html --organization "$ORG_ID"
+   scena hosted first-review --create-organization Product
    ```
+
+   For an existing organization, run `scena org list` and use
+   `scena hosted first-review --organization "$ORG_ID"` with its ID.
+   To publish your own file, run `scena publish ./proposal.html --organization "$ORG_ID"`.
 
 5. Open the printed review URL. In **Manage access**, grant a member Viewer,
    Commenter, or Editor. For an external reviewer, create an invitation
@@ -187,6 +208,38 @@ scena automation revoke "$REVIEW_ID" "$CREDENTIAL_ID"
 
 ## Upgrade, back up, or restore
 
+### Back up the Compose volume
+
+In the original project directory, record the image digest and volume name.
+Run this with a matching CLI on the host. It exports a snapshot from the
+running container and restores a copy under a private temporary directory.
+
+```sh
+umask 077
+CHECK=$(mktemp -d)
+SNAP=$(docker compose exec -T scena mktemp -d)/scena.sqlite3
+docker compose exec -T scena scena hosted backup --data-dir /data --backup "$SNAP"
+docker compose cp "scena:$SNAP" "$CHECK/scena.sqlite3"
+chmod 0600 "$CHECK/scena.sqlite3"
+scena hosted doctor --backup "$CHECK/scena.sqlite3"
+scena hosted restore --data-dir "$CHECK/restore" --backup "$CHECK/scena.sqlite3"
+scena hosted doctor --data-dir "$CHECK/restore"
+```
+
+Copy `$CHECK/scena.sqlite3` to protected storage off the host. Keep your
+provider configuration and secrets separately. After verifying the export,
+remove the temporary snapshot from the container. Test the restored data
+on an isolated instance before changing production.
+
+### Update Compose
+
+Update only `SCENA_IMAGE` in `.env` and run `docker compose up -d --wait`.
+Check both origins and open a known review. If the new version fails,
+stop it and restore the snapshot on separate storage with the old image.
+Keep the original volume until you verify the restored review and thread.
+
+### Migrate a trusted server
+
 Stop the old trusted-hosted server before conversion. Back up the
 database into a separate protected directory on durable storage. Keep a
 copy for rollback. Migrate the existing volume with the new binary. The
@@ -207,6 +260,8 @@ scena org list
 scena org set-member "$ORG_ID" "$OWNER_ID" --role owner
 scena org recover "$ORG_ID" "$REVIEW_ID" --user "$OWNER_ID"
 ```
+
+### Back up a host directory
 
 Make a SQLite snapshot with the hosted backup command. Mount a separate
 writable backup directory when taking a snapshot from the container.

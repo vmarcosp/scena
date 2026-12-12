@@ -1,5 +1,7 @@
 # Maintain a hosted instance
 
+For authenticated servers, follow the recovery steps for [Compose](/docs/authenticated-hosting/#upgrade-back-up-or-restore), [Portainer](/docs/portainer/#upgrade-and-recover) or [Fly.io](/docs/fly/#upgrade-and-recover). The commands below apply to a trusted private server.
+
 Plan a maintenance window before changing the server. Reviews live in the data directory. The image and the author's local files are separate.
 
 ## Record the running configuration

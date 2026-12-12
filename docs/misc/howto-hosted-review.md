@@ -1,6 +1,7 @@
 # How to run a hosted Scena review
 
 Host reviews on a trusted private network so teammates can comment while you're offline.
+[Choose a deployment](howto-self-host.md) for Compose, Portainer or Fly.io.
 
 > Anyone who can reach this server can read, publish, edit, and download all reviews. For sign-in and roles, use [authenticated hosting](howto-authenticated-hosting.md).
 

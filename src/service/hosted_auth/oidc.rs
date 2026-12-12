@@ -61,7 +61,6 @@ enum Preset {
 pub(super) struct Provider {
     pub id: String,
     pub label: String,
-    pub authorization_origin: String,
     issuer: IssuerUrl,
     client_id: ClientId,
     secret: ClientSecret,
@@ -113,6 +112,10 @@ fn https_url(raw: &str) -> Result<Url> {
 }
 
 impl Provider {
+    pub(super) fn callback_url(&self) -> &str {
+        self.redirect.as_str()
+    }
+
     pub(super) async fn load(path: &Path, app_origin: &str) -> Result<Vec<Self>> {
         let raw = std::fs::read(path).context("reading hosted authentication configuration")?;
         let config: Config = serde_json::from_slice(&raw).map_err(|error| {
@@ -207,9 +210,7 @@ impl Provider {
                 "OIDC issuer mismatch for provider {}",
                 config.id
             );
-            let authorization_origin = https_url(metadata.authorization_endpoint().as_str())?
-                .origin()
-                .ascii_serialization();
+            https_url(metadata.authorization_endpoint().as_str())?;
             let token_endpoint = metadata
                 .token_endpoint()
                 .context("OIDC provider is missing a token endpoint")?;
@@ -231,7 +232,6 @@ impl Provider {
             providers.push(Self {
                 id: config.id,
                 label,
-                authorization_origin,
                 issuer,
                 client_id: ClientId::new(config.client_id),
                 secret: ClientSecret::new(secret),

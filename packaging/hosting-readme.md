@@ -1,0 +1,16 @@
+# Deploy Scena
+
+The `SCENA_IMAGE` file records the full image reference for this release.
+
+- [Docker Compose](docs/misc/howto-authenticated-hosting.md) uses the files
+  in this directory. Start with `.env.example`.
+- [Portainer](docs/misc/howto-portainer.md) uses `deploy/portainer/compose.yaml`.
+  Set the stack's `SCENA_IMAGE` to the reference in `SCENA_IMAGE`.
+- [Fly.io](docs/misc/howto-fly.md) uses both files in `deploy/fly`. They
+  already reference the release image.
+
+## Install
+
+Download the CLI archive for your computer from the same
+[GitHub release](https://github.com/vmarcosp/scena/releases) as this bundle.
+Check both archives against `SHA256SUMS` from that release.

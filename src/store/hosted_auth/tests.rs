@@ -433,3 +433,46 @@ fn assert_one_created<T>(a: PendingLogin<T>, b: PendingLogin<T>) {
         _ => panic!("one login must be created and the other limited"),
     }
 }
+
+#[tokio::test]
+async fn startup_only_initializes_empty_storage() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("new");
+    init_if_empty(&data).await.unwrap();
+    init_if_empty(&data).await.unwrap();
+    let db = data.join(DATABASE);
+    std::fs::rename(&db, data.join("backup.sqlite3")).unwrap();
+    assert!(init_if_empty(&data).await.is_err());
+    assert!(!db.exists());
+
+    let empty = root.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    File::create(empty.join(DATABASE)).unwrap();
+    assert!(init_if_empty(&empty).await.is_err());
+    assert_eq!(std::fs::metadata(empty.join(DATABASE)).unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn snapshot_requires_the_tables_used_to_revoke_credentials_on_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let snapshot = dir.path().join("snapshot.sqlite3");
+    init(&data).await.unwrap();
+    backup(&data, &snapshot).await.unwrap();
+    inspect_backup(&snapshot).await.unwrap();
+    let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(&snapshot))
+        .await
+        .unwrap();
+    sqlx::query("DROP TABLE hosted_cli_login")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    assert!(
+        inspect_backup(&snapshot)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("authentication schema")
+    );
+}
