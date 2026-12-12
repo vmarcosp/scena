@@ -1,0 +1,18 @@
+---
+import Page from "../../../layouts/Page.astro";
+import { title, description, markup, script, styles, fonts } from "../../../../self-hosting.ts";
+---
+<Page {title} {description}>
+  <style is:inline set:html={fonts + styles} />
+  <nav class="folio" aria-label="Scena">
+    <a href="/"><img src="/assets/light.svg" alt="Scena home" /></a>
+    <a class="extra" href="/examples/">All examples</a>
+    <a href="./artifact.html" download="self-hosting.html">Download HTML ↓</a>
+  </nav>
+  <main set:html={markup} />
+  <footer class="folio">
+    <a id="guide" href="/docs/deploy/">Set up Compose →</a>
+    <a href="/docs/quickstart/">Open a local review</a>
+  </footer>
+  <script is:inline set:html={script} />
+</Page>

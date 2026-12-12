@@ -11,6 +11,7 @@ const docs = JSON.parse(readFileSync("dist/search.json", "utf8")) as Array<{
 const routes = [
   "/",
   "/examples/",
+  "/examples/self-hosting/",
   ...["river", "diagram", "essay"].map((name) => "/examples/" + name + "/"),
   ...docs.map((d) => d.url),
 ];
@@ -71,6 +72,34 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  for (const url of ["/", "/docs/", "/docs/deploy/", "/examples/"]) {
+    await page.goto(url);
+    await page.locator(".hosting-callout").click();
+    await page.waitForURL("**/examples/self-hosting/");
+  }
+  await page.click("#laptop");
+  assert.match(await page.locator(".result").innerText(), /stays open/);
+  await page.click("#server");
+  assert.equal(await page.locator("#access").innerText(), "Offline");
+  await page.click("#server");
+  assert.equal(await page.locator("#access").innerText(), "Can review");
+  for (const [label, target] of [["Portainer", "portainer"], ["Fly.io", "fly"], ["Compose", "compose"]]) {
+    await page.getByRole("button", { name: label }).click();
+    assert.equal(await page.locator("#guide").getAttribute("href"), "/docs/" + (target === "compose" ? "deploy" : target) + "/");
+    assert.equal(await page.locator("#recipe code").innerText(), "scena hosted setup --target " + target);
+  }
+  const saved = page.waitForEvent("download");
+  await page.click("a[download]");
+  const copy = await saved;
+  assert.equal(copy.suggestedFilename(), "self-hosting.html");
+  const offline = await browser.newContext({ offline: true });
+  const artifact = await offline.newPage();
+  await artifact.setContent(readFileSync(await copy.path(), "utf8"));
+  await artifact.click("#laptop", { timeout: 3500 });
+  assert.match(await artifact.locator(".result").innerText(), /stays open/);
+  assert(await artifact.locator("img").evaluate((img) => img instanceof HTMLImageElement && img.naturalWidth > 0));
+  await offline.close();
+
   await page.goto("/docs/deploy/");
   await page.locator("#origins input").first().fill("reviews.team.test");
   assert.match(await page.locator("#origins + div code").innerText(), /--app reviews.team.test/);

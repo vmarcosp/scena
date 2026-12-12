@@ -1,0 +1,56 @@
+<a class="hosting-callout" href="/examples/self-hosting/">
+  <img src="/assets/hosting.svg" loading="lazy" width="540" height="338" alt="" />
+  <span>
+    <small>Interactive guide &nbsp; / &nbsp; Paper</small>
+    <strong>How self-hosting works</strong>
+    <span>Close a virtual laptop and see what stays online.</span>
+  </span>
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6">
+    <path d="M3 12h17m-7-7 7 7-7 7" />
+  </svg>
+</a>
+<style>
+  .hosting-callout {
+    container-type: inline-size;
+    width: 100%;
+    max-width: 860px;
+    margin: 28px auto 0;
+    border-block: 1px solid var(--line);
+    padding: 18px 0;
+    display: grid;
+    grid-template-columns: 26% 1fr auto;
+    gap: 4%;
+    align-items: center;
+    text-align: left;
+    color: var(--ink);
+    font: 16px/1.4 "DM Sans", sans-serif;
+    text-decoration: none;
+  }
+  .hosting-callout img {
+    width: 100%;
+    height: auto;
+    background: #f7efe2;
+  }
+  .hosting-callout small {
+    color: var(--accent);
+    font-size: 11px;
+    letter-spacing: .11em;
+    font-weight: 650;
+    text-transform: uppercase;
+  }
+  .hosting-callout strong {
+    display: block;
+    color: inherit;
+    font: 530 clamp(21px, 5cqi, 34px)/1.08 Fraunces, Georgia, serif;
+    letter-spacing: -.035em;
+    margin: 6px 0;
+  }
+  .hosting-callout svg { color: var(--accent) }
+  .hosting-callout:hover strong { color: var(--accent) }
+  @container (max-width: 480px) {
+    .hosting-callout span span { display: none }
+    .hosting-callout small { font-size: 10px; letter-spacing: .06em }
+    .hosting-callout strong { margin-bottom: 0 }
+    .hosting-callout svg { width: 18px }
+  }
+</style>

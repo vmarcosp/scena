@@ -84,6 +84,16 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
         ),
       );
     }
+    await page.goto("/docs/deploy/");
+    await page.tap(".hosting-callout");
+    await page.waitForURL("**/examples/self-hosting/");
+    await page.tap("#laptop");
+    assert.match(await page.locator(".result").innerText(), /stays open/);
+    await page.tap("#server");
+    assert.equal(await page.locator("#access").innerText(), "Offline");
+    await page.getByRole("button", { name: "Fly.io" }).tap();
+    assert.match(await page.locator("#recipe code").innerText(), /--target fly/);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto("/docs/");
     await page.tap(".outline summary");
