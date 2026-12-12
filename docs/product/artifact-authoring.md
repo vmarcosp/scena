@@ -15,7 +15,21 @@ The examples show the level of finish we want. The skill uses the parts that fit
 
 ## Optional visual direction
 
-Add `--taste` when you invoke the Scena skill to apply [Paper](../../.agents/skills/scena/references/taste.md). Try `$scena --taste Draft a project brief` in Codex. Paper uses the palette and thin rules from *The River Returns*, the README example. It uses Fraunces for headings and Instrument Sans for body text. Choose the layout and controls for the artifact's content.
+The skill leaves the visual direction open unless you choose a taste. Pass
+`--taste <name>` to the skill, for example `$scena --taste folio Draft a project brief`
+or `/scena --taste signal Explain the cutover with a diagram`.
+
+| Name | Visual direction |
+| --- | --- |
+| [paper](../../.agents/skills/scena/references/taste-paper.md) | Warm paper, Fraunces headings, and fine rules, as in *The River Returns*. |
+| [folio](../../.agents/skills/scena/references/taste-folio.md) | Long-form reading with a serif text column, indigo accents, and margin notes. |
+| [index](../../.agents/skills/scena/references/taste-index.md) | Swiss typography, red accents, and aligned rows for quick comparisons. |
+| [signal](../../.agents/skills/scena/references/taste-signal.md) | Dark diagrams with cyan and mint traces for exploring a system. |
+| [punch](../../.agents/skills/scena/references/taste-punch.md) | Poster lettering, saturated color fields, and bold illustrations. |
+
+The skill reads only the selected reference. Earlier versions used bare
+`--taste` for Paper. Use `--taste paper` now. A missing or unknown name prompts
+the agent to ask which taste you want.
 
 ## What authors can change
 
