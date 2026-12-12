@@ -1,3 +1,4 @@
+pub(crate) mod hosted_auth;
 pub mod invites;
 
 use crate::portable::Document;
@@ -438,10 +439,15 @@ impl Store {
             !directory.join("hosted.json").try_exists()?,
             "refusing to open hosted storage as a local Scena profile"
         );
-        Self::init_database(directory, false).await
+        Self::init_database(directory, "local").await
     }
 
     pub(super) async fn open_hosted(directory: &Path) -> anyhow::Result<Self> {
+        Self::hosted_directory(directory)?;
+        Self::init_database(directory, "hosted").await
+    }
+
+    fn hosted_directory(directory: &Path) -> anyhow::Result<()> {
         let mut local_candidates = Vec::new();
         if let Some(p) = std::env::var_os("SCENA_PROFILE") {
             local_candidates.push(PathBuf::from(p));
@@ -474,16 +480,21 @@ impl Store {
             metadata.is_dir() && metadata.uid() == rustix::process::geteuid().as_raw(),
             "hosted storage directory must be owned by the running user"
         );
-        Self::init_database(directory, true).await
+        Ok(())
     }
 
-    async fn init_database(directory: &Path, hosted: bool) -> anyhow::Result<Self> {
+    fn database_options(
+        directory: &Path,
+        create: bool,
+        private: bool,
+    ) -> anyhow::Result<SqliteConnectOptions> {
         let path = directory.join("reviews.sqlite3");
         let database = OpenOptions::new()
             .read(true)
             .write(true)
-            .create(true)
+            .create(create)
             .truncate(false)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
             .mode(0o600)
             .open(&path)?;
         let metadata = database.metadata()?;
@@ -491,13 +502,18 @@ impl Store {
             path.symlink_metadata()?.is_file()
                 && metadata.is_file()
                 && metadata.nlink() == 1
-                && (hosted || metadata.mode() & 0o077 == 0)
+                && (!private || metadata.mode() & 0o077 == 0)
                 && metadata.uid() == rustix::process::geteuid().as_raw(),
             "review database must be a private, owner-owned regular file"
         );
-        let options = SqliteConnectOptions::new()
+        Ok(SqliteConnectOptions::new()
             .filename(path)
-            .foreign_keys(true);
+            .foreign_keys(true))
+    }
+
+    async fn init_database(directory: &Path, mode: &str) -> anyhow::Result<Self> {
+        let hosted = mode != "local";
+        let options = Self::database_options(directory, true, mode != "hosted")?;
         // A single owner connection serializes read/modify/write transactions.
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -508,12 +524,11 @@ impl Store {
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS storage_mode (
                  id INTEGER PRIMARY KEY CHECK(id = 1),
-                 mode TEXT NOT NULL CHECK(mode IN ('local', 'hosted'))
+                 mode TEXT NOT NULL CHECK(mode IN ('local', 'hosted', 'authenticated'))
              )",
         )
         .execute(&mut *tx)
         .await?;
-        let mode = if hosted { "hosted" } else { "local" };
         let stored_mode: Option<String> =
             sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id = 1")
                 .fetch_optional(&mut *tx)
@@ -550,6 +565,9 @@ impl Store {
                 .bind(mode)
                 .execute(&mut *tx)
                 .await?;
+            if mode == "authenticated" {
+                sqlx::raw_sql(hosted_auth::SCHEMA).execute(&mut *tx).await?;
+            }
         }
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
         // Pre-Inspect databases keep their original attempt payload untouched.
