@@ -79,13 +79,16 @@ async fn publish(
     let pinned = pin(&mut tx, &review, &input.revision, &input.title)
         .await?
         .ok_or(StoreError::Stale)?;
-    if created {
+    if let Some(id) = pinned.withdrawn {
+        audit(&mut tx, &principal, &review, "public.withdraw", &id).await?;
+    }
+    if pinned.created {
         audit(
             &mut tx,
             &principal,
             &review,
             "public.publish",
-            &publication.id,
+            &pinned.publication.id,
         )
         .await?;
     }

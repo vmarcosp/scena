@@ -23,6 +23,14 @@ credential through an external browser. Automation receives a scoped
 credential with a defined lifetime. Bind the first administrator through
 local bootstrap.
 
+Use `openidconnect` 4.1.0 for discovery, code exchange, and ID-token
+verification. Its RSA dependency is covered by RUSTSEC-2023-0071. The
+affected operations use private RSA keys. Scena uses client secrets for
+provider authentication and provider public keys for verification. We
+accept that scoped dependency finding while the OIDC crate depends on the
+0.9 release line. Recheck on dependency upgrades or if Scena starts using
+private RSA keys. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)
+
 ## Consequences
 
 An operator can run the first internal pilot with a generic issuer and local
