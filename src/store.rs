@@ -320,6 +320,9 @@ impl Actor {
 
     fn matches_retry(&self, previous: Option<&Self>) -> bool {
         match previous {
+            Some(previous) if self.principal_id.is_some() => {
+                self.principal_id == previous.principal_id && self.role == previous.role
+            }
             Some(previous) => self == previous,
             // Old rows accepted only the unnamed browser write payload.
             None => self.role == Role::Author && self.name.is_none(),

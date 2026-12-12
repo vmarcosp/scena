@@ -237,7 +237,7 @@ async fn unknown_invitation_requires_verified_identity_and_manager_confirmation(
         req,
         Decision {
             decision: "approve".into(),
-            role: Some(ArtifactRole::Commenter),
+            role: None,
         },
     )
     .await
@@ -272,7 +272,7 @@ async fn concurrent_redemption_of_a_named_invitation_has_one_winner() {
         InviteInput {
             email: "member@example.org".into(),
             role: ArtifactRole::Commenter,
-            user_id: Some("member".into()),
+            user_id: None,
         },
     )
     .await

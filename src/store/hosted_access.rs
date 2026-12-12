@@ -144,6 +144,26 @@ pub(crate) async fn grant(
     Ok(())
 }
 
+// Approvals and redemptions add a permission. An explicit grant edit can lower it.
+async fn grant_at_least(
+    conn: &mut SqliteConnection,
+    id: &str,
+    user: &str,
+    requested: ArtifactRole,
+) -> Result<()> {
+    let previous: Option<(String, bool)> =
+        sqlx::query_as("SELECT role,manage FROM artifact_grants WHERE review=? AND user_id=?")
+            .bind(id)
+            .bind(user)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let (role, manage) = match previous {
+        Some((role, manage)) => (requested.max(ArtifactRole::parse(&role)?), manage),
+        None => (requested, false),
+    };
+    grant(conn, id, user, role, manage).await
+}
+
 impl Store {
     pub(crate) async fn access_tx(&self) -> Result<Tx> {
         Ok(self.0.begin_with("BEGIN IMMEDIATE").await?)
@@ -282,16 +302,17 @@ pub(crate) async fn decide(
     let person:String=sqlx::query_scalar("UPDATE access_requests SET status=? WHERE id=? AND review=? AND status='pending' RETURNING user_id")
         .bind(if approve {"approved"}else{"declined"}).bind(request).bind(id).fetch_one(&mut *conn).await?;
     if approve {
-        grant(
-            conn,
-            id,
-            &person,
-            input.role.unwrap_or(ArtifactRole::Viewer),
-            false,
-        )
-        .await?;
-    }
-    if approve {
+        let role = match input.role {
+            Some(role) => role,
+            None => {
+                let invited: Option<String> = sqlx::query_scalar(
+                    "SELECT role FROM access_invitations WHERE review=? AND claimant=? AND revoked=0
+                     AND redeemed_at IS NULL AND expires_at>unixepoch() ORDER BY rowid DESC LIMIT 1"
+                ).bind(id).bind(&person).fetch_optional(&mut *conn).await?;
+                ArtifactRole::parse(invited.as_deref().unwrap_or("viewer"))?
+            }
+        };
+        grant_at_least(conn, id, &person, role).await?;
         sqlx::query("UPDATE access_invitations SET redeemed_at=unixepoch() WHERE review=? AND claimant=? AND revoked=0 AND redeemed_at IS NULL AND expires_at>unixepoch()")
             .bind(id).bind(&person).execute(&mut *conn).await?;
     }
@@ -396,7 +417,7 @@ pub(crate) async fn invite(
     if email.len() > 254 || !email.contains('@') || email.chars().any(char::is_whitespace) {
         return Err(StoreError::Invalid);
     }
-    if let Some(person) = &input.user_id {
+    let bound_user = if let Some(person) = &input.user_id {
         if !in_directory(conn, id, person).await? {
             return Err(StoreError::NotFound);
         }
@@ -410,11 +431,28 @@ pub(crate) async fn invite(
         if !matches {
             return Err(StoreError::Invalid);
         }
-    }
+        Some(person.clone())
+    } else {
+        // Only identities already visible to this manager can be bound before sign-in.
+        let known: Vec<String> = sqlx::query_scalar(
+            "SELECT u.id FROM hosted_users u JOIN artifact_access a ON a.review=?
+             LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=u.id
+             LEFT JOIN artifact_grants g ON g.review=a.review AND g.user_id=u.id
+             WHERE u.email=? COLLATE NOCASE AND (m.role IS NOT NULL OR g.role IS NOT NULL) LIMIT 2",
+        )
+        .bind(id)
+        .bind(email)
+        .fetch_all(&mut *conn)
+        .await?;
+        match known.as_slice() {
+            [person] => Some(person.clone()),
+            _ => None,
+        }
+    };
     let token = secret();
     let invitation = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO access_invitations(id,digest,review,email,bound_user,role,expires_at) VALUES(?,?,?,?,?,?,unixepoch()+604800)")
-        .bind(&invitation).bind(digest(&token)).bind(id).bind(email).bind(input.user_id).bind(input.role.name()).execute(&mut *conn).await?;
+        .bind(&invitation).bind(digest(&token)).bind(id).bind(email).bind(bound_user).bind(input.role.name()).execute(&mut *conn).await?;
     audit(conn, p, id, "invite", &invitation).await?;
     Ok(token)
 }
@@ -442,20 +480,7 @@ pub(crate) async fn redeem(
          AND (bound_user IS NULL OR bound_user=?) AND email=(SELECT email FROM hosted_users WHERE id=?) COLLATE NOCASE RETURNING id,bound_user,role")
         .bind(&p.user_id).bind(digest(token)).bind(id).bind(&p.user_id).bind(&p.user_id).fetch_one(&mut *conn).await?;
     let status = if bound.is_some() {
-        // Preserve an existing grant that exceeds the invitation's permission.
-        let existing: Option<(String, bool)> =
-            sqlx::query_as("SELECT role,manage FROM artifact_grants WHERE review=? AND user_id=?")
-                .bind(id)
-                .bind(&p.user_id)
-                .fetch_optional(&mut *conn)
-                .await?;
-        let mut role = ArtifactRole::parse(&role)?;
-        let mut manage = false;
-        if let Some((direct, current_manage)) = existing {
-            role = role.max(ArtifactRole::parse(&direct)?);
-            manage = current_manage;
-        }
-        grant(conn, id, &p.user_id, role, manage).await?;
+        grant_at_least(conn, id, &p.user_id, ArtifactRole::parse(&role)?).await?;
         sqlx::query("UPDATE access_requests SET status='approved' WHERE review=? AND user_id=?")
             .bind(id)
             .bind(&p.user_id)
