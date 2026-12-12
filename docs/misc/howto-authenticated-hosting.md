@@ -47,7 +47,9 @@ sudo chown 568:568 secrets secrets/oidc-client-secret
 sudo chown 568:568 auth.json
 sudo chmod 0400 auth.json
 docker compose config --quiet
-docker compose up -d --build
+docker compose build scena
+docker compose run --rm --no-deps --entrypoint scena scena hosted init --data-dir /data
+docker compose up -d
 docker compose logs --tail 50 scena proxy
 ```
 
