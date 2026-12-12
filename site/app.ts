@@ -1,6 +1,6 @@
 import { copyText } from "./clipboard.ts";
 import { $, all, icon } from "./shared.ts";
-import { install, type stories as content } from "./content.ts";
+import type { stories as content } from "./content.ts";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 // Paint each side of the twist once. The two layers share a pivot so CSS
 // can flex the fold without rasterizing hundreds of curves on every frame.
@@ -448,20 +448,69 @@ $("#openReview").onclick = () => {
   selectArtifact(selected);
   scene(2, false);
 };
-buttons("#choices", Object.keys(install), (i) => {
-  $("#cmd").textContent = Object.values(install)[i];
-  $("#notice").textContent = "";
-});
-$("#cmd").textContent = Object.values(install)[0];
-$("#copy").onclick = async () => {
-  try {
-    await copyText($("#cmd").textContent);
-    $("#notice").textContent = "Command copied";
-  } catch {
-    getSelection()?.selectAllChildren($("#cmd"));
-    $("#notice").textContent = "Command selected. Copy it with your keyboard.";
+let sound = true;
+let audio: AudioContext | undefined;
+const toggles = all(".sound");
+for (const toggle of toggles) {
+  toggle.onclick = () => {
+    sound = !sound;
+    for (const button of toggles)
+      button.setAttribute("aria-pressed", String(sound));
+  };
+}
+
+function chime() {
+  if (!sound || !window.AudioContext) return;
+  audio ??= new AudioContext();
+  if (audio.state === "suspended") void audio.resume().catch(() => {});
+  const t = audio.currentTime;
+  for (const [offset, frequency] of [[0, 784], [0.055, 1175]]) {
+    const note = audio.createOscillator();
+    const volume = audio.createGain();
+    const start = t + offset;
+    note.frequency.value = frequency;
+    volume.gain.setValueAtTime(0, start);
+    volume.gain.linearRampToValueAtTime(0.06, start + 0.006);
+    volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.17);
+    note.connect(volume).connect(audio.destination);
+    note.start(start);
+    note.stop(start + 0.18);
   }
-};
+}
+
+for (const row of all(".snippet")) {
+  const button = $("button", row);
+  const label = $("span", button);
+  const status = $('[role="status"]', row);
+  const code = $("code", row);
+  let reset: number;
+  button.onclick = async () => {
+    clearTimeout(reset);
+    button.classList.remove("copied");
+    label.textContent = "Copy";
+    status.textContent = "";
+    try {
+      await copyText(code.textContent.trim());
+    } catch {
+      getSelection()?.selectAllChildren(code);
+      status.textContent = "Copy failed. Copy the selected text manually.";
+      return;
+    }
+    button.classList.add("copied");
+    label.textContent = "Copied";
+    status.textContent = "Copied";
+    reset = window.setTimeout(() => {
+      button.classList.remove("copied");
+      label.textContent = "Copy";
+      status.textContent = "";
+    }, 2000);
+    try {
+      chime();
+    } catch {
+      // The visual confirmation still works if the browser blocks audio.
+    }
+  };
+}
 if (!reduce.matches) {
   // Wait for enough of the section to enter before starting its sequence.
   // Reset only after it leaves so small scroll reversals don't restart it.
@@ -475,7 +524,7 @@ if (!reduce.matches) {
     { threshold: [0, 0.18] },
   );
   all(
-    ".flow,.tasteList,.specimen,.gallery,.thread,.stack,.network,.last,.command,#faq",
+    ".flow,.tasteList,.specimen,.gallery,.thread,.terminal,.last,#faq",
   ).forEach((el) => entrances.observe(el));
 
   const auto = new IntersectionObserver(

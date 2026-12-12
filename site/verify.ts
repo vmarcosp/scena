@@ -158,7 +158,7 @@ try {
   });
   assert(ribbons.active > 0);
   assert.equal(ribbons.strokes, 0);
-  for (const selector of [".flow", ".thread", ".network", ".last"]) {
+  for (const selector of [".flow", ".thread", "#install .terminal", "#self-host .terminal", ".last"]) {
     await motion.locator(selector).evaluate((el) =>
       el.scrollIntoView({ block: "center", behavior: "instant" }),
     );
@@ -278,11 +278,30 @@ try {
     await page.evaluate(() => navigator.clipboard.readText()),
     /--taste paper/,
   );
-  await page.click("#copy");
-  assert.match(
-    await page.evaluate(() => navigator.clipboard.readText()),
-    /--with-skill/,
-  );
+  for (const [id, skill] of [["install", "scena"], ["self-host", "scena-self-host"]]) {
+    const setup = page.locator("#" + id);
+    const [command, prompt] = await setup.locator(".snippet:visible").all();
+    await command.getByRole("button").click();
+    await command.getByText("Copied", { exact: true }).first().waitFor();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      `npx skills add vmarcosp/scena --skill ${skill}`,
+    );
+    await prompt.getByRole("button").click();
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    assert.equal(text, await prompt.locator("code").innerText());
+    assert(text.includes(skill));
+  }
+  await page.click("#self-host .sound");
+  assert.equal(await page.locator("#install .sound").getAttribute("aria-pressed"), "false");
+  await page.click("#install summary");
+  for (const [i, suffix] of [" | bash -s -- --with-skill", " | bash"].entries()) {
+    await page.locator("#install details button").nth(i).click();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      "curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh" + suffix,
+    );
+  }
   await page.goto("/?example=river#demo");
   await page.locator("#steps button").nth(3).click();
   await page.locator("#demo .level input").press("End");

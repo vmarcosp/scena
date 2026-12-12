@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 42" shape-rendering="crispEdges" fill="#48291f">
+  <path fill="#e8d5bc" d="M2 37h70v2h-8v1H13v-1H2z"/>
+  <!-- Case, bezel and screen -->
+  <path d="M9 4h36v1h2v2h1v24H6V7h1V5h2z"/>
+  <path fill="#edb283" d="M9 6h36v1h1v23H8V7h1z"/>
+  <path fill="#fff7dc" d="M9 6h36v1H9v22H8V7h1z"/>
+  <path d="M10 8h34v21H10z"/>
+  <path fill="#30221c" d="M11 9h32v19H11z"/>
+  <path fill="#ffae75" d="M15 13h2v2h2v2h2v2h-2v2h-2v2h-2v-3h2v-1h1v-2h-1v-1h-2z"/>
+  <path fill="#fff6dc" d="M23 21h7v2h-7z"/>
+  <path fill="#594037" d="M34 10h5v2h-2v2h-2v2h-2v2h-5v-2h2v-2h2v-2h2zm6 4h2v2h-2v2h-2v2h-2v-2h2v-2h2z"/>
+  <!-- Keyboard and trackpad -->
+  <path d="M5 30h44v2h2v2h2v3h-2v1H3v-1H1v-3h2v-2h2z"/>
+  <path fill="#ffdbab" d="M6 31h42v2h2v1H4v-1h2z"/>
+  <path fill="#b56c48" d="M3 35h48v1H3z"/>
+  <path d="M22 34h10v2H22zM8 32h4v1H8zm5 0h4v1h-4zm5 0h18v1H18zm19 0h4v1h-4zm5 0h4v1h-4z"/>
+  <!-- Coffee -->
+  <path d="M55 25h14v2h4v1h1v5h-1v1h-5v2h-1v2H57v-2h-1v-2h-1zm14 4v3h3v-3z" fill-rule="evenodd"/>
+  <path fill="#db6736" d="M57 27h10v7h-1v2h-8v-2h-1z"/>
+  <path fill="#ffa86b" d="M57 27h7v7h-6v-1h-1z"/>
+  <path fill="#fff7dc" d="M58 28h2v4h-2z"/>
+  <path fill="#ba7952" d="M59 22v-3h-2v-4h2v-3h1v4h-1v2h2v4zm6 0v-2h-2v-4h2v-2h1v3h-1v2h2v3z"/>
+</svg>

@@ -1,4 +1,4 @@
-# Protect a Scena server
+# Maintain a hosted instance
 
 Choose who can read the most sensitive review before you decide where to run
 Scena. For a single review, a named guest invite can be enough. For a whole
@@ -53,6 +53,24 @@ that the reader can open the intended review and post a comment if allowed.
   [Revoke its credential](howto-authenticated-hosting.md) when the job ends.
 - Verify [release provenance](howto-install.md) before installing on a server.
   The hosting archive records the published image digest in `SCENA_IMAGE`.
+
+## Record the running configuration
+
+Plan a maintenance window before changing the server. Reviews live in the data directory. The image and the author's local files are separate.
+
+For a [private-IP Compose deployment](howto-hosted-review.md), keep a copy of
+`compose.yaml`. It contains the image reference, project name, and both
+URLs. In the project directory, use `docker compose ps` to find the
+container. Get its named volume by inspecting the `/data` mount.
+
+```sh
+container=$(docker compose ps -q scena)
+docker inspect --format '{{.Image}}' "$container"
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$container"
+```
+
+For the manual Docker example, the container is `scena-hosted` and the
+volume is `scena-data`. Save any reverse proxy configuration separately.
 
 ## Back up before an upgrade
 
@@ -150,3 +168,19 @@ For **authenticated storage**, use a separate [authenticated instance](howto-aut
 with its own HTTPS names and provider configuration. Sign in again after
 restore. Check a known review and comment, then confirm old sessions and
 automation credentials no longer work. Restoring preserves the access mode.
+
+## Update the server
+
+For authenticated servers, follow the upgrade steps for
+[Compose](howto-authenticated-hosting.md#upgrade-back-up-or-restore),
+[Portainer](howto-portainer.md#upgrade-and-recover) or
+[Fly.io](howto-fly.md#upgrade-and-recover).
+
+For a private server, test the new image with the restored volume first.
+Back up the running server. For a Compose project, change the image in the
+original `compose.yaml` and run `docker compose up -d --wait` in that directory.
+For a manual deployment, start the replacement with the original volume
+and URLs. Check the catalog and publish a test revision. To roll back,
+run the previous image with a fresh restore of its backup.
+
+Update the CLI separately on each author's machine with `scena update`.

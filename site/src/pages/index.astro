@@ -1,10 +1,10 @@
 ---
 import HostingCallout from "../components/HostingCallout.astro";
-import { network } from "../../maps.ts";
+import SetupTerminal from "../components/SetupTerminal.astro";
 import Marketing from "../layouts/Marketing.astro";
 import Hero from "../components/Hero.astro";
 import Tastes from "../components/Tastes.astro";
-import { install, faq } from "../../content.ts";
+import { faq } from "../../content.ts";
 import "../../demo.css";
 ---
 <Marketing
@@ -86,64 +86,38 @@ import "../../demo.css";
       </div>
     </section>
   </div>
-  <section class="split local">
+  <section class="setup" id="install" aria-labelledby="local-title">
     <div>
-      <h2>Your machine.<br />Your <em>files.</em></h2>
+      <img src="/assets/laptop.svg" width="152" height="84" loading="lazy" alt="" />
+      <h2 id="local-title">Try Scena <br /><em>locally.</em></h2>
       <p>
-        Open a review without an account. Keep the HTML in Git, send it to a
-        teammate, or open it offline.
+        Open a sample review on macOS or Linux without an account.
+        Scena keeps the HTML and comments on your computer.
       </p>
-      <a class="link" href="/docs/local/"
-        >Read the local guide <i data-i="arrow"></i
-      ></a>
+      <a class="link" href="/docs/install/">Installation and updates <i data-i="arrow"></i></a>
     </div>
-    <div class="stack">
-      <div>Browser</div>
-      <div>
-        <img src="assets/icon.svg" width="40" height="33" alt="Scena" />
-      </div>
-      <div>HTML + SQLite</div>
+    <SetupTerminal target="local" />
+    <div class="setup-extra">
+      With the CLI installed, run <code>scena start</code> for a sample or <a href="/docs/local/">review your own HTML</a>.
     </div>
   </section>
-  <section class="split host">
+  <section class="setup" id="self-host" aria-labelledby="host-title">
     <div>
-      <h2>Host it on<br /><em>your network.</em></h2>
+      <img src="/assets/homelab.svg" width="152" height="84" loading="lazy" alt="" />
+      <h2 id="host-title">Host it in <br /><em>your homelab.</em></h2>
       <p>
-        Publish to a private Scena instance. Your team can review while
-        you’re offline. Publish the next revision to the same link.
+        Close your laptop and keep the review online. The self-hosting skill
+        helps your agent set up Scena on your home server.
       </p>
-      <a class="link" href="/docs/deploy/"
-        >Self-host Scena <i data-i="arrow"></i
-      ></a>
-      <HostingCallout />
-      <p class="note">
-        <a href="/docs/authentication/#google-and-single-sign-on"
-          >Google sign-in and SSO</a
-        >{" "}· Requires authenticated hosting
-      </p>
+      <a class="link" href="/docs/deploy/">Deployment guide <i data-i="arrow"></i></a>
     </div>
-    <div class="network">
-      <Fragment set:html={network} />
-      <code>scena publish ./index.html</code>
+    <SetupTerminal target="homelab" />
+    <div class="setup-extra">
+      In private network mode, anyone who can reach Scena has full access.{" "}
+      <a href="/docs/authentication/#google-and-single-sign-on">Require sign-in with Google or SSO</a>.
     </div>
   </section>
-  <div class="dark" id="install">
-    <section>
-      <h2>Start your <em>first review.</em></h2>
-      <p>Install on macOS or Linux. Restart your coding agent and ask it to open a sample Scena review. For the terminal wizard, run <code>scena start</code>.</p>
-      <div class="tabs" id="choices"></div>
-      <div class="command">
-        <code id="cmd">{install["CLI + skill"]}</code
-        ><button id="copy" aria-label="Copy command">
-          <i data-i="copy"></i>
-        </button>
-      </div>
-      <div id="notice" role="status"></div>
-      <a class="link" href="/docs/install/"
-        >Installation and updates <i data-i="arrow"></i
-      ></a>
-    </section>
-  </div>
+  <HostingCallout />
   <section class="split questions">
     <h2>Questions<br /><em>& answers.</em></h2>
     <div id="faq">

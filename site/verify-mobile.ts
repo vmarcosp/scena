@@ -84,6 +84,17 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
         ),
       );
     }
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.tap('.hero a[href="#self-host"]');
+    await page.waitForURL("**/#self-host");
+    await page.tap("#self-host .sound");
+    await page.tap("#install summary");
+    for (const row of await page.locator(".snippet").all()) {
+      await row.getByRole("button").tap();
+      await row.locator(".copied").waitFor();
+      assert(await row.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    }
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.goto("/docs/deploy/");
     await page.tap(".hosting-callout");
     await page.waitForURL("**/examples/self-hosting/");

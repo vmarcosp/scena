@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 42" shape-rendering="crispEdges" fill="#48291f">
+  <defs>
+    <g id="server">
+      <path d="M2 0h39v1h2v9h-2v1H2v-1H0V1h2z"/>
+      <path fill="#e5a377" d="M2 2h39v7H2z"/>
+      <path fill="#ffdbab" d="M2 2h36v5H2z"/>
+      <path fill="#fff8df" d="M2 2h38v1H2z"/>
+      <path d="M5 4h4v4H5zm6 0h4v4h-4zm10 0h2v4h-2zm4 0h2v4h-2zm4 0h2v4h-2zm4 0h2v4h-2zm4 0h2v4h-2z"/>
+      <path fill="#a6cf86" d="M6 5h2v2H6z"/>
+      <path fill="#ff8050" d="M12 5h2v2h-2z"/>
+    </g>
+  </defs>
+  <path fill="#e8d5bc" d="M1 37h71v2h-8v1H11v-1H1z"/>
+  <path d="M6 34h6v4H6zm29 0h6v4h-6z"/>
+  <use href="#server" x="2" y="26"/>
+  <use href="#server" x="2" y="16"/>
+  <use href="#server" x="2" y="6"/>
+  <!-- Patch cable -->
+  <path fill="none" stroke="#48291f" stroke-width="4" d="M14 12v2h4v2h29v2h2v12h-2v2h-8"/>
+  <path fill="none" stroke="#e96b31" stroke-width="2" d="M14 12v2h4v2h29v2h2v12h-2v2h-8"/>
+  <!-- Potted plant -->
+  <path d="M61 27v-6h-5v-2h-3v-3h-2v-5h5v1h3V9h-2V4h4v2h2v3h2v6h-1v3h2v-3h3v-2h5v5h-2v3h-3v2h-5v4z"/>
+  <path fill="#82925d" d="M61 19h-4v-2h-2v-2h-2v-2h3v1h3v2h2zm2-5h-2V9h-2V6h1v2h2v3h1zm1 7v-2h4v-3h2v-1h2v2h-2v2h-2v2z"/>
+  <path d="M53 25h18v5h-2v5h-1v3H56v-3h-1v-5h-2z"/>
+  <path fill="#d66635" d="M55 27h14v2H55zm2 3h10v5h-1v1h-8v-1h-1z"/>
+  <path fill="#ffa46b" d="M55 27h10v1H55zm2 4h6v4h-5v-1h-1z"/>
+</svg>

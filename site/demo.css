@@ -385,7 +385,7 @@
     font-size: 15px;
     padding: 13px 0;
   }
-  .bar > span {
+  #demo .bar > span {
     visibility: hidden;
   }
   #formats button {
@@ -942,9 +942,6 @@
 }
 #copyTaste {
   padding: 8px;
-}
-.note a {
-  text-decoration: underline;
 }
 
 /* Northline service memo */

@@ -32,7 +32,6 @@ const groups: Record<string, string[]> = {
     "fly",
     "self-hosting",
     "operations",
-    "hardening",
   ],
   Reference: [
     "cli",
@@ -46,7 +45,7 @@ const imported: Record<string, [string, string]> = {
   start: ["docs/misc/howto-start.md", "Choose a review setup"],
   review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
-  hardening: ["docs/misc/howto-harden.md", "Server security and recovery"],
+  operations: ["docs/misc/howto-harden.md", "Maintain a hosted instance"],
   deploy: ["docs/misc/howto-self-host.md", "Self-hosting"],
   portainer: ["docs/misc/howto-portainer.md", "Portainer"],
   fly: ["docs/misc/howto-fly.md", "Fly.io"],

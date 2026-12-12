@@ -1,0 +1,43 @@
+---
+import SetupSnippet from "./SetupSnippet.astro";
+import { install } from "../../content.ts";
+
+interface Props {
+  target: "local" | "homelab";
+}
+
+const local = Astro.props.target === "local";
+const skill = local ? "scena" : "scena-self-host";
+const prompt = local
+  ? "Use the scena skill to open a sample review here. Show me how to add a comment."
+  : "Use scena-self-host to set up Scena in my homelab with Docker Compose. Show me who can connect before you deploy.";
+---
+<div class="terminal">
+  <div class="bar">
+    <span aria-hidden="true"><b></b><b></b><b></b></span>
+    <strong>~/{skill}</strong>
+    <button class="sound" aria-label="Copy sound" aria-pressed="true" title="Copy sound">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9h4l5-4v14l-5-4H3z" />
+        <path d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12" />
+        <path d="m16 10 5 5m0-5-5 5" />
+      </svg>
+    </button>
+  </div>
+  <SetupSnippet label="Run in your terminal" action={`Copy install command for ${skill}`}>
+    <span>npx</span> skills add vmarcosp/scena{" "}<span>--skill {skill}</span>
+  </SetupSnippet>
+  <SetupSnippet prompt label="Restart your agent and paste" action={`Copy prompt for ${skill}`}>
+    {prompt}
+  </SetupSnippet>
+  {local && (
+    <details>
+      <summary>Install with Bash instead</summary>
+      {Object.entries(install).map(([label, command]) => (
+        <SetupSnippet label={label} action={`Copy install command for ${label}`}>
+          {command}
+        </SetupSnippet>
+      ))}
+    </details>
+  )}
+</div>
