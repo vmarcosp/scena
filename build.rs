@@ -10,6 +10,7 @@ fn main() {
         let mime = match file.extension().and_then(|e| e.to_str()) {
             Some("js") => "text/javascript",
             Some("css") => "text/css",
+            Some("svg") => "image/svg+xml",
             Some("woff2") => "font/woff2",
             _ => panic!("unknown shell asset type: {name}"),
         };

@@ -4,7 +4,7 @@ declare module '*.svg?raw' {
   export default content
 }
 
-declare module '*.svg' {
+declare module '*.svg?no-inline' {
   const url: string
   export default url
 }
