@@ -28,7 +28,6 @@ fn provider() -> Provider {
     Provider {
         id: "fixture".to_owned(),
         label: "Local test".to_owned(),
-        authorization_origin: ISSUER.to_owned(),
         issuer,
         client_id: ClientId::new("scena".to_owned()),
         secret: ClientSecret::new(SECRET.to_owned()),

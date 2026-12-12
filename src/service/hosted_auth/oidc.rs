@@ -61,7 +61,6 @@ enum Preset {
 pub(super) struct Provider {
     pub id: String,
     pub label: String,
-    pub authorization_origin: String,
     issuer: IssuerUrl,
     client_id: ClientId,
     secret: ClientSecret,
@@ -207,9 +206,7 @@ impl Provider {
                 "OIDC issuer mismatch for provider {}",
                 config.id
             );
-            let authorization_origin = https_url(metadata.authorization_endpoint().as_str())?
-                .origin()
-                .ascii_serialization();
+            https_url(metadata.authorization_endpoint().as_str())?;
             let token_endpoint = metadata
                 .token_endpoint()
                 .context("OIDC provider is missing a token endpoint")?;
@@ -231,7 +228,6 @@ impl Provider {
             providers.push(Self {
                 id: config.id,
                 label,
-                authorization_origin,
                 issuer,
                 client_id: ClientId::new(config.client_id),
                 secret: ClientSecret::new(secret),

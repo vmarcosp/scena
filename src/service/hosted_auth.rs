@@ -529,6 +529,7 @@ async fn start_login(
 ) -> Result<Response, LoginError> {
     let provider = app.provider(id).ok_or(StatusCode::NOT_FOUND)?;
     let browser = random_token().map_err(internal)?;
+    let cli = cli_flow.is_some();
     let (url, state, login) = provider.authorize(return_to, cli_flow).await;
     let stored = app
         .store
@@ -536,7 +537,21 @@ async fn start_login(
         .await
         .map_err(internal)?;
     accept_pending(stored)?;
-    let mut response = Redirect::to(url.as_str()).into_response();
+    // A warm SSO session can redirect straight back to the CLI. Chromium applies
+    // the consent form's CSP to that entire chain. Start a new navigation instead.
+    let mut response = if cli {
+        let link = format!(
+            r#"<a href="{}">Continue to sign in</a>"#,
+            escape(url.as_str())
+        );
+        (
+            [("refresh", format!("0; url={url}"))],
+            page(app, "Signing in to the Scena CLI", &link),
+        )
+            .into_response()
+    } else {
+        Redirect::to(url.as_str()).into_response()
+    };
     set_cookie(&mut response, LOGIN_COOKIE, &browser, LOGIN_TTL);
     Ok(response)
 }
@@ -827,21 +842,6 @@ async fn cli_page(
         &format!(
             "<p>Continue if you started this sign-in from your terminal.</p><form method=\"post\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">{options}</form>"
         ),
-    );
-    // Chromium applies form-action to the redirect after the CLI consent form.
-    let form_origins = app
-        .providers
-        .iter()
-        .map(|provider| provider.authorization_origin.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let policy = app.shell_csp.to_str().expect("shell CSP is ASCII").replace(
-        "form-action 'self'",
-        &format!("form-action 'self' {form_origins}"),
-    );
-    response.headers_mut().insert(
-        "content-security-policy",
-        policy.parse().expect("validated form origins"),
     );
     set_cookie(&mut response, CLI_COOKIE, &csrf, LOGIN_TTL);
     Ok(response)

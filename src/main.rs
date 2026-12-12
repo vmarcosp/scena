@@ -1,8 +1,8 @@
 mod dispatch;
 mod hosted_cli;
 mod hosted_doctor;
-mod hosted_setup;
 mod hosted_operations;
+mod hosted_setup;
 mod owner;
 mod portable;
 mod quick_tunnel;
