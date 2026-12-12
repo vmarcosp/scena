@@ -1,3 +1,4 @@
+pub(crate) mod hosted_access;
 mod guest;
 mod hosted;
 pub(crate) mod hosted_auth;

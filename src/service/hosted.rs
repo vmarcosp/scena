@@ -344,7 +344,7 @@ async fn list_reviews(State(app): State<HostedApp>) -> Response {
     }
 }
 
-fn sanitize_filename(title: &str) -> String {
+pub(super) fn sanitize_filename(title: &str) -> String {
     let mut out = String::new();
     for ch in title.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
@@ -787,7 +787,7 @@ mod tests {
         );
 
         let html = "<!doctype html><html><head><title>Test Doc</title></head><body><h1 data-scena-anchor=\"hero\">Hi</h1></body></html>";
-        let published = remote.publish(html, None, None).await.unwrap();
+        let published = remote.publish(html, None, None, None).await.unwrap();
         let review_id = published["review_id"].as_str().unwrap().to_owned();
         let review_uuid = Uuid::parse_str(&review_id).unwrap();
         let revision = published["revision"].as_str().unwrap().to_owned();
@@ -906,7 +906,7 @@ mod tests {
         let html_v2 = "<!doctype html><html><head><title>Test Doc</title></head><body><h1 data-scena-anchor=\"hero\">Updated</h1></body></html>";
         let expected_rev2 = format!("{:x}", Sha256::digest(html_v2.as_bytes()));
         let republished = remote
-            .publish(html_v2, None, Some(review_uuid))
+            .publish(html_v2, None, Some(review_uuid), None)
             .await
             .unwrap();
         assert_eq!(republished["review_id"], review_id);
