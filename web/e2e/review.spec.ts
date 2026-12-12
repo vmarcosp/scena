@@ -460,9 +460,12 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
 
 test('keeps a comment draft through revision changes and remeasures a scrolled preview', async ({ page }) => {
   test.setTimeout(60_000)
-  const initial = fixture.replace('</section>\n  <script>', '</section>' +
-    '<div style="height:1000px"></div><button id="lower" data-scena-anchor>Lower control</button>' +
-    '<div style="height:600px"></div>\n  <script>')
+  const initial = fixture
+    .replace('</style>', '@layer layout { @media (min-width: 1px) { nav { display: flex; gap: 8px; } } }</style>')
+    .replace('</section>\n  <script>', '</section>' +
+      '<div style="position:fixed;top:0;right:0;width:20px;height:20px;background:black"></div>' +
+      '<div style="height:1000px"></div><button id="lower" data-scena-anchor>Lower control</button>' +
+      '<div style="height:600px"></div>\n  <script>')
   const review = openReview(initial)
   try {
     await page.addInitScript(() => {
@@ -535,6 +538,11 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
 
     await page.getByRole('button', { name: 'Threads, 1 open' }).click()
     await page.getByRole('button', { name: /Updated lower control.*bottom/ }).click()
+    const outline = page.locator('[data-scena-attachment-outline]').first()
+    await expect(outline).toBeInViewport()
+    expect((await outline.boundingBox())?.width).toBeCloseTo((await lower.boundingBox())?.width ?? 0)
+    await expect.poll(() => lower.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+    await expect(page.getByText('Location unconfirmed', { exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Thread actions' }).click()
     await page.getByRole('menuitem', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
@@ -548,7 +556,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await page.getByRole('button', { name: 'Confirm replacement' }).click()
     await expect(page.getByRole('heading', { name: 'Thread #1: Updated lower control' })).toBeVisible()
     await expect(page.getByText('Original attachment', { exact: true })).toBeVisible()
-    await expect(page.getByText('Updated lower control', { exact: true })).toBeVisible()
+    await expect(page.getByRole('paragraph').filter({ hasText: /^Updated lower control$/ })).toBeVisible()
     await page.getByRole('button', { name: 'Selected element 1. Replicate' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
     await expect(page.locator('[data-scena-outline]').first()).toBeInViewport()
@@ -565,7 +573,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
 })
 
 test('shows an approximate pin for a picked control with incomplete evidence', async ({ page }) => {
-  const html = fixture.replace('</style>', '@media (min-width: 1px) { body { color: #222; } }</style>')
+  const html = fixture.replace('</style>', '@keyframes unsupported { from { opacity: 0; } to { opacity: 1; } }</style>')
     .replace('id="cutover" data-scena-anchor', 'id="cutover"')
   const review = openReview(html)
   try {
@@ -575,22 +583,24 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
     await inspect.click()
     await expect(inspect).toHaveAttribute('aria-busy', 'false')
     await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
-    await page.getByRole('textbox', { name: 'Name this spot (optional)' }).fill('Cutover spot')
+    await expect(page.getByRole('textbox', { name: 'Name this spot (optional)' })).toHaveCount(0)
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('button', { name: 'Post comment' }).click()
     await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeFocused()
-    const pin = page.getByRole('button', { name: 'Thread 1: Cutover spot, approximate location' })
+    const pin = page.getByRole('button', { name: 'Thread 1: Where do we check whether it is safe..., approximate location' })
     await expect(pin).toBeVisible()
     await expect(pin.getByText('1', { exact: true })).toHaveCSS('border-top-style', 'dashed')
     await pin.click()
     await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
+    await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
     await page.getByRole('button', { name: 'Close inbox' }).click()
+    await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
     await page.getByRole('button', { name: 'Threads, 1 open' }).focus()
     writeFileSync(review.source, html.replace('2. Cut over', '2. Switch traffic'))
     await expect(page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Switch traffic' })).toBeVisible()
     await expect(pin).toBeHidden()
     await page.getByRole('button', { name: 'Threads, 1 open' }).click()
-    await expect(page.getByRole('button', { name: /Cutover spot/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Where do we check whether it is safe\.\.\./ })).toBeVisible()
   } finally {
     review.dispose()
   }
@@ -676,13 +686,15 @@ test('keeps the desktop artifact full size and live through theme changes and In
     await expect(conversation.getByRole('article')).toContainText(comment)
     await expect(cutover).toHaveAttribute('aria-pressed', 'true')
     expect(await frame.boundingBox()).toEqual(viewport)
-    expect(await scroll()).toBe(scrollBefore)
+    await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
+    await expect.poll(scroll).toBeLessThan(scrollBefore)
+    const scrollAfterReveal = await scroll()
 
     await threads.click()
     await expect(conversation).toHaveCount(0)
     await expect(threads).toBeFocused()
     expect(await frame.boundingBox()).toEqual(viewport)
-    expect(await scroll()).toBe(scrollBefore)
+    expect(await scroll()).toBe(scrollAfterReveal)
 
     await page.reload()
     await expect(root).toHaveAttribute('data-theme', 'light')
@@ -694,7 +706,7 @@ test('keeps the desktop artifact full size and live through theme changes and In
 
 test('captures a native desktop drag across inline elements', async ({ page }) => {
   const review = openReview(fixture
-    .replace('</nav>', '</nav><p id="passage">Select these <strong>visible words</strong> and this ending.</p>')
+    .replace('</nav>', '</nav><p id="passage">Select these <strong>visible words</strong> and the rest of this ending.</p>')
     .replace('</body>', '<div style="height:1200px"></div></body>'))
   try {
     await page.addInitScript(() => {
@@ -738,7 +750,7 @@ test('captures a native desktop drag across inline elements', async ({ page }) =
     await page.mouse.up()
     await expect(page.locator('[data-scena-outline]').first()).toHaveCSS('border-top-color', 'rgb(48, 121, 239)')
     await page.getByRole('button', { name: 'Comment on selection' }).click()
-    const quote = 'Select these visible words and this ending.'
+    const quote = 'Select these visible words and the rest of this ending.'
     await expect(page.getByText('Selected text', { exact: true })).toBeVisible()
     await expect(page.getByText(quote, { exact: true })).toBeVisible()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Clarify this passage.')
@@ -746,6 +758,7 @@ test('captures a native desktop drag across inline elements', async ({ page }) =
     await page.getByRole('button', { name: 'Post comment' }).click()
     await openOnlyThread(page)
     await expect(page.getByRole('button', { name: 'Selected text ' + quote })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Thread #1: Select these visible words and the rest of...' })).toBeVisible()
     const outline = page.locator('[data-scena-attachment-outline]').first()
     await expect(outline).toBeVisible()
     await expect(outline).toHaveCSS('background-color', 'rgba(67, 136, 252, 0.133)')
@@ -902,6 +915,7 @@ test.describe('touch review', () => {
       await expect(drawer).toHaveCount(0)
       await openOnlyThread(page)
       await expect(page.getByRole('dialog')).toHaveAttribute('data-size', 'medium')
+      await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
 
       const reply = page.getByRole('textbox', { name: 'Reply' })
       await reply.fill('Reply from a smaller visual viewport.')

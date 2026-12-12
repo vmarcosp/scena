@@ -455,6 +455,7 @@
       background-color: var(--margin-scrim);
       backdrop-filter: blur(4px);
     }
+    .inbox-drawer:modal[data-page="conversation"]::backdrop { backdrop-filter: none; }
     .inbox-drawer:modal[data-size="expanded"],
     [data-keyboard="true"] .inbox-drawer:modal {
       --phone-drawer-height: var(--shell-height, 100dvh);

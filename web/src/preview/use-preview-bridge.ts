@@ -2,7 +2,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import type { Snapshot } from '../review/use-review'
 import { geometryBatchSize, observationQuery, previewMessage } from './preview-protocol'
-import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, Target, TargetGeometry } from './preview-protocol'
+import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, RevealBoundary, Target, TargetGeometry } from './preview-protocol'
 
 export type PreviewMode = 'browse' | 'element' | 'text'
 type Phase = { state: 'loading' | 'ready' | 'timeout' } | { state: 'blocked', resource: string }
@@ -324,11 +324,11 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     return () => window.removeEventListener('message', onMessage)
   }, [])
 
-  function reveal(target: Target, visibleHeight: number, sameRevision: boolean) {
+  function reveal(target: Target, boundaries: RevealBoundary[], sameRevision: boolean, scrollOnly: boolean) {
     setAttachment('Target unavailable')
     session.current.revealRequest = requestId()
     if (phase.state === 'ready' && !closed) {
-      send({ type: 'reveal', target, request: session.current.revealRequest, visibleHeight, sameRevision })
+      send({ type: 'reveal', target, request: session.current.revealRequest, boundaries, sameRevision, scrollOnly })
     }
   }
 

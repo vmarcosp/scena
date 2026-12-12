@@ -12,6 +12,7 @@ export type Target =
   | (Evidence & Locator & { kind: 'element' })
   | RangeTarget
 
+export type RevealBoundary = [left: number, right: number, top: number]
 export type Box = [left: number, top: number, width: number, height: number]
 export type AttachmentStatus = 'attached' | 'removed' | 'hidden' | 'ambiguous'
 export type TargetGeometry = { status: AttachmentStatus, box: Box | null, outline?: Box[] }
@@ -21,7 +22,7 @@ export const geometryBatchSize = 4
 export type PreviewCommand =
   | { type: 'mode', inspect: boolean, text: boolean, request: string }
   | { type: 'observe', target: Target, request: string }
-  | ({ type: 'reveal', request: string, visibleHeight: number } & GeometryTarget)
+  | ({ type: 'reveal', request: string, boundaries: RevealBoundary[], scrollOnly: boolean } & GeometryTarget)
   | { type: 'measure', targets: GeometryMeasurement[], request: string }
 
 type PreviewMessage = { generation: string, document: string } & (
@@ -91,7 +92,7 @@ function validGeometry(value: unknown): value is TargetGeometry {
   if (!isRecord(value) || !validAttachment(value.status)) return false
   const outlined = 'outline' in value
   if (Object.keys(value).length !== (outlined ? 3 : 2) || (outlined &&
-      (value.status !== 'attached' || !Array.isArray(value.outline) || !value.outline.length ||
+      ((value.status !== 'attached' && value.status !== 'ambiguous') || !Array.isArray(value.outline) || !value.outline.length ||
         value.outline.length > 64 || !value.outline.every(validVisibleBox)))) return false
   return value.box === null ||
     ((value.status === 'attached' || value.status === 'ambiguous') && validVisibleBox(value.box))

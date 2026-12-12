@@ -21,7 +21,9 @@ In the comment field, press **Enter** or select **Post comment** to post. Press 
 
 The toolbar’s **Threads** control shows the number of open threads. When the Inbox opens, show search, Open and Resolved filters, and excerpts that help the reviewer choose a thread. Show numbered pins for visible open threads. Skip pins covered by review chrome. The list still reaches threads below the fold or with missing targets.
 
-Selecting a thread or pin opens the same conversation. Scena shows the current quote or target above the conversation. If the original label or quote differs, Scena shows it below the current attachment. Select the current attachment or choose **Show on artifact** in the thread menu to reveal the location. On desktop, Scena highlights the passage in blue while its thread is open and the passage is visible. Choose **Back to thread** to return. Scena shows **Target removed** when the original anchor is gone. Closing the drawer leaves visible pins on the artifact.
+Open a thread from the Inbox or a pin to scroll to its attachment. Scena outlines the target while the conversation is open and the target is visible. The thread title uses the first eight words of the selected text, up to 72 characters, with `...` when shortened. When the target has no text or label, the title uses the comment.
+
+The conversation shows the current attachment above the messages and the original attachment if it differs. Select the attachment or choose **Show on artifact** to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline and leaves visible pins.
 
 If evidence is incomplete in the same revision, a dashed pin can mark a unique authored anchor or the exact element selected in the open preview. The marker is approximate. After a revision change, Scena requires corroborating evidence to show a pin. The thread remains available in the Inbox.
 
@@ -29,7 +31,7 @@ Keep the reply field below the messages and the submit button on its own row. Th
 
 Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the owner CLI **Agent**. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
-On desktop, the artifact fills the viewport. The Inbox and comment draft open over its lower-right corner. The artifact keeps its size and scroll position, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
+On desktop, the artifact fills the viewport. The Inbox and comment draft open over its lower-right corner. The artifact keeps its size, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. The backdrop keeps the target sharp when a conversation is open. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
 
 ## Selection coverage
 

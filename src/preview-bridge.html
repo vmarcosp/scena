@@ -906,7 +906,11 @@
   const declarations = document.createElement('span').style
   declarations.cssText = `
     display:block; position:relative; inset:0; margin:0; padding:0;
-    width:1px; height:1px; overflow:hidden; clip:auto; clip-path:none; contain:none;
+    width:1px; height:1px; min-width:0; min-height:0; max-width:none; max-height:none;
+    box-sizing:border-box; color-scheme:light dark;
+    gap:0; flex:0 1 auto; flex-flow:row nowrap; align-items:normal; align-content:normal;
+    align-self:auto; justify-items:normal; justify-content:normal; justify-self:auto; order:0;
+    grid:auto / auto; grid-area:auto; overflow:hidden; clip:auto; clip-path:none; contain:none;
     border-radius:0; visibility:visible; opacity:1; pointer-events:auto;
     color:black; background:white; box-shadow:none; font:16px system-ui; line-height:1;
     white-space:normal; text-transform:none; -webkit-text-security:none;
@@ -955,12 +959,17 @@
     // Font faces can substitute unrelated or empty glyphs for source characters.
     if (document.fonts.size || document.adoptedStyleSheets.length ||
         CSS.highlights?.size) return false
-    for (const sheet of document.styleSheets) {
-      if (sheet.disabled || sheet === measurementSheet) continue
-      let rules
-      try { rules = sheet.cssRules } catch { return false }
+    function supportedRules(rules, depth = 0) {
+      if (depth > 16) return false
       for (const rule of rules) {
-        if (--budget < 0 || !(rule instanceof CSSStyleRule) || rule.cssRules.length ||
+        if (--budget < 0) return false
+        if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule ||
+            (typeof CSSLayerBlockRule !== 'undefined' && rule instanceof CSSLayerBlockRule)) {
+          if (!supportedRules(rule.cssRules, depth + 1)) return false
+          continue
+        }
+        if (typeof CSSLayerStatementRule !== 'undefined' && rule instanceof CSSLayerStatementRule) continue
+        if (!(rule instanceof CSSStyleRule) || rule.cssRules.length ||
             /::(?!before\b|after\b|marker\b|first-line\b|first-letter\b)/i.test(rule.selectorText) ||
             !supported(rule.style)) return false
         if (/:first-(?:line|letter)\b/i.test(rule.selectorText)) {
@@ -971,6 +980,11 @@
           lineSelectors.push((host[1] || '') + ':is(*)')
         }
       }
+      return true
+    }
+    for (const sheet of document.styleSheets) {
+      if (sheet.disabled || sheet === measurementSheet) continue
+      try { if (!supportedRules(sheet.cssRules)) return false } catch { return false }
     }
     const nodes = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT)
     for (let el = document.documentElement; el; el = nodes.nextNode()) {
@@ -1307,8 +1321,9 @@
         if (projection && !paintBoxes(details)) return ambiguous
         const current = evidence(el, details, true)
         if (current && current.quote && !current.incomplete && !target.incomplete &&
-            ['label', 'quote', 'before', 'after', 'truncated'].every(key => current[key] === target[key]) &&
-            (Array.from(target.quote).length < 2000 || !target.truncated || target.before || target.after)) {
+            current.quote === target.quote &&
+            (Array.from(target.quote).length < 2000 || !target.truncated ||
+              ((target.before || target.after) && sameSurroundings(current, target)))) {
           return { status: 'attached', el, projection }
         }
       }
@@ -1347,27 +1362,35 @@
     for (const [port, offset] of projection)
       scrollForReveal(port, port.scrollLeft + offset.x, port.scrollTop + offset.y)
   }
-  function revealMatch({ el, range, projection }, visibleHeight) {
+  function revealMatch({ el, range, projection }, command) {
     const host = range?.startContainer.parentElement
     const rect = range ? projectedRect(range.getClientRects()[0], host, projection)
       : anchorFragments(el, false, projection).next().value?.rect
     if (!rect) return false
     const x = scrollDelta(rect.left, rect.right, 0, innerWidth)
-    const y = resizeScrollDelta(rect.top, rect.bottom, 0, visibleHeight)
-    // Viewport-relative paint can change when scrolling the document.
-    if (x || y) {
-      const nodes = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT)
-      for (let node = nodes.root; node; node = nodes.nextNode()) {
-        if (node === measurementSheet.ownerNode) continue
-        if (['', '::before', '::after'].some(side =>
-          ['fixed', 'sticky'].includes(getComputedStyle(node, side || null).position))) return false
-      }
+    const center = Math.max(0, Math.min(innerWidth, (rect.left + rect.right) / 2 - x))
+    const boundaries = Array.isArray(command.boundaries) ? command.boundaries.slice(0, 8) : []
+    let height = innerHeight
+    for (const boundary of boundaries) {
+      if (!Array.isArray(boundary) || boundary.length !== 3 || !boundary.every(Number.isFinite)) continue
+      const [left, right, top] = boundary
+      if (left <= center && center <= right) height = Math.min(height, top - 6)
     }
+    if (height <= 0) return false
+    let y = resizeScrollDelta(rect.top, rect.bottom, 0, height)
+    if (y && rect.height < height) y = (rect.top + rect.bottom - height) / 2
     applyScrollProjection(projection)
     const root = document.scrollingElement
     if (root) scrollForReveal(root, root.scrollLeft + x, root.scrollTop + y)
-    if (!visibleTargetBox(el, range, visibleHeight)) return false
-    highlight(el, 'revealed', range)
+    if (!visibleTargetBox(el, range, height)) return false
+    // Fixed and sticky paint can move relative to the target during the scroll.
+    if (x || y || projection?.size) {
+      const current = displayTarget(command)
+      if (current.el !== el || current.projection ||
+          (range && (!current.range || range.compareBoundaryPoints(Range.START_TO_START, current.range) ||
+            range.compareBoundaryPoints(Range.END_TO_END, current.range)))) return false
+    }
+    if (command.scrollOnly !== true) highlight(el, 'revealed', range)
     return true
   }
   let highlightState, highlightedRange, highlightHint
@@ -1487,29 +1510,33 @@
     if (resolved.projection) return { status: 'hidden', box: null }
     // A pin's 44 px hit area has to fit without moving its exposed center.
     const box = resolved.el ? visibleTargetBox(resolved.el, resolved.range, innerHeight, 22) : null
-    const outline = entry.outline && resolved.status === 'attached' && resolved.range
-      ? visibleRangeOutline(resolved.range) : []
+    const outline = entry.outline && resolved.el ? visibleOutline(resolved.el, resolved.range) : []
     return { status: resolved.status, box, ...(outline.length ? { outline } : {}) }
   }
 
-  function visibleRangeOutline(range) {
-    const owner = rangeContainer(range)
+  function targetFragments(el, range) {
+    return range ? rangeBoxes(range) : Array.from(anchorFragments(el, false), ({ rect, clip }) => {
+      const x = Math.max(0, rect.left, clip.left), y = Math.max(0, rect.top, clip.top)
+      return [x, y, Math.min(innerWidth, rect.right, clip.right) - x,
+        Math.min(innerHeight, rect.bottom, clip.bottom) - y]
+    })
+  }
+
+  function visibleOutline(el, range) {
+    const owner = range ? rangeContainer(range) : el
     if (!owner) return []
     const rule = measurementSheet.insertRule(`*, *::before, *::after {pointer-events:auto!important}`)
     try {
-      return rangeBoxes(range).filter(([left, top, width, height]) =>
-        [.1, .5, .9].every(x => [.1, .5, .9].every(y =>
-          owner.contains(document.elementFromPoint(left + x * width, top + y * height)))))
+      return targetFragments(el, range).filter(([left, top, width, height]) =>
+        width > 0 && height > 0 && (range
+          ? [.1, .5, .9].every(x => [.1, .5, .9].every(y =>
+            owner.contains(document.elementFromPoint(left + x * width, top + y * height))))
+          : exposedPoint(owner, left, top, width, height))).slice(0, 64)
     } finally { measurementSheet.deleteRule(rule) }
   }
 
   function visibleTargetBox(el, range, visibleHeight, margin = 0) {
-    const fragments = range ? rangeBoxes(range) : Array.from(anchorFragments(el, false),
-      ({ rect, clip }) => {
-        const x = Math.max(0, rect.left, clip.left), y = Math.max(0, rect.top, clip.top)
-        return [x, y, Math.min(innerWidth, rect.right, clip.right) - x,
-          Math.min(innerHeight, rect.bottom, clip.bottom) - y]
-      })
+    const fragments = targetFragments(el, range)
     const owner = range ? rangeContainer(range) : el
     // Hit test the clipped box before offering a pin. A target can have
     // verified evidence and still sit behind authored chrome.
@@ -1591,9 +1618,7 @@
         validStoredTarget(msg.target) && typeof msg.request === 'string' && msg.request.length <= 64) {
       if (reveal) highlight(null)
       const resolved = reveal ? displayTarget(msg) : resolveTarget(msg.target)
-      const height = Number.isFinite(msg.visibleHeight) ?
-        Math.max(1, Math.min(innerHeight, msg.visibleHeight)) : innerHeight
-      const status = reveal && resolved.el && !revealMatch(resolved, height) ? 'ambiguous'
+      const status = reveal && resolved.el && !revealMatch(resolved, msg) ? 'ambiguous'
         : !reveal && resolved.projection ? 'hidden' : resolved.status
       send({ type: reveal ? 'attachment' : 'observation', request: msg.request, status })
     }

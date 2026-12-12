@@ -22,6 +22,13 @@ export function targetName(target: Target) {
   return target.label || target.tag
 }
 
+export function threadTitle(target: Target, body: string) {
+  const words = (target.quote.trim() || target.label.trim() || body.trim()).split(/\s+/)
+  const prefix = Array.from(words.slice(0, 8).join(' '))
+  const title = prefix.slice(0, 72).join('').trimEnd()
+  return words.length > 8 || prefix.length > 72 ? title + '...' : title
+}
+
 function parseDraft(value: unknown): Draft {
   if (!isRecord(value) || typeof value.body !== 'string') return emptyDraft
   const attempt = value.attempt
@@ -47,7 +54,6 @@ type ComposerOptions = {
 
 export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable }: ComposerOptions) {
   const [{ body, sendToAgent, attempt }, update] = useDraft('comment', parseDraft, emptyDraft)
-  const [manualLabel, setManualLabel] = useState('')
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
   const posting = useRef(false)
@@ -56,10 +62,9 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
 
   async function submit() {
     if (!canSubmit || posting.current) return
-    const label = manualLabel.trim()
     const payload = attempt ?? (pick && {
       attempt: requestId(), body, revision: pick.revision, name, send_to_agent: !guest && !hosted && sendToAgent,
-      target: label ? { ...pick.target, label, incomplete: true as const } : pick.target,
+      target: pick.target,
     })
     if (!payload) return
     posting.current = true
@@ -93,11 +98,10 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
   }
 
   return {
-    attempt, body, canSubmit, excess, manualLabel, notice, pending, sendToAgent, readOnly: !!attempt || pending,
+    attempt, body, canSubmit, excess, notice, pending, sendToAgent, readOnly: !!attempt || pending,
     setBody: (body: string) => update(draft => ({ ...draft, body })),
     setSendToAgent: (sendToAgent: boolean) => update(draft => ({ ...draft, sendToAgent })),
-    resetTarget: () => { setManualLabel(''); setNotice('') },
-    setManualLabel: (value: string) => setManualLabel(Array.from(value).slice(0, 256).join('')),
+    resetTarget: () => setNotice(''),
     submit, target: attempt?.target ?? pick?.target,
   }
 }
@@ -109,25 +113,21 @@ type CommentComposerProps = {
 }
 
 export function CommentComposer({ composer, scrollClass, onPick }: CommentComposerProps) {
-  const { target, body, manualLabel, readOnly, excess, attempt, canSubmit, notice,
-    sendToAgent, setBody, setManualLabel, setSendToAgent, submit } = composer
+  const { target, body, readOnly, excess, attempt, canSubmit, notice,
+    sendToAgent, setBody, setSendToAgent, submit } = composer
   const isQuote = target && 'kind' in target && target.kind === 'range'
   return <>
     <div className={scrollClass + ' phone:max-h-32 phone:flex-none'}>
-      {target ? (target.quote || target.label) &&
+      {target ?
         <div className="review-attachment flex items-start gap-2.5 rounded-control border px-3 py-2.5 text-[.875rem]">
           <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
           <span className="min-w-0">
             <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
-            <span>{target.quote || target.label}</span>
+            <span>{target.quote || targetName(target)}</span>
           </span>
         </div>
         : <ReviewButton onClick={onPick}>Pick a target</ReviewButton>}
-      {target && !target.label && !target.quote &&
-        <label>Name this spot (optional)
-          <input className={composerField + ' mt-1'} value={manualLabel} readOnly={readOnly}
-            onChange={event => setManualLabel(event.target.value)} />
-        </label>}
+
     </div>
     <form className="grid gap-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4 phone:flex phone:flex-1 phone:flex-col"
       onSubmit={event => { event.preventDefault(); void submit() }}>

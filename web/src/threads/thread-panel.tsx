@@ -8,7 +8,7 @@ import { guest } from '../review/guest-access'
 import { actorRoles, readOnly } from '../review/use-review'
 import type { Actor, Snapshot, Thread } from '../review/use-review'
 import { buttonClass, Icon, IconButton, ReviewButton } from '../ui/review-controls'
-import { CommentComposer, pickPrompt, targetName } from './comment-composer'
+import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
 import type { useReplyComposer } from './reply-composer'
@@ -56,10 +56,10 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
   const drag = useRef<{ id: number, y: number } | null>(null)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
-    targetName(pane.thread.original_target)
-  const title = pane.page === 'conversation' && number ? `Thread #${number}` : targetTitle
+    threadTitle(pane.thread.original_target, pane.thread.body)
+  const titleLabel = pane.page === 'conversation' && number ? `Thread #${number}: ${targetTitle}` : undefined
   return <dialog ref={drawerRef} id="inbox-drawer" role={modal ? undefined : 'complementary'}
-    aria-labelledby="inbox-title" data-review-occluder data-size={size}
+    aria-labelledby="inbox-title" data-review-occluder data-size={size} data-page={pane.page}
     onCancel={event => { event.preventDefault(); onClose() }}
     onClick={event => {
       if (modal && event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
@@ -83,10 +83,9 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
       {pane.page !== 'list' && <IconButton icon="left"
         label={pane.page === 'replace' ? 'Back to conversation' : 'Back to inbox'}
         className="-ms-2 me-0.5" onClick={onBack} />}
-      <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle}
-        aria-label={title !== targetTitle ? `${title}: ${targetTitle}` : undefined}
+      <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle} aria-label={titleLabel}
         className={'inbox-heading m-0 min-w-0 flex-1 outline-none ' + (pane.page === 'conversation' ? 'truncate' : 'line-clamp-2')}>
-        {title}
+        {targetTitle}
       </h1>
       {pane.page === 'conversation' && <>
         {!guest && !readOnly && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
@@ -142,7 +141,7 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
             <span aria-label={`Thread ${number}`}
               className="grid size-7 place-items-center rounded-full bg-avatar text-xs font-bold tabular-nums text-action">{number}</span>
             <span>
-              <strong className="block text-[.9375rem] leading-[1.25] font-[650]">{targetName(thread.original_target)}</strong>
+              <strong className="block text-[.9375rem] leading-[1.25] font-[650]">{threadTitle(thread.original_target, thread.body)}</strong>
               <span className="mt-0.5 line-clamp-2 text-xs leading-[1.35] text-muted">{thread.body}</span>
             </span>
             <span className="grid justify-items-end gap-1 text-right text-xs whitespace-nowrap text-muted">

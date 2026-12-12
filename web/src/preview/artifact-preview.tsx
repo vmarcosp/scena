@@ -3,7 +3,7 @@ import type { PreviewBridge } from './use-preview-bridge'
 import type { Box } from './preview-protocol'
 import type { NumberedThread } from '../threads/thread-panel'
 import type { Thread } from '../review/use-review'
-import { targetName } from '../threads/comment-composer'
+import { threadTitle } from '../threads/comment-composer'
 import { Icon, ReviewButton } from '../ui/review-controls'
 
 export type PreviewSpace = { width: number, height: number, covers: Box[] }
@@ -104,7 +104,7 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, attachment
         const { thread, number } = item
         const approximate = bridge.geometry.get(thread.thread)?.status === 'ambiguous'
         return <ReviewButton key={thread.thread}
-          aria-label={`Thread ${number}: ${targetName(thread.original_target)}${approximate ? ', approximate location' : ''}`}
+          aria-label={`Thread ${number}: ${threadTitle(thread.original_target, thread.body)}${approximate ? ', approximate location' : ''}`}
           aria-current={activeThread === thread.thread ? 'true' : undefined} data-thread-pin={thread.thread}
           className="review-pin-button group pointer-events-auto absolute grid size-11 place-items-center p-0 enabled:hover:bg-transparent"
           style={{ left, top }} onFocus={() => { focusedPin.current = thread.thread }}

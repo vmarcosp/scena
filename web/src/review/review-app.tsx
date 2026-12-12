@@ -3,7 +3,7 @@ import { ArtifactPreview } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
 import { usePreviewBridge } from '../preview/use-preview-bridge'
 import { isRecord } from '../preview/preview-protocol'
-import type { Target } from '../preview/preview-protocol'
+import type { RevealBoundary, Target } from '../preview/preview-protocol'
 import { pickPrompt, useCommentComposer } from '../threads/comment-composer'
 import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
@@ -59,15 +59,14 @@ export function ReviewApp() {
   const revision = review?.revision
   const selected = 'thread' in view ? view.thread : undefined
   const thread = review?.threads.find(thread => thread.thread === selected)
-  const activeAttachment = !phone && view.page === 'conversation' ? view.thread : undefined
+  const activeAttachment = view.page === 'conversation' ? view.thread : undefined
   const numbered = useMemo(() => review?.threads.map((thread, index) => ({ thread, number: index + 1 })) ?? [],
     [review?.threads])
   const geometryTargets = useMemo(() => numbered
     .filter(({ thread }) => thread.lifecycle === 'open' || thread.thread === selected)
     .map(({ thread }) => ({ thread: thread.thread, target: thread.current_target,
       sameRevision: thread.current_revision === revision,
-      outline: thread.thread === activeAttachment && 'kind' in thread.current_target &&
-        thread.current_target.kind === 'range' })), [numbered, selected, revision, activeAttachment])
+      outline: thread.thread === activeAttachment })), [numbered, selected, revision, activeAttachment])
   const validPick = pick?.revision === revision ? pick : null
   const validReplacement = replacement?.revision === revision ? replacement : null
   const composer = useCommentComposer({
@@ -203,17 +202,22 @@ export function ReviewApp() {
 
   const target = thread?.current_target
   const revealTarget = useEffectEvent(() => {
-    if (view.page !== 'reveal' || !target) return
+    if ((view.page !== 'reveal' && view.page !== 'conversation') || !target) return
     const canvas = previewRegion.current?.getBoundingClientRect()
     if (!canvas || !stage.current) return
     const chrome = Array.from(stage.current.querySelectorAll('[data-reveal-boundary]'), element => element.getBoundingClientRect())
-    const chromeTop = Math.min(canvas.bottom, ...chrome.filter(rect =>
-      rect.right > canvas.left && rect.left < canvas.right && rect.bottom > canvas.top).map(rect => rect.top))
-    preview.reveal(target, Math.max(1, chromeTop - canvas.top - 6), thread?.current_revision === revision)
+    const boundaries: RevealBoundary[] = chrome.filter(rect => rect.width && rect.height)
+      .map(rect => [rect.left - canvas.left, rect.right - canvas.left, rect.top - canvas.top])
+    const panel = drawerElement.current
+    if (panel?.open) {
+      const { left, right, top } = panel.getBoundingClientRect()
+      boundaries.push([left - canvas.left, right - canvas.left, (phone ? panel.offsetTop : top) - canvas.top])
+    }
+    preview.reveal(target, boundaries, thread?.current_revision === revision, view.page === 'conversation')
   })
   useLayoutEffect(() => {
     if (ready) revealTarget()
-  }, [view, target && JSON.stringify(target), thread?.current_revision, revision, preview.sessionId, ready])
+  }, [view, target && JSON.stringify(target), thread?.current_revision, revision, preview.sessionId, ready, phone, size])
 
   function focusToolbar(preferThreads: boolean) {
     const control = !controlsOpen ? expandButton.current :
@@ -230,6 +234,7 @@ export function ReviewApp() {
     if (view.page === 'closed' || view.page === 'reveal') opener.current = button
     preview.changeMode('browse', false)
     setExpanded(true)
+    if (phone) setSize('medium')
     setView({ page: 'conversation', thread: thread.thread })
     setNotice('')
     setManualReference('')
