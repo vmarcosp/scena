@@ -27,6 +27,8 @@ npm --prefix site run dev -- stop
 | Imported guides | Files under `docs/` and `CHANGELOG.md`, listed in the `imported` map in `site/guides.ts` |
 | Fonts and artwork | `site/public/assets/`, including font licenses |
 
+After changing the logo or hero ribbons, run `npm --prefix site run build`, then `(cd site && node render-social.ts)`. Check the 1200 × 630 preview in `site/public/assets/scena.png` and commit it. Bump the image URL version in `Page.astro` so link previews pick up the new artwork.
+
 Keep guide headings unique within each page. Test all three artifacts after changing shared markup. Use the `tw:` prefix for Tailwind utilities. Keep typography, responsive layout rules, and motion in the page stylesheets.
 
 ## Verify a build

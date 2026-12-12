@@ -42,5 +42,3 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 | `scena serve --listen ADDRESS --data-dir DIR --public-url URL --preview-origin ORIGIN` | Run a hosted instance. |
 
 Pass `--remote URL` or set `SCENA_REMOTE` for hosted client commands. Use the hosted app URL. [Configuration](/docs/configuration/) lists the server variables.
-
-See [development](/docs/development/) to build and test the CLI from a checkout.

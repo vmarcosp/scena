@@ -1,22 +1,17 @@
 # How to run a hosted Scena review
 
-For sign-in, organizations, and private artifact access, follow the
-[authenticated hosting guide](howto-authenticated-hosting.md).
+Host reviews on a trusted private network so teammates can comment while you're offline.
 
-Hosted mode runs a persistent single-node Scena server on a trusted private network so published artifacts and review threads stay online when the author is away.
-
-> **Trust boundary:** This first hosted cut has no user accounts or per-review roles. Every client that can reach the hosted server on the private network shares the same permissions to view the catalog, publish or update artifacts, comment, reply, resolve threads, and download HTML.
+> Anyone who can reach this server can read, publish, edit, and download all reviews. For sign-in and roles, use [authenticated hosting](howto-authenticated-hosting.md).
 
 ## Requirements
 
-- **Dedicated storage directory:** Pass `--data-dir` or `SCENA_DATA_DIR`. Scena records the store mode in SQLite on first use. Each mode rejects the other mode's store, including profiles created before the mode was recorded.
-- **Separate preview origin:** Pass both `--public-url` (`SCENA_PUBLIC_URL`) and `--preview-origin` (`SCENA_PREVIEW_ORIGIN`) with distinct hosts/origins, per [ADR 0003](../architecture/adr/0003-isolated-preview.md). The same binary serves both hosts:
-  - The app origin serves the catalog, review shell, and `/api/*` with `frame-src <preview-origin>`.
-  - The preview origin serves only `/preview/<artifact>/<revision>` with `sandbox allow-scripts` and `frame-ancestors <app-origin>`.
+- Give Scena a dedicated storage directory. Local and hosted profiles cannot share a database.
+- Use separate hostnames for the app and preview. Route both to the same Scena process.
 
 ## Build and run with Docker
 
-Build the multi-stage image directly from a clean checkout:
+Run this from the root of the [Scena repository](https://github.com/vmarcosp/scena).
 
 ```sh
 docker build -t scena .
@@ -59,40 +54,14 @@ export SCENA_REMOTE=https://scena.example.lan
 
 To use a bind mount, create the host directory first. The image runs as UID and GID 568, so set the directory owner to `568:568` and mode to `0700` before mounting it.
 
-## Full end-to-end run
+## Verify the deployment
 
-1. **Publish an artifact from the CLI.** Use the app URL set in `SCENA_REMOTE` for the deployment above.
+Publish a file and open the review URL.
 
-   ```sh
-   scena publish ./proposal.html --title "Architecture proposal"
-   ```
+```sh
+scena publish ./proposal.html --title "Architecture proposal"
+```
 
-2. **Comment in the browser:** Open the printed `Review URL` (or browse the catalog at `$SCENA_REMOTE`), switch to **Comment**, pick an element or text passage, and post a comment.
-3. **Update on the same link.** Set `review_id` to the printed review ID and edit `./proposal.html`. Republish to that ID.
+Post a comment, run `docker restart scena-hosted`, and reopen the link. Check that the artifact and comment are still there.
 
-   ```sh
-   scena publish ./proposal.html --review "$review_id"
-   ```
-
-   Open tabs refresh automatically via SSE while keeping existing threads.
-4. **Read or reply from the CLI.** Set `thread_ref` to the full review and thread reference copied from the browser.
-
-   ```sh
-   scena list
-   scena threads list "$review_id" --json
-   scena threads show "$thread_ref" --json
-   scena threads reply "$thread_ref" --body "Updated in the next revision."
-   ```
-
-5. **Restart the server and verify persistence:**
-
-   ```sh
-   docker restart scena-hosted
-   ```
-
-   Reopen the same `Review URL` in a fresh browser tab and confirm the artifact, threads, and replies are still intact.
-6. **Export portable HTML:**
-
-   ```sh
-   scena export "$review_id" -o ./exported.html
-   ```
+Publish another revision with the same review ID to keep the link and threads.

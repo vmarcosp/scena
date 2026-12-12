@@ -11,7 +11,7 @@ const { example } = Astro.props;
 const css = artifactStyles
   .replaceAll("100vh", "100cqh")
   .replaceAll("39.09vw", "39.09cqw");
-const markup = example.markup.replaceAll('src="assets/', 'src="/assets/');
+const markup = example.markup.replaceAll('"assets/', '"/assets/');
 ---
 <li class="example-card">
   <a href={exampleUrl(example)}>
@@ -20,8 +20,7 @@ const markup = example.markup.replaceAll('src="assets/', 'src="/assets/');
         <template shadowrootmode="open">
           <style is:inline set:html={css + `
             :host { position: absolute; inset: 0; display: block; container-type: size; color: initial; font-family: "DM Sans", sans-serif; }
-            .art > img { max-width: none; }
-            .water, .level, .routeFoot, .revision, .essay p:last-of-type { display: none; }
+            .level, .routeFoot, .revision, .essay p:last-of-type { display: none; }
             .essay { padding-block: 14px; }
           `} />
           <div class={`artifact-${example.slug}`} set:html={markup} />

@@ -1,4 +1,5 @@
 ---
+import { network } from "../../maps.ts";
 import Marketing from "../layouts/Marketing.astro";
 import Hero from "../components/Hero.astro";
 import Tastes from "../components/Tastes.astro";
@@ -22,15 +23,14 @@ import "../../demo.css";
         ><span>OpenCode</span><span>Your agent</span>
       </div>
       <svg viewBox="0 0 1000 142" preserveAspectRatio="none">
-        <defs>
-          <path
-            id="paths"
-            d="M100 0C100 100 500 36 500 142M300 0C300 90 500 50 500 142M500 0V142M700 0C700 90 500 50 500 142M900 0C900 100 500 36 500 142"
-          />
-        </defs>
-        <use href="#paths" />
-        <use class="pulse" href="#paths" /></svg
-      ><img
+        {[100, 300, 500, 700, 900].map((x) => (
+          <g>
+            <path pathLength="1" d={`M${x} 0C${x} 100 500 36 500 142`} />
+            <path class="pulse" pathLength="1" d={`M${x} 0C${x} 100 500 36 500 142`} />
+          </g>
+        ))}
+      </svg>
+      <img
         loading="lazy"
         src="assets/light.svg"
         width="148"
@@ -77,8 +77,10 @@ import "../../demo.css";
         <article>
           <strong><b>M</b> Marcos</strong>What happens on a cache hit?
           <hr />
-          <strong><i data-i="terminal"></i> Coding agent</strong>I added a
-          toggle. Try both paths.
+          <div class="answer">
+            <strong><i data-i="terminal"></i> Coding agent</strong>I added a
+            toggle. Try both paths.
+          </div>
         </article>
       </div>
     </section>
@@ -119,17 +121,8 @@ import "../../demo.css";
       </p>
     </div>
     <div class="network">
-      <div><b>M</b><b>A</b><b>J</b></div>
-      <svg viewBox="0 0 300 95">
-        <path
-          d="M30 0Q30 45 90 45T150 95M150 0V95M270 0Q270 45 210 45T150 95"
-        /></svg
-      ><img
-        width="122"
-        height="20"
-        src="assets/light.svg"
-        alt="Scena"
-      /><code>scena publish ./index.html</code>
+      <Fragment set:html={network} />
+      <code>scena publish ./index.html</code>
     </div>
   </section>
   <div class="dark" id="install">

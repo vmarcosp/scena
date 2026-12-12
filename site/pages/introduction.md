@@ -1,38 +1,28 @@
 # Scena documentation
 
-Scena opens an HTML file for review in your browser. Click a chart, select a sentence, or leave a comment on a step in a diagram. Your coding agent can read the thread and edit the same file.
+Scena lets you review interactive HTML with your coding agent. Open a file, try it in your browser, and comment directly on it.
+
+## Why Scena?
+
+[Claude Artifacts](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them) is an excellent way to turn an idea into something teammates can try. We wanted that same experience without vendor lock-in. You can export files, but the built-in review workflow stays with Claude, whether you start in chat or [Claude Code](https://code.claude.com/docs/en/artifacts).
+
+With Scena, you and your teammates can review a prototype, diagram, or proposal with any coding agent harness. You own the [HTML file](/docs/portability/) and the review data. Keep them on your machine or [host reviews yourself](/docs/self-hosting/). You can switch agents and pick up the same [thread](/docs/threads/).
+
+<!-- loop -->
 
 ## Start a review
 
-[Install Scena](/docs/install/), then open a file from your project.
+[Install Scena](/docs/install/) and open a file from your project.
 
 ```sh
 scena open ./index.html
 ```
 
-The review runs on your machine. You can try the controls and leave feedback without an account. If you don't have a file yet, [follow the quickstart](/docs/quickstart/) or [download an example](/examples/).
+No account required. The [quickstart](/docs/quickstart/) walks through your first edit with a sample file.
 
-<!-- loop -->
+## Invite a teammate
 
-## Make an artifact
-
-Give [your agent](/docs/agents/) a prompt, bring existing HTML, or start from a blank file. The optional skill includes [two starters](/docs/artifacts/) and [visual guidance](/docs/tastes/). You can change every part of the design.
-
-## Work with feedback
-
-Open **Comment**, select a target, then post your question. Open **Threads** to revisit it. Copy the reference from the thread menu and ask your agent to address it. When the file changes, the preview refreshes.
-
-- [Review an artifact](/docs/review/) covers selections, comments and revisions.
-- [Work with threads](/docs/threads/) explains what the agent can read.
-- [Keep the HTML portable](/docs/portability/) so someone else can open it outside Scena.
-
-## Choose where the review lives
-
-| You want to | Start here |
-| --- | --- |
-| Work on your machine | [Local reviews](/docs/local/) |
-| Invite a guest while the review is running | [Sharing](/docs/sharing/) |
-| Keep the review online when you close your laptop | [Self-hosting](/docs/self-hosting/) |
-| Update a published artifact at the same URL | [Publishing](/docs/publishing/) |
+- [Share a link](/docs/sharing/) while your computer is online.
+- [Publish to a team server](/docs/publishing/) to keep the review available after you close your laptop.
 
 Scena is experimental. Check the [changelog](/changelog/) before updating.

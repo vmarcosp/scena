@@ -5,7 +5,7 @@ import { diagram } from "./maps.ts";
 
 const repo = "https://github.com/vmarcosp/scena";
 const sources = import.meta.glob<string>(
-  ["./pages/*.md", "../docs/{architecture,misc,product}/*.md", "../CHANGELOG.md"],
+  ["./pages/*.md", "../docs/{misc,product}/*.md", "../CHANGELOG.md"],
   { eager: true, query: "?raw", import: "default" },
 );
 export const stripped = (s: string) =>
@@ -33,12 +33,10 @@ const groups: Record<string, string[]> = {
     "configuration",
     "troubleshooting",
     "architecture",
-    "development",
     "changelog",
   ],
 };
 const imported: Record<string, [string, string]> = {
-  install: ["docs/misc/howto-install.md", "Installation"],
   review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
   "self-hosting": ["docs/misc/howto-hosted-review.md", "Self-hosting"],
@@ -46,8 +44,6 @@ const imported: Record<string, [string, string]> = {
     "docs/misc/howto-authenticated-hosting.md",
     "Authenticated hosting",
   ],
-  architecture: ["docs/architecture/readme.md", "Architecture"],
-  development: ["docs/misc/howto-develop-and-test.md", "Development"],
   changelog: ["CHANGELOG.md", "Changelog"],
 };
 const route = (slug: string) =>
@@ -96,23 +92,15 @@ function content(slug: string, group: string): Page {
       "## Use the artifact",
       "<!-- toolbar -->\n\n## Use the artifact",
     );
-  if (slug === "install")
-    md = md
-      .replace(
-        "The [README](../../README.md#install) shows how to install Scena with or without\nthe agent skill.",
-        "Choose the command for the tool you want to install.",
-      )
-      .replace(
-        "## Supported systems",
-        "## CLI and skill\n\n```sh\ncurl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash -s -- --with-skill\n```\n\n## CLI only\n\n```sh\ncurl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash\n```\n\nRun `scena --version` to check the installation. Add `~/.local/bin` to your PATH if your shell cannot find Scena. [Open your first review](/docs/quickstart/).\n\n## Supported systems",
-      );
   md = md
     .replace(/^# .+/, "# " + title)
     .replace(/\]\(([^)]+)\)/g, (original, link: string) => {
       if (/^(?:[a-z]+:|#|\/)/i.test(link)) return original;
       const [rel, hash] = link.split("#");
       const path = normalize(join(dirname(file), rel));
-      const found = Object.keys(imported).find((k) => imported[k][0] === path);
+      const found = path === "docs/misc/howto-install.md"
+        ? "install"
+        : Object.keys(imported).find((k) => imported[k][0] === path);
       const internal =
         path === "docs/misc/howto-local-review.md"
           ? "local"

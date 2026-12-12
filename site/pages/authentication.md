@@ -18,19 +18,11 @@ On Tailscale, reachability gives read access to the exposed review. The private 
 
 On a [trusted-network instance](/docs/self-hosting/), anyone who can reach the server can read, publish, comment, resolve threads, and download HTML. Keep the server on a private network.
 
-Scena v0.3.0 supports only trusted-network hosting. For Google sign-in or organization SSO, build the CLI and server from the same source revision. Follow the [authenticated hosting guide](/docs/authenticated-hosting/).
-
 ## Google and single sign-on
 
-The authenticated deployment runs Scena behind Caddy. It uses two HTTPS origins, a dedicated SQLite volume, and an OpenID Connect provider. Google uses a provider preset. You can also configure your organization's OIDC issuer.
+For Google or another OpenID Connect provider, follow the [authenticated hosting guide](/docs/authenticated-hosting/). Use matching CLI and server versions.
 
 <!-- hosted -->
-
-### Configure the provider
-
-Use the [deployment guide](/docs/authenticated-hosting/) with a matching CLI and server. Choose the Google or OIDC configuration in `deploy/authenticated/`. Store the client secret in a private mounted file.
-
-Register the exact callback on the application host. For example, with the Google preset and an app at `reviews.example.org`, use `https://reviews.example.org/auth/callback/google`. For another provider, replace `google` with the configured provider ID.
 
 ### Sign in and publish
 

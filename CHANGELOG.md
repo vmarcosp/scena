@@ -14,7 +14,7 @@ Run `scena update` to upgrade the binary. Reopen active reviews after the servic
 ## v0.3.0
 
 - Run `scena threads list REVIEW_ID --json` to read every comment and reply in a local or hosted review. The list includes resolved threads and comments posted without **Send to agent**.
-- Run `npx skills add vmarcosp/scena` to install the public Scena skill on its own. The QA and release skills stay in the repository for maintainers.
+- Run `npx skills add vmarcosp/scena` to install the public Scena skill on its own.
 
 Run `scena update` to upgrade the binary. Reopen any active reviews after the server restarts.
 

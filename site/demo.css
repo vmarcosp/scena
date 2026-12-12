@@ -444,12 +444,6 @@
   .stage[data-kind="river"] .level {
     bottom: 61px;
   }
-  .stage[data-kind="river"] .art > img {
-    object-position: 57% center;
-  }
-  .stage[data-kind="river"] .water {
-    left: calc((100% - 281.12cqw) * 0.57);
-  }
   .stage .cursor {
     display: none;
   }
@@ -527,6 +521,10 @@
   }
 }
 @media (max-width: 520px) {
+  .stage[data-kind="river"] .pin {
+    left: 5%;
+    top: 52%;
+  }
   .stage[data-kind="river"] .comment {
     bottom: 60px;
   }
@@ -947,4 +945,212 @@
 }
 .note a {
   text-decoration: underline;
+}
+
+/* Northline service memo */
+#demo [data-kind="proposal"] {
+  aspect-ratio: 1.96;
+  background: #fcf5e6;
+}
+.proposal {
+  color: #172f45;
+  font: 400 2cqw/1.42 Georgia, serif;
+}
+.proposal img {
+  position: absolute;
+  width: 51%;
+  height: auto;
+  top: 1.4cqw;
+  right: 0;
+}
+.memo {
+  position: relative;
+  width: 48%;
+  padding: 4.4cqw 0 0 5.5cqw;
+}
+.imprint, .memo h4, .schedule fieldset, .buffer {
+  font: 700 1.1cqw/1.3 "DM Sans", sans-serif;
+}
+.imprint {
+  display: flex;
+  align-items: center;
+  gap: .6cqw;
+  font-size: 1.45cqw;
+  letter-spacing: -.04em;
+}
+.imprint svg {
+  width: 2.5cqw;
+  color: #bc4023;
+}
+.imprint span, .memo h4 {
+  font-size: 1.04cqw;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.imprint span {
+  margin-left: auto;
+}
+.memo h3 {
+  font: 470 6.4cqw/1.05 Fraunces, Georgia, serif;
+  letter-spacing: -.055em;
+  margin: 3.6cqw 0 1.6cqw;
+}
+.memo em { color: #b53c21; }
+.memo p { font: inherit; color: inherit; margin: 0; }
+.recommendation {
+  margin-top: 2.4cqw;
+  padding-top: 1.6cqw;
+  border-top: 1px solid #172f4577;
+}
+.memo h4 { margin: 0 0 .7cqw; color: #994125; }
+.memo .original {
+  position: relative;
+  width: fit-content;
+  max-width: calc(100% - 28px);
+}
+.memo mark { color: inherit; background: none; }
+[data-step="2"] .memo mark {
+  background: #ffdc99;
+  box-shadow: 0 0 0 .22em #ffdc99;
+}
+.schedule, .buffer span { display: none; }
+.stage:is([data-step="3"],[data-step="4"]) .schedule { display: block; }
+.stage:is([data-step="3"],[data-step="4"]) .original { display: none; }
+.schedule fieldset {
+  padding: 0;
+  border: 0;
+  margin: 1.2cqw 0 0;
+  display: flex;
+  gap: .6cqw;
+  font-size: max(12px, 1.34cqw);
+}
+.schedule legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.schedule label {
+  position: relative;
+  cursor: pointer;
+  border: 1px solid #172f4577;
+  border-radius: 5px;
+  padding: .55em .9em;
+}
+.schedule input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.schedule label:has(:checked) { background: #172f45; color: #fcf5e6; }
+.schedule label:focus-within { outline: 2px solid #bc4023; outline-offset: 2px; }
+.buffer {
+  margin-top: .8cqw;
+  font-size: max(12px, 1.28cqw);
+}
+.schedule:has(label:first-of-type :checked) .buffer span:first-child,
+.schedule:has(label:nth-of-type(2) :checked) .buffer span:nth-child(2),
+.schedule:has(label:last-of-type :checked) .buffer span:last-child { display: block; }
+.buffer span:first-child { color: #a42f1d; }
+
+#demo [data-kind="proposal"] .pin {
+  top: -16px;
+  left: calc(100% - 4px);
+  font-family: "DM Sans", sans-serif;
+}
+#demo [data-kind="proposal"] :is(.comment, .reply, .publish, .exchange, .draft) {
+  top: auto;
+  bottom: max(66px, 6.7cqw);
+  right: 5%;
+  width: 30%;
+  font-size: clamp(13px, 1.55cqw, 16px);
+}
+#demo [data-kind="proposal"] .cursor {
+  display: block;
+  top: 35cqw;
+  left: 17cqw;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .playing[data-step="3"] .schedule {
+    animation: show .4s 1.55s backwards;
+  }
+}
+@media (max-width: 1000px) {
+  #demo [data-kind="proposal"] { aspect-ratio: 1.8; }
+  #demo [data-kind="proposal"] :is(.comment, .reply, .publish, .exchange, .draft) {
+    width: 36%;
+    right: 3%;
+  }
+  .imprint span, .memo h4 { font-size: 1.3cqw; }
+}
+@media (max-width: 780px) {
+  #demo [data-kind="proposal"] {
+    height: calc(73vw + 265px);
+    aspect-ratio: auto;
+  }
+  .proposal { font-size: clamp(16px, 3.3cqw, 20px); }
+  .proposal img { width: 53%; top: 11.5cqw; }
+  .memo { width: 94%; padding: 6cqw 0 0 6cqw; }
+  .imprint { font-size: max(13px, 2.8cqw); }
+  .imprint svg { width: 5cqw; }
+  .imprint span, .memo h4 { font-size: max(9px, 1.8cqw); }
+  .memo h3 {
+    width: 45cqw;
+    font-size: 9.2cqw;
+    margin: 8cqw 0 15cqw;
+    line-height: 1;
+  }
+  .memo h3 em { display: block; }
+  #demo [data-kind="proposal"][data-step="2"] .comment {
+    top: max(316px, 83cqw);
+    bottom: auto;
+    max-height: calc(100% - max(316px, 83cqw) - 65px);
+  }
+  .recommendation { margin-top: 3cqw; padding-top: 2.5cqw; }
+  .memo h4 { margin-bottom: 1.5cqw; }
+  .schedule fieldset { margin: 2cqw 0; }
+  #demo [data-kind="proposal"] .cursor { display: none; }
+  #demo [data-kind="proposal"] :is(.comment, .reply, .publish, .exchange, .draft) {
+    width: 75%;
+    right: 6%;
+    bottom: 65px;
+    padding: 13px;
+  }
+}
+@media (max-width: 520px) {
+  #formats button { padding-inline: 6px; }
+  #demo [data-kind="proposal"] { height: max(558px, 72vw + 244px); }
+  .schedule label { padding-inline: .7em; }
+  #demo [data-kind="proposal"] :is(.comment, .reply, .publish, .exchange, .draft) {
+    width: 85%;
+    bottom: 60px;
+  }
+}
+
+/* Leave room for the review thread below the artifact controls. */
+@media (max-width: 1100px) {
+  #demo .stage:is([data-kind="diagram"], [data-kind="essay"]) {
+    aspect-ratio: auto;
+    min-height: calc(30vw + 280px);
+  }
+  #demo .stage[data-kind="diagram"] .pin { top: 15cqw; }
+  #demo .stage[data-kind="essay"] .pin { top: 19cqw; }
+}
+@media (max-width: 780px) {
+  #demo .stage:is([data-kind="diagram"], [data-kind="essay"]) {
+    min-height: calc(40vw + 330px);
+  }
+  #demo .stage[data-kind="diagram"] .pin { top: 22cqw; }
+  #demo .stage[data-kind="essay"] .pin { top: 26cqw; }
+  #demo .bar button, #steps button, #play, #replay { min-height: 34px; }
+  #demo textarea { font-size: 16px; }
+}
+@media (max-width: 520px) {
+  #demo .stage:is([data-kind="diagram"], [data-kind="essay"]) {
+    min-height: 585px;
+  }
+  #demo .stage[data-kind="diagram"] .pin { top: 114px; }
+  #demo .stage[data-kind="essay"] .pin { top: 148px; }
 }

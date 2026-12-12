@@ -1,78 +1,96 @@
 import { copyText } from "./clipboard.ts";
 import { $, all, icon } from "./shared.ts";
-import { install, stories as content } from "./content.ts";
+import { install, type stories as content } from "./content.ts";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-// Draw a woven band once. Each strand interpolates between two curved edges.
-all<HTMLCanvasElement>("canvas").forEach((el, side) => {
+// Paint each side of the twist once. The two layers share a pivot so CSS
+// can flex the fold without rasterizing hundreds of curves on every frame.
+const last = $(".last");
+all(".silk .ribbon").forEach((ribbon, side) => {
   const mobile = innerWidth <= 780;
-  el.width = mobile ? 320 : 900;
-  el.height = mobile ? 640 : 1240;
-  const c = el.getContext("2d");
-  if (!c) return;
-  c.scale(el.width / 400, el.height / 620);
-  if (side) {
-    c.translate(400, 0);
-    c.scale(-1, 1);
-  }
-  // Opposing cubic edges share their tangents across each fold.
-  const bands = side
+  const [left, right] = side
     ? [
         [
-          [
-            -90, 32, 120, 70, 268, 120, 187, 224, 106, 328, -10, 275, -15, 403,
-            -20, 531, 215, 613, 456, 571,
-          ],
-          [
-            -90, 162, 30, 151, 125, 151, 187, 224, 249, 297, 353, 295, 320, 423,
-            287, 551, 410, 559, 456, 571,
-          ],
+          -90, 32, 120, 70, 268, 120, 187, 224, 106, 328, -10, 275, -15, 403,
+          -20, 531, 215, 613, 456, 571,
+        ],
+        [
+          -90, 162, 30, 151, 125, 151, 187, 224, 249, 297, 353, 295, 320, 423,
+          287, 551, 410, 559, 456, 571,
         ],
       ]
     : [
         [
-          [
-            -85, 110, 63, 75, 267, 135, 187, 231, 107, 327, -33, 268, -40, 393,
-            -47, 518, 172, 633, 464, 564,
-          ],
-          [
-            -85, 259, 45, 198, 112, 150, 187, 231, 262, 312, 359, 332, 299, 452,
-            239, 572, 374, 601, 464, 564,
-          ],
+          -85, 110, 63, 75, 267, 135, 187, 231, 107, 327, -33, 268, -40, 393,
+          -47, 518, 172, 633, 464, 564,
+        ],
+        [
+          -85, 259, 45, 198, 112, 150, 187, 231, 262, 312, 359, 332, 299, 452,
+          239, 572, 374, 601, 464, 564,
         ],
       ];
-  const [a, b] = bands[0];
-  const strand = (t: number) => {
-    const p = a.map((x, i) => x + (b[i] - x) * t);
-    c.moveTo(p[0], p[1]);
-    for (let i = 2; i < p.length; i += 6)
-      c.bezierCurveTo(p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]);
-  };
-  const g = c.createLinearGradient(20, 80, 120, 555);
-  [
-    "#efa55a",
-    "#ffce8c",
-    "#c45124",
-    "#7e271a",
-    "#da5725",
-    "#ffa95c",
-    "#e1682c",
-    "#94361c",
-    "#ffac5a",
-  ].forEach((v, i) => g.addColorStop(i / 8, v));
-  c.beginPath();
-  strand(0);
-  for (let i = b.length - 4; i > 0; i -= 6)
-    c.bezierCurveTo(b[i], b[i + 1], b[i - 2], b[i - 1], b[i - 4], b[i - 3]);
-  c.closePath();
-  c.fillStyle = g;
-  c.fill();
-  const count = mobile ? 88 : 190;
-  for (let j = 0; j <= count; j++) {
+  const copy = document.createElement("canvas");
+  copy.width = mobile ? 320 : 900;
+  copy.height = mobile ? 640 : 1240;
+  last.append(copy);
+  const pivot = left[7];
+  for (const lower of [false, true]) {
+    const a = lower ? left.slice(6) : left.slice(0, 8);
+    const b = lower ? right.slice(6) : right.slice(0, 8);
+    // Include the overhang beyond the viewport so flexing never exposes
+    // the vertical edge of the bitmap. Crop the empty half of the top.
+    const y = lower ? pivot : 0;
+    const height = lower ? 620 - pivot : 260;
+    const el = document.createElement("canvas");
+    const width = lower ? 472 : 312;
+    const x = side ? 472 - width : -72;
+    const joint = (side ? 400 - left[6] : left[6]) - x;
+    el.width = Math.ceil(width * copy.width / 400);
+    el.height = Math.ceil(height * copy.height / 620);
+    el.style.width = width / 4 + "%";
+    el.style.left = x / 4 + "%";
+    el.style.height = height / 620 * 100 + "%";
+    el.style.top = y / 620 * 100 + "%";
+    el.style.transformOrigin = `${joint / width * 100}% ${(pivot - y) / height * 100}%`;
+    ribbon.append(el);
+    const c = el.getContext("2d");
+    if (!c) continue;
+    c.scale(el.width / width, el.height / height);
+    c.translate((side ? 400 : 0) - x, -y);
+    if (side) c.scale(-1, 1);
+    const strand = (t: number) => {
+      const p = a.map((x, i) => x + (b[i] - x) * t);
+      c.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 6)
+        c.bezierCurveTo(p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]);
+    };
+    const g = c.createLinearGradient(20, 80, 120, 555);
+    [
+      "#efa55a",
+      "#ffce8c",
+      "#c45124",
+      "#7e271a",
+      "#da5725",
+      "#ffa95c",
+      "#e1682c",
+      "#94361c",
+      "#ffac5a",
+    ].forEach((v, i) => g.addColorStop(i / 8, v));
     c.beginPath();
-    strand(j / count);
-    c.lineWidth = j % 6 === 0 ? 0.88 : 0.46;
-    c.strokeStyle = j % 2 ? "#fff4c88c" : "#51190a6b";
-    c.stroke();
+    strand(0);
+    for (let i = b.length - 4; i > 0; i -= 6)
+      c.bezierCurveTo(b[i], b[i + 1], b[i - 2], b[i - 1], b[i - 4], b[i - 3]);
+    c.closePath();
+    c.fillStyle = g;
+    c.fill();
+    const count = mobile ? 88 : 190;
+    for (let j = 0; j <= count; j++) {
+      c.beginPath();
+      strand(j / count);
+      c.lineWidth = j % 6 === 0 ? 0.88 : 0.46;
+      c.strokeStyle = j % 2 ? "#fff4c88c" : "#51190a6b";
+      c.stroke();
+    }
+    copy.getContext("2d")?.drawImage(el, x / 400 * copy.width, y / 620 * copy.height);
   }
 });
 const demo = $("#demo"),
@@ -110,25 +128,18 @@ const mark = buttons(
   ["Prompt", "Create", "Review", "Refine", "Publish"],
   (i) => scene(i, false),
 );
-const { diagram, essay } = content;
-const stories = [
-  {
-    title: "The River Returns",
-    prompt: $(".prompt p").textContent.trim(),
-    comment: $(".comment p").textContent,
-    instruction: $(".exchange span").textContent,
-    reply: $(".reply").lastChild!.textContent,
-    followup: $(".publish").lastChild!.textContent,
-  },
-  diagram,
-  essay,
-];
+const { proposal, diagram, essay, river }: typeof content = JSON.parse(stage.dataset.stories!);
+const stories = [proposal, diagram, essay, river];
 let current = 0;
 const custom = stories.map(() => ({ draft: "", messages: [] as string[] }));
 const draft = $<HTMLFormElement>(".draft"),
   field = $<HTMLTextAreaElement>(".draft textarea");
-const types = ["river", "diagram", "essay"];
+const types = ["proposal", "diagram", "essay", "river"];
+const pin = $(".pin");
+const passage = $(".original");
+passage.append(pin);
 function selectArtifact(index: number) {
+  (index === 0 ? passage : stage).append(pin);
   current = index;
   const story = stories[index];
   stage.dataset.kind = types[index];
@@ -145,14 +156,15 @@ function selectArtifact(index: number) {
   $("#fold").setAttribute("aria-expanded", "true");
   $("#fold").setAttribute("aria-label", "Collapse toolbar");
   $(".margin").classList.remove("folded");
-  scene(index === 0 ? 2 : 3, false);
-  stage.classList.toggle("trying", index !== 0);
+  const interactive = index === 1 || index === 2;
+  scene(interactive ? 3 : 2, false);
+  stage.classList.toggle("trying", interactive);
   started = false;
   play.setAttribute("aria-label", "Play demo from start");
 }
 const format = buttons(
   "#formats",
-  ["Illustration", "Diagram", "Essay"],
+  ["Proposal", "Diagram", "Essay", "River"],
   selectArtifact,
 );
 const text = all(".essay p");
@@ -225,6 +237,7 @@ function refreshStory(n: number) {
   $(".personal").hidden = !messages.length;
   $(".personal span").textContent = messages.join("\n\n");
   const revised = n >= 3;
+  if (!revised) $<HTMLInputElement>(".schedule input[checked]").checked = true;
   edit(revised);
   route(revised);
 }
@@ -252,9 +265,10 @@ $("#annotate").onclick = () => {
   scene(2, false);
   stage.classList.add("drafting");
   $(".draft strong").firstChild!.textContent = [
-    "Footbridge",
+    "Friday pilot",
     "Edge cache",
     "Selected passage",
+    "Footbridge",
   ][current];
   $("#threads").setAttribute("aria-expanded", "false");
   draft.hidden = false;
@@ -334,7 +348,7 @@ function scene(n: number, go: boolean) {
   $(".bar small").textContent = n === 4 ? "Hosted" : "Local";
   play.innerHTML = icon(go ? "pause" : "play");
   play.setAttribute("aria-label", go ? "Pause" : "Play");
-  if (current === 0 && n === 3 && go && !reduce.matches) {
+  if (current === 3 && n === 3 && go && !reduce.matches) {
     const begin = performance.now() + 1650;
     function rise(now: number) {
       if (!running || step !== 3) return;
@@ -367,26 +381,10 @@ $("#review").onclick = () => {
 };
 play.onclick = () =>
   !started ? start() : scene(!running && step === 4 ? 0 : step, !running);
+$(".schedule").onchange = () => explore();
 $("#send").onclick = () => scene(3, true);
 function water(value: number, root = stage) {
-  const f = value / 100;
-  $<SVGPathElement>(".water path", root).setAttribute(
-    "d",
-    "M632 256Q" +
-      (460 - 135 * f) +
-      " 277 650 292C" +
-      (1000 + 75 * f) +
-      " 320 " +
-      (414 - 245 * f) +
-      " 302 " +
-      (209 - 320 * f) +
-      " 430H" +
-      (773 + 317 * f) +
-      "Q" +
-      (1140 + 200 * f) +
-      " 272 680 273Q619 271 700 252Z",
-  );
-  $<SVGSVGElement>(".water", root).style.opacity = String(0.36 + f * 0.64);
+  $(".water", root).style.transform = `scaleX(${0.64 + value * 0.008})`;
   $("output", root).textContent = (value * 0.04).toFixed(1) + " m";
 }
 water(45);
@@ -406,7 +404,10 @@ document.addEventListener("visibilitychange", () => {
 });
 // Reuse the actual demo markup while keeping the gallery independent of playback.
 const gallery = $(".gallery");
-const samples = all("#demo .art").map((art) => {
+const artifacts = all("#demo .art");
+const galleryOrder = [3, 1, 2];
+const samples = galleryOrder.map((index) => {
+  const art = artifacts[index];
   const copy = art.cloneNode(true) as HTMLElement;
   copy.removeAttribute("inert");
   copy.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
@@ -431,14 +432,14 @@ all<HTMLButtonElement>(".revision button", samples[2]).forEach(
 );
 let selected = 0;
 function showSample(i: number) {
-  selected = i;
-  gallery.dataset.kind = types[i];
+  selected = galleryOrder[i];
+  gallery.dataset.kind = types[selected];
   samples[i].hidden = false;
   gallery.replaceChildren(samples[i]);
 }
 buttons(
   "#works",
-  all("#formats button").map((b) => b.textContent),
+  ["Illustration", "Diagram", "Essay"],
   showSample,
 );
 showSample(0);
@@ -462,6 +463,21 @@ $("#copy").onclick = async () => {
   }
 };
 if (!reduce.matches) {
+  // Wait for enough of the section to enter before starting its sequence.
+  // Reset only after it leaves so small scroll reversals don't restart it.
+  const entrances = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.intersectionRatio >= 0.18) entry.target.classList.add("onstage");
+        else if (!entry.isIntersecting) entry.target.classList.remove("onstage");
+      }
+    },
+    { threshold: [0, 0.18] },
+  );
+  all(
+    ".flow,.tasteList,.specimen,.gallery,.thread,.stack,.network,.last,.command,#faq",
+  ).forEach((el) => entrances.observe(el));
+
   const auto = new IntersectionObserver(
     ([entry]) => {
       if (
@@ -478,22 +494,14 @@ if (!reduce.matches) {
     { threshold: [0, 0.94] },
   );
   auto.observe(demo);
-  addEventListener(
-    "scroll",
-    () => {
-      if (scrollY < 1100)
-        $(".silk").style.setProperty("--float", scrollY * 0.19 + "px");
-    },
-    { passive: true },
-  );
+  if (!CSS.supports("animation-timeline: scroll()")) {
+    const silk = $(".silk");
+    addEventListener("scroll", () => {
+      if (scrollY < 1100) silk.style.translate = "0 " + scrollY * 0.38 + "px";
+    }, { passive: true });
+  }
 }
 
-const last = $(".last");
-all<HTMLCanvasElement>(".silk canvas").forEach((source) => {
-  const copy = source.cloneNode() as HTMLCanvasElement;
-  copy.getContext("2d")?.drawImage(source, 0, 0);
-  last.append(copy);
-});
 if (matchMedia("(pointer:fine)").matches && !reduce.matches) {
   $(".hero").addEventListener("pointermove", (event) => {
     const x = event.clientX / innerWidth - 0.5;
@@ -596,7 +604,7 @@ if (matchMedia("(pointer:fine)").matches) {
   document.addEventListener("pointerleave", fade);
 }
 
-const example = ["river", "diagram", "essay"].indexOf(
+const example = types.indexOf(
   new URLSearchParams(location.search).get("example") ?? "",
 );
 if (example !== -1) {

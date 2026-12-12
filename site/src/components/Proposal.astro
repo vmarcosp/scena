@@ -1,0 +1,32 @@
+<div class="art proposal">
+  <img src="/assets/night-line.svg" width="610" height="440"
+    alt="A night train crosses a viaduct under a crescent moon." />
+  <div class="memo">
+    <div class="imprint">
+      <svg viewBox="0 0 36 22" aria-hidden="true" fill="currentColor">
+        <path d="M0 20 12 2h6L6 20zm10 0L22 2h6L16 20zm10 0L32 2h4L24 20z"/>
+      </svg>
+      Northline <span>Service proposal &nbsp; / &nbsp; 07</span>
+    </div>
+    <h3>One more <em>train</em></h3>
+    <p>The last train leaves Central at 10:40 pm. The hospital shift ends at 11 pm.</p>
+    <div class="recommendation">
+      <h4>Friday pilot</h4>
+      <p class="original"><mark>Add a train after the shift.</mark></p>
+      <div class="schedule">
+        <p>Riders reach Central at 11:20 pm. Run the <b>11:30 pm</b> train.</p>
+        <fieldset>
+          <legend>Compare Friday departures</legend>
+          {["11:15 pm", "11:30 pm", "11:45 pm"].map((time, i) => (
+            <label><input type="radio" name="departure" checked={i === 1} />{time}</label>
+          ))}
+        </fieldset>
+        <div class="buffer" aria-live="polite">
+          <span>5 minutes too early</span>
+          <span>10 minutes to board</span>
+          <span>25 minutes to board</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
