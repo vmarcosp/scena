@@ -51,6 +51,10 @@ the caller has no visibility. An authenticated person with a review link can
 submit an access request without receiving protected metadata. Use the same
 action rules for browser and CLI paths.
 
+While a requester awaits access, the client may poll a requester-only status
+endpoint for that person's request. Return only the request status. On
+approval, fetch the review again under the normal Viewer rule.
+
 | Surface | Minimum permission and evidence |
 | --- | --- |
 | Review list, counts and lookups | Show only authorized artifacts. Omit inaccessible rows and their counts, including indirect thread lookups. |
@@ -69,6 +73,8 @@ Test each rule with a second organization and a principal that lacks the
 permission. Test direct grants that raise an organization role, delegated
 managers without Editor, read-only agents, last-owner protection, concurrent
 invitation redemption, and revocation while sessions and streams are active.
+Test both outcomes of grant removal. Inherited access keeps the authorized
+view with the reduced capabilities. Loss of Viewer clears protected state.
 Use the current hosted router as the initial inventory. Add new endpoints
 to the matrix before merging the PR that introduces them.
 

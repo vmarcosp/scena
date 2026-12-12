@@ -117,8 +117,10 @@ The sign-in screen lists configured providers. A single provider uses one
 button. The compact header follows the system theme. The review toolbar opens
 **Manage access**, with **People** and **Requests** styled like the Inbox
 filters. On mobile, **Add people** uses the Inbox drawer and expansion control.
-Approved requests return the reviewer to the original review. Removal clears
-the protected preview and conversation from the open page.
+Approved requests return the reviewer to the original review. Removing a
+direct grant can leave access through the organization. Apply the remaining
+role to the open page. Clear the protected preview and conversation when
+effective Viewer access ends.
 
 Public publishing pins an approved revision under a separate link. An editor
 can continue revising internally while that link serves the approved bytes.
