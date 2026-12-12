@@ -36,8 +36,8 @@ uses 17px body text with a line height of 1.45 and 16px controls at
 weight 600.
 
 Embed both WOFF2 files as base64 data URLs in inline `@font-face`
-rules with `font-weight: 100 900` and `font-display: swap`, as in the
-example. Include the [Fraunces](../assets/taste/fraunces-ofl.txt) and
+rules with `font-display: swap`. Set `font-weight: 100 900` for Fraunces
+and `font-weight: 400 700` for Instrument Sans. Include the [Fraunces](../assets/taste/fraunces-ofl.txt) and
 [Instrument Sans](../assets/taste/instrument-sans-ofl.txt) licenses in
 HTML comments alongside the fonts.
 

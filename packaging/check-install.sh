@@ -99,9 +99,7 @@ SCENA_REF="$SCENA_TEST_TAG" install_scena --with-skill
 test ! -e "$SCENA_SKILLS_DIR/scena/obsolete"
 test -f "$SCENA_SKILLS_DIR/other/keep"
 skill="$SCENA_SKILLS_DIR/scena"
-cmp .agents/skills/scena/SKILL.md "$skill/SKILL.md"
-cmp .agents/skills/scena/assets/document/index.html "$skill/assets/document/index.html"
-cmp .agents/skills/scena/assets/interactive/index.html "$skill/assets/interactive/index.html"
+diff -r .agents/skills/scena "$skill"
 
 cp tests/fixtures/proposal.html "$work/proposal.html"
 "$SCENA_BIN_DIR/scena" open "$work/proposal.html" --no-browser > "$work/open"
