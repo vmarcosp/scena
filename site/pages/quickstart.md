@@ -19,12 +19,17 @@ scena start
 | --- | --- | --- |
 | This computer | Your computer and Scena | You |
 | LAN or VPN link | Your computer and Scena | Devices that can reach the link. A separate write link permits comments. |
+| [Temporary guest](/docs/sharing/) | Your computer and a Quick Tunnel | An invited guest until the invite expires or you revoke it. Ask your agent or use `scena share`. |
 | [Private-IP server](/docs/self-hosting/) | The Scena server and its volume | Anyone who can connect has full access. |
 | [Authenticated server](/docs/deploy/) | The Scena server and its volume | Users who sign in and have access. The proxy can run on a private or public network. |
 
 Choose **New server** to set up hosting or **Existing server** to use an app
 URL you already have. If you configure sign-in on a new server, finish the
 administrator bootstrap and then run `scena start --remote APP_URL`.
+
+For a link to one review, choose **Tailscale** or **Private LAN or VPN**.
+Keep author links private. To host a catalog, Compose can start the server.
+Portainer and Fly.io generate files for you to deploy on those platforms.
 
 ## Leave a comment
 

@@ -38,3 +38,4 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 url = "2"
 openidconnect = { version = "4.1.0", default-features = false }
 ratatui = "0.30.2"
+nix = { version = "0.31.4", features = ["net"] }

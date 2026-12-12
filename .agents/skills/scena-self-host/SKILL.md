@@ -84,10 +84,20 @@ From the client network run `scena hosted doctor --public-url "https://$APP_HOST
 Report failed checks with their suggested fixes. Check DNS, TLS, and Host
 routing when the container is healthy but the remote checks fail.
 
-For an unassigned administrator, have the operator sign in, run
-`docker compose exec scena scena hosted bootstrap --data-dir /data` in
-their own terminal and submit the code at the app's `/auth/bootstrap`.
-Never issue a new code on an initialized instance.
+For an unassigned administrator on Compose, issue the code only after the
+operator signs in. In the project directory, send it straight to an
+operator-only file. Never echo it or include it in tool output.
+
+```sh
+umask 077
+code_file=$(mktemp)
+docker compose exec -T scena scena hosted bootstrap --data-dir /data > "$code_file"
+printf '%s\n' "$code_file"
+```
+
+Tell the operator where to read the code privately and enter it at
+`/auth/bootstrap`. Delete the temporary file after use. Skip this step
+if an administrator already exists.
 
 Set `SCENA_REMOTE` to the app URL. Use `scena auth login` and
 `scena auth status`. For a new organization only, run

@@ -22,7 +22,8 @@ stable IPv4 address. It serves HTTP without DNS, TLS, or a sign-in provider.
 ## Run the wizard
 
 On the server, run `scena hosted setup` and choose Private network. Pick
-the server address and review both URLs. Press `E` to change ports, the
+the server address with the arrow keys or type it. Review both URLs.
+Run `scena hosted interfaces --json` to list addresses from a script. Press `E` to change ports, the
 output directory, or whether Scena saves the files or starts the server.
 Confirm that everyone who can connect can have full access.
 Keep the generated directory. Its Compose project owns the SQLite volume.

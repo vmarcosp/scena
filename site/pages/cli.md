@@ -10,6 +10,10 @@ Omit the path to use the built-in sample. For `scena start [PATH] --headless
 or `--remote URL`. Add `--write` for an author link or
 `--organization ID` for an authenticated server.
 
+Run `scena hosted interfaces --json` to list this machine's active private
+IPv4 addresses and interface names. A listed address does not guarantee
+another device can reach it.
+
 ## Local commands
 
 | Command | Purpose |

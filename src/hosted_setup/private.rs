@@ -4,7 +4,7 @@ use std::net::{Ipv4Addr, TcpListener, UdpSocket};
 const TEMPLATE: &str = include_str!("../../deploy/private/compose.yaml");
 const WARNING: &str = "HTTP without login. Anyone who can connect has full access to all reviews. Never forward these ports to the internet.";
 
-pub(crate) fn suggest_ip() -> Ipv4Addr {
+fn default_route() -> Ipv4Addr {
     // Ask the kernel for the default route's source without sending a packet.
     let route = || -> io::Result<IpAddr> {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
@@ -15,6 +15,65 @@ pub(crate) fn suggest_ip() -> Ipv4Addr {
         Ok(IpAddr::V4(ip)) if crate::tailnet::private_address(ip) => ip,
         _ => Ipv4Addr::LOCALHOST,
     }
+}
+
+#[derive(Serialize)]
+pub(crate) struct Interface {
+    pub name: String,
+    pub ip: Ipv4Addr,
+}
+
+pub(crate) fn interfaces() -> Result<Vec<Interface>> {
+    use nix::{ifaddrs::getifaddrs, net::if_::InterfaceFlags};
+    let preferred = default_route();
+    let mut options = Vec::new();
+    for addr in getifaddrs().context("listing network interfaces")? {
+        if !addr.flags.contains(InterfaceFlags::IFF_UP) {
+            continue;
+        }
+        let Some(ip) = addr
+            .address
+            .and_then(|a| a.as_sockaddr_in().map(|v| v.ip()))
+        else {
+            continue;
+        };
+        let name = addr.interface_name;
+        if !crate::tailnet::private_address(ip)
+            || ["docker", "veth", "br-", "virbr"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+        {
+            continue;
+        }
+        options.push(Interface {
+            name: crate::terminal::visible(&name),
+            ip,
+        });
+    }
+    options.sort_by_key(|a| (a.ip.is_loopback(), a.ip != preferred, a.ip));
+    options.dedup_by_key(|a| a.ip);
+    Ok(options)
+}
+
+pub(crate) fn list_interfaces(json: bool) -> Result<()> {
+    let choices = interfaces()?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&choices)?);
+    } else {
+        for item in choices {
+            println!(
+                "{}  {}{}",
+                item.ip,
+                item.name,
+                if item.ip.is_loopback() {
+                    " (this computer only)"
+                } else {
+                    ""
+                }
+            );
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn validate(ip: Ipv4Addr, app: u16, preview: u16) -> Result<()> {

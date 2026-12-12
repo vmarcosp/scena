@@ -308,6 +308,7 @@ struct Wizard {
     mode_given: bool,
     private: bool,
     edit_private_details: bool,
+    interfaces: Vec<private::Interface>,
     step: Step,
     choice: usize,
     editor: Editor,
@@ -362,6 +363,7 @@ impl Wizard {
             mode_given: private || authenticated,
             private: !authenticated,
             edit_private_details: false,
+            interfaces: private::interfaces().unwrap_or_default(),
             step: Step::Mode,
             choice: 0,
             editor: Editor::new(String::new()),
@@ -377,7 +379,11 @@ impl Wizard {
 
     fn start_mode(&mut self) {
         if self.private {
-            self.args.private_ip.get_or_insert_with(private::suggest_ip);
+            self.args.private_ip.get_or_insert(
+                self.interfaces
+                    .first()
+                    .map_or(std::net::Ipv4Addr::LOCALHOST, |item| item.ip),
+            );
             self.args.app_port.get_or_insert(APP_PORT);
             self.args.preview_port.get_or_insert(PREVIEW_PORT);
             self.args
@@ -455,7 +461,7 @@ impl Wizard {
             PrivateIp => self
                 .args
                 .private_ip
-                .unwrap_or_else(private::suggest_ip)
+                .unwrap_or(std::net::Ipv4Addr::LOCALHOST)
                 .to_string(),
             AppPort => self.args.app_port.unwrap_or(APP_PORT).to_string(),
             PreviewPort => self.args.preview_port.unwrap_or(PREVIEW_PORT).to_string(),
@@ -645,6 +651,24 @@ impl Wizard {
             self.move_step(-1);
             return None;
         }
+        if self.step == Step::PrivateIp
+            && matches!(key.code, Up | Down)
+            && !self.interfaces.is_empty()
+        {
+            let index = self
+                .interfaces
+                .iter()
+                .position(|item| Some(item.ip) == self.editor.input.parse().ok());
+            let count = self.interfaces.len();
+            let next = match (key.code, index) {
+                (Down, Some(i)) => (i + 1) % count,
+                (Up, Some(i)) => (i + count - 1) % count,
+                _ => 0,
+            };
+            self.editor = Editor::new(self.interfaces[next].ip.to_string());
+            self.error = None;
+            return None;
+        }
         if self.step == Step::Review {
             match key.code {
                 Char('e' | 'E')
@@ -708,7 +732,9 @@ impl Wizard {
     fn detail(&self) -> String {
         match self.step {
             Step::PrivateIp => {
-                "Use the Docker host's fixed private IP. Loopback serves this host only.".to_owned()
+                let current = self.interfaces.iter().find(|item| Some(item.ip) == self.editor.input.parse().ok());
+                let name = current.map_or("Manual address", |item| item.name.as_str());
+                format!("{name} · ↑↓ Switch interface or type a fixed IP. Loopback serves this host only.")
             }
             Step::AppPort => "Open the app and publish reviews through this port.".to_owned(),
             Step::PreviewPort => "Use a different port for isolated artifact previews.".to_owned(),

@@ -3403,6 +3403,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "lol_html",
+ "nix 0.31.4",
  "notify",
  "openidconnect",
  "oxc_allocator",

@@ -114,16 +114,46 @@ impl Start {
                 Some(0) => self.local = true,
                 Some(1) => self.tailscale = true,
                 Some(2) => {
-                    let ip = hosted_setup::private::suggest_ip();
-                    let Some(value) = text(
-                        "Private IPv4 address",
-                        "Choose this computer's LAN or VPN address. Loopback works only here.",
-                        &ip.to_string(),
-                    )?
+                    let interfaces = hosted_setup::private::interfaces().unwrap_or_default();
+                    let labels: Vec<_> = interfaces
+                        .iter()
+                        .map(|i| format!("{}  {}", i.ip, i.name))
+                        .collect();
+                    let mut choices: Vec<_> = labels
+                        .iter()
+                        .zip(&interfaces)
+                        .map(|(label, i)| {
+                            (
+                                label.as_str(),
+                                if i.ip.is_loopback() {
+                                    "This computer only."
+                                } else {
+                                    "Choose a network you trust."
+                                },
+                            )
+                        })
+                        .collect();
+                    choices.push((
+                        "Enter an address",
+                        "Type a private IPv4 address on this computer.",
+                    ));
+                    let Some(index) = choose("Which interface can the reader reach?", &choices)?
                     else {
                         return Ok(None);
                     };
-                    self.ip = Some(value.parse().context("enter an IPv4 address")?);
+                    self.ip = Some(if let Some(item) = interfaces.get(index) {
+                        item.ip
+                    } else {
+                        let Some(value) = text(
+                            "Private IPv4 address",
+                            "Use this computer's LAN or VPN address.",
+                            "",
+                        )?
+                        else {
+                            return Ok(None);
+                        };
+                        value.parse().context("enter an IPv4 address")?
+                    });
                 }
                 Some(3) => {
                     remote = hosted_setup::guided()?;
@@ -196,10 +226,9 @@ impl Start {
                     return Ok(None);
                 };
                 if secure {
-                    if hosted_cli::read_credential(profile, url)?.is_none() {
-                        hosted_cli::AuthRemote::new(url)?
-                            .login(profile, self.no_browser)
-                            .await?;
+                    let auth = hosted_cli::AuthRemote::new(url)?;
+                    if !auth.signed_in(profile).await? {
+                        auth.login(profile, self.no_browser).await?;
                     }
                     if self.organization.is_none() {
                         let server = Remote::for_profile(url, profile)?;

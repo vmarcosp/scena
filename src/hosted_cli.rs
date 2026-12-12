@@ -212,17 +212,31 @@ impl AuthRemote {
         Ok(())
     }
 
+    async fn current_session(&self, profile: &Path) -> Result<Option<Session>> {
+        let Some(token) = read_credential(profile, &self.origin)? else {
+            return Ok(None);
+        };
+        let res = self
+            .client
+            .get(format!("{}/api/auth/session", self.origin))
+            .bearer_auth(token)
+            .send()
+            .await?;
+        if res.status() == StatusCode::UNAUTHORIZED {
+            return Ok(None);
+        }
+        Ok(Some(res.error_for_status()?.json().await?))
+    }
+
+    pub(crate) async fn signed_in(&self, profile: &Path) -> Result<bool> {
+        Ok(self
+            .current_session(profile)
+            .await?
+            .is_some_and(|session| session.user.is_some() && session.credential_id.is_some()))
+    }
+
     pub(crate) async fn status(&self, profile: &Path) -> Result<()> {
-        if let Some(token) = read_credential(profile, &self.origin)? {
-            let session: Session = self
-                .client
-                .get(format!("{}/api/auth/session", self.origin))
-                .bearer_auth(token)
-                .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
+        if let Some(session) = self.current_session(profile).await? {
             if let (Some(user), Some(id)) = (session.user, session.credential_id) {
                 println!(
                     "Signed in to {} as {}\nUser {}\nCredential {}",

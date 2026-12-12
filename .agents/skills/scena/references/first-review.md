@@ -22,6 +22,24 @@ if the user wants to try Scena and has no file. Pass the source path when
 starting a review of their own HTML. Run `scena start [path]` when the user
 wants to choose in a terminal. For an agent shell, use the headless forms.
 
+## Choose by intent
+
+Ask only for missing information. Who should open it? Must it stay online
+after this computer shuts down? Should each person sign in? A private network
+can use either form of hosting. Never expose a trusted catalog publicly.
+
+- Only the author on this computer. Open locally.
+- Another device while this computer stays on. Share one review, read-only
+  by default. Use the author link only for its author.
+- An outside guest for a limited time. Issue a scoped invite.
+- A server already exists. Skip installation on that server. Use its app URL.
+- A permanent catalog for a trusted network. Use private IP only after
+  explicit full-access consent. For accounts or public reach, use HTTPS and sign-in.
+
+For LAN and VPN options, run `scena hosted interfaces --json` on the machine
+that will serve the review. Match the network the reader uses. Loopback works
+only on this machine. Never guess which network is trusted.
+
 ## On this desktop
 
 Run `scena start --local --headless --no-browser --json` for the sample. Add the
@@ -41,6 +59,16 @@ With an older CLI, run `scena open ./proposal.html --json`, then run
 `--ip` before using another VPN or LAN address. Send the full review URL to
 its intended recipient. Keep write links private. Confirm that the recipient
 can reach the selected private interface.
+
+## Invite a temporary guest
+
+When the author requests an external guest, check that `cloudflared` is installed.
+Use an existing review ID or run `scena start --local --headless --json` with
+the optional source path. Run `scena share "$REVIEW_ID" --tunnel --name "$GUEST" --pin --ttl 24h`
+with the agreed name and lifetime. Give the private invite to its intended
+recipient and keep the PIN on a separate channel. Run `scena share revoke "$INVITE_ID"`
+to invalidate the invitation or `scena share stop "$REVIEW_ID"` to stop the tunnel.
+The computer must stay online.
 
 ## On a new server by private IP
 
@@ -87,12 +115,27 @@ actual client ID and add `--deploy --secret-file "$PRIVATE_FILE"` in place of
 `--dry-run`. For Caddy, use `--bind-ip` with a reachable local interface in
 place of `--external-proxy`. Run setup and diagnostics yourself when authorized.
 
+Only Compose supports `--deploy`. For Portainer use `--target portainer --proxy-network "$NETWORK"`.
+For Fly.io use `--target fly --fly-app "$FLY_APP" --region "$REGION"`.
+Omit Compose flags for those targets. Setup only generates files. Follow the
+target guide to finish deployment and check the app before publishing.
+
 Use the `next_steps` from setup to verify the app and preview from the client
 network. On a new instance, have the operator sign in and finish administrator
-bootstrap. The operator runs `docker compose exec scena scena hosted bootstrap
---data-dir /data` from the deployment directory and enters the code at the
-app's `/auth/bootstrap`. Keep secrets and bootstrap codes in the operator's
-terminal or secret store. Skip bootstrap if an administrator already exists.
+bootstrap. For an unassigned administrator on Compose, issue the code only after the
+operator signs in. In the project directory, send it straight to an
+operator-only file. Never echo it or include it in tool output.
+
+```sh
+umask 077
+code_file=$(mktemp)
+docker compose exec -T scena scena hosted bootstrap --data-dir /data > "$code_file"
+printf '%s\n' "$code_file"
+```
+
+Tell the operator where to read the code privately and enter it at
+`/auth/bootstrap`. Delete the temporary file after use. Skip this step
+if an administrator already exists.
 
 ## Publish and check
 

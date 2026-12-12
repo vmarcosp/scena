@@ -57,7 +57,7 @@ Restart your agent to load the skill.
 
 ## Start a review
 
-Ask your coding agent “Open a sample Scena review on this computer.”
+Ask your coding agent “Use `$scena` to open a sample review on this computer.”
 For your own HTML, give it the file path and say who needs to open the review.
 The Scena skill gives the agent the commands to reach the first review. It can
 also [install the CLI](docs/misc/howto-install.md) if you installed only the skill.

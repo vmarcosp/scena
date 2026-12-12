@@ -188,6 +188,12 @@ enum AuthCommand {
 
 #[derive(Subcommand)]
 enum HostedCommand {
+    /// List active private IPv4 addresses on this machine without opening a listener.
+    Interfaces {
+        /// Output address suggestions as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Publish a built-in sample to a signed-in team instance.
     FirstReview(first_review::FirstReview),
     /// Set up private HTTP or authenticated HTTPS hosting. Run without flags for the wizard.
@@ -536,6 +542,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 args.run(require_remote(remote_arg, &owner::profile()?)?)
                     .await?;
             }
+            HostedCommand::Interfaces { json } => hosted_setup::private::list_interfaces(json)?,
             HostedCommand::Setup(args) => hosted_setup::run(args)?,
             HostedCommand::Doctor(args) => hosted_doctor::run(args).await?,
             HostedCommand::Init { data_dir } => {
