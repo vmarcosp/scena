@@ -112,6 +112,10 @@ fn https_url(raw: &str) -> Result<Url> {
 }
 
 impl Provider {
+    pub(super) fn callback_url(&self) -> &str {
+        self.redirect.as_str()
+    }
+
     pub(super) async fn load(path: &Path, app_origin: &str) -> Result<Vec<Self>> {
         let raw = std::fs::read(path).context("reading hosted authentication configuration")?;
         let config: Config = serde_json::from_slice(&raw).map_err(|error| {

@@ -27,6 +27,10 @@ use url::Url;
 
 pub(crate) use oidc::secure_http;
 
+pub(crate) const READY_MODE: &str = "x-scena-mode";
+pub(crate) const READY_HOST_ROLE: &str = "x-scena-host-role";
+pub(crate) const READY_VERSION: &str = "x-scena-version";
+
 const SESSION_COOKIE: &str = "__Host-scena-session";
 const LOGIN_COOKIE: &str = "__Host-scena-login";
 const CLI_COOKIE: &str = "__Host-scena-cli";
@@ -167,6 +171,14 @@ pub(crate) fn https_origin(raw: &str) -> Result<Url> {
     Ok(url)
 }
 
+pub(crate) async fn inspect_oidc(config: &std::path::Path, app: &Url) -> Result<Vec<String>> {
+    let providers = Provider::load(config, &app.origin().ascii_serialization()).await?;
+    Ok(providers
+        .iter()
+        .map(|provider| provider.callback_url().to_owned())
+        .collect())
+}
+
 fn authority(url: &Url) -> String {
     let host = url.host().unwrap();
     match url.port() {
@@ -269,12 +281,22 @@ pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
         .with_state(app)
 }
 
-async fn ready(State(app): State<Arc<HostedAuth>>) -> Result<&'static str, StatusCode> {
-    sqlx::query("SELECT mode FROM storage_mode")
+async fn ready(State(app): State<Arc<HostedAuth>>) -> Result<Response, StatusCode> {
+    let mode: String = sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id = 1")
         .fetch_one(app.store.pool())
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok("ready")
+    if mode != "authenticated" {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    Ok((
+        [
+            (READY_MODE, "authenticated"),
+            (READY_VERSION, env!("CARGO_PKG_VERSION")),
+        ],
+        "ready",
+    )
+        .into_response())
 }
 
 async fn reject_head() -> StatusCode {
@@ -359,8 +381,19 @@ async fn admission(State(app): State<Arc<HostedAuth>>, request: Request, next: N
     } else {
         return StatusCode::FORBIDDEN.into_response();
     };
+    let ready_host = (path == "/readyz").then(|| {
+        if matches(&app.preview_authority) {
+            "preview"
+        } else {
+            "app"
+        }
+    });
     let mut response = next.run(Request::from_parts(parts, body)).await;
+    let ready = response.status() == StatusCode::OK;
     let headers = response.headers_mut();
+    if let Some(role) = ready_host.filter(|_| ready) {
+        headers.insert(READY_HOST_ROLE, HeaderValue::from_static(role));
+    }
     headers.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),

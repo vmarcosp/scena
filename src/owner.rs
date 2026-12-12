@@ -23,7 +23,20 @@ use tokio::{
 use uuid::Uuid;
 
 pub fn profile() -> Result<PathBuf> {
-    let base = env::var_os("SCENA_PROFILE")
+    let base = profile_path()?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&base)?;
+    checked_profile(&base)
+}
+
+pub(crate) fn existing_profile() -> Result<PathBuf> {
+    checked_profile(&profile_path()?)
+}
+
+fn profile_path() -> Result<PathBuf> {
+    env::var_os("SCENA_PROFILE")
         .map(PathBuf::from)
         .or_else(|| {
             env::var_os("XDG_STATE_HOME")
@@ -32,11 +45,10 @@ pub fn profile() -> Result<PathBuf> {
                 .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
                 .map(|p| p.join("scena"))
         })
-        .context("set SCENA_PROFILE to a private directory")?;
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&base)?;
+        .context("set SCENA_PROFILE to a private directory")
+}
+
+fn checked_profile(base: &Path) -> Result<PathBuf> {
     let info = base.symlink_metadata()?;
     ensure!(
         info.is_dir()

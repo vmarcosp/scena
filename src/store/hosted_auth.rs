@@ -639,30 +639,112 @@ async fn insert_credential(
 #[cfg(test)]
 mod tests;
 
+pub(crate) struct StorageInspection {
+    pub(crate) integrity: bool,
+    pub(crate) foreign_keys: bool,
+    pub(crate) administrator: Option<bool>,
+}
+
 /// Inspect an existing store without creating a directory, lock file or database.
-pub(crate) async fn inspect(directory: &Path) -> Result<bool> {
-    let metadata = directory.symlink_metadata()?;
+pub(crate) async fn inspect(directory: &Path) -> Result<StorageInspection> {
+    let metadata = directory
+        .symlink_metadata()
+        .context("Open an existing data directory as the service user.")?;
     ensure!(
         metadata.is_dir() && metadata.uid() == rustix::process::geteuid().as_raw(),
-        "expected a private, owner-owned directory"
+        "Use an owner-owned data directory and run doctor as the service user."
     );
-    require_protected_directory(directory)?;
-    let options = Store::database_options(directory, false, true)?.read_only(true);
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(options)
-        .await?;
+    require_protected_directory(directory)
+        .context("Remove group and other write permissions from the data directory.")?;
+    let path = directory.join(DATABASE);
+    let metadata = path
+        .symlink_metadata()
+        .context("Check for reviews.sqlite3 in the data directory.")?;
     ensure!(
-        database_mode(&pool).await? == AUTHENTICATED,
-        "unexpected storage mode"
+        metadata.is_file()
+            && metadata.nlink() == 1
+            && metadata.mode() & 0o077 == 0
+            && metadata.uid() == rustix::process::geteuid().as_raw(),
+        "Use an owner-owned private regular reviews.sqlite3 file."
     );
-    let check: String = sqlx::query_scalar("PRAGMA quick_check")
-        .fetch_one(&pool)
-        .await?;
-    ensure!(check == "ok", "database integrity check failed");
-    Ok(
+    let pool = inspect_pool(&path, false)
+        .await
+        .context("Open reviews.sqlite3 with read access as the service user.")?;
+    ensure!(
+        database_mode(&pool).await.context(
+            "Read the Scena storage mode. Check that the path contains an intact Scena database."
+        )? == AUTHENTICATED,
+        "Point doctor at an authenticated Scena volume."
+    );
+    let integrity = sqlite_integrity(&pool, "PRAGMA quick_check").await;
+    let foreign_keys = sqlite_foreign_keys(&pool).await;
+    let administrator =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)")
             .fetch_one(&pool)
-            .await?,
+            .await
+            .ok();
+    Ok(StorageInspection {
+        integrity,
+        foreign_keys,
+        administrator,
+    })
+}
+
+pub(crate) async fn inspect_backup(path: &Path) -> Result<()> {
+    let metadata = path
+        .symlink_metadata()
+        .context("Provide a readable Scena SQLite snapshot.")?;
+    ensure!(
+        metadata.is_file() && metadata.mode() & 0o077 == 0,
+        "Use a private regular backup file."
+    );
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut journal = path.as_os_str().to_os_string();
+        journal.push(suffix);
+        match std::fs::symlink_metadata(journal) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            _ => anyhow::bail!("Use a standalone snapshot without SQLite journal files."),
+        }
+    }
+    let pool = inspect_pool(path, true)
+        .await
+        .context("Open a standalone snapshot created by scena hosted backup or migrate.")?;
+    let mode = database_mode(&pool)
+        .await
+        .context("The snapshot is missing a valid Scena storage marker.")?;
+    ensure!(
+        mode == AUTHENTICATED || mode == "hosted",
+        "Use a snapshot of Scena hosted storage."
+    );
+    ensure!(
+        sqlite_integrity(&pool, "PRAGMA integrity_check").await && sqlite_foreign_keys(&pool).await,
+        "The snapshot failed SQLite integrity or foreign key checks."
+    );
+    Ok(())
+}
+
+async fn inspect_pool(path: &Path, immutable: bool) -> Result<SqlitePool, sqlx::Error> {
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .read_only(true)
+                .immutable(immutable),
+        )
+        .await
+}
+
+async fn sqlite_integrity(pool: &SqlitePool, statement: &'static str) -> bool {
+    let result: Result<String, _> = sqlx::query_scalar(statement).fetch_one(pool).await;
+    matches!(result.as_deref(), Ok("ok"))
+}
+
+async fn sqlite_foreign_keys(pool: &SqlitePool) -> bool {
+    matches!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_optional(pool)
+            .await,
+        Ok(None)
     )
 }

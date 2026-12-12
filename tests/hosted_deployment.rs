@@ -1,9 +1,19 @@
 use std::process::Command;
+use std::{fs, os::unix::fs::PermissionsExt};
 
 fn hosted() -> Command {
     let mut cli = Command::new(env!("CARGO_BIN_EXE_scena"));
     cli.arg("hosted");
     cli
+}
+
+fn check<'a>(report: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == name)
+        .unwrap()
 }
 
 #[test]
@@ -40,8 +50,92 @@ fn doctor_reports_bootstrap_without_creating_or_changing_storage() {
     assert!(result.status.success());
     let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(json["ok"], true);
-    assert_eq!(json["checks"][1]["status"], "warn");
+    assert_eq!(check(&json, "administrator")["status"], "warn");
+    assert_eq!(check(&json, "sqlite_integrity")["status"], "pass");
+    assert_eq!(check(&json, "sqlite_foreign_keys")["status"], "pass");
+    assert_eq!(check(&json, "backup")["status"], "warn");
     assert_eq!(std::fs::read(database).unwrap(), before);
+}
+
+#[test]
+fn doctor_checks_a_snapshot_in_place_and_rejects_corrupt_or_incomplete_files() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("data");
+    let snapshot = root.path().join("snapshot.sqlite3");
+    assert!(
+        hosted()
+            .args(["init", "--data-dir"])
+            .arg(&dir)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        hosted()
+            .args(["backup", "--data-dir"])
+            .arg(&dir)
+            .arg("--backup")
+            .arg(&snapshot)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let doctor = || {
+        let output = hosted()
+            .args(["doctor", "--json", "--backup"])
+            .arg(&snapshot)
+            .output()
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let passed = output.status.success();
+        assert_eq!(json["ok"], passed);
+        assert_eq!(
+            check(&json, "backup")["status"],
+            if passed { "pass" } else { "fail" }
+        );
+        passed
+    };
+    let bytes = fs::read(&snapshot).unwrap();
+    fs::set_permissions(&snapshot, fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(doctor());
+    assert_eq!(fs::read(&snapshot).unwrap(), bytes);
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+
+    let journal = root.path().join("snapshot.sqlite3-wal");
+    fs::write(&journal, b"stale journal").unwrap();
+    assert!(!doctor());
+    fs::remove_file(journal).unwrap();
+    fs::set_permissions(&snapshot, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&snapshot, b"not a database").unwrap();
+    assert!(!doctor());
+}
+
+#[test]
+fn doctor_omits_private_config_values_from_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("auth.json");
+    let value = "PRIVATE_CONFIGURATION_FIXTURE";
+    fs::write(&config, format!(r#"{{"unexpected": "{value}"}}"#)).unwrap();
+    let output = hosted()
+        .args([
+            "doctor",
+            "--json",
+            "--public-url",
+            "https://one.test",
+            "--preview-origin",
+            "https://two.test",
+            "--auth-config",
+        ])
+        .arg(config)
+        .env("SSL_CERT_FILE", root.path().join("missing.pem"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(check(&json, "oidc_discovery")["status"], "fail");
+    for stream in [output.stdout, output.stderr] {
+        assert!(!String::from_utf8_lossy(&stream).contains(value));
+    }
 }
 
 #[test]
@@ -50,6 +144,8 @@ fn diagnostics_require_a_complete_pair_of_distinct_https_hosts() {
         vec![],
         vec!["--public-url", "https://one.test"],
         vec!["--preview-origin", "https://two.test"],
+        vec!["--auth-config", "auth.json"],
+        vec!["--review", "00000000-0000-0000-0000-000000000001"],
         vec![
             "--public-url",
             "https://one.test",
