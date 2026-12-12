@@ -18,11 +18,11 @@ On Tailscale, reachability gives read access to the exposed review. The private 
 
 Clients that can reach a hosted instance share permission to read, publish, comment, resolve threads, and download HTML. Restrict access to a trusted private network. See [self-hosting](/docs/self-hosting/).
 
-Google sign-in and organization SSO are in development. The current hosted CLI uses the instance URL directly.
+Scena v0.3.0 supports trusted networks. The [authenticated deployment](/docs/authenticated-hosting/) adds Google sign-in and organization SSO.
 
 ## Google and single sign-on
 
-> **Preview.** [PR #25](https://github.com/vmarcosp/scena/pull/25) introduces authenticated hosting. The released trusted-network server does not enforce the roles below. Keep it on a trusted private network.
+> **Version note.** The trusted-network server does not enforce the roles below. Keep it on a trusted private network.
 
 The authenticated deployment runs Scena behind Caddy. It uses two HTTPS origins, a dedicated SQLite volume, and an OpenID Connect provider. Google uses a provider preset. You can also configure your organization's OIDC issuer.
 
@@ -30,7 +30,7 @@ The authenticated deployment runs Scena behind Caddy. It uses two HTTPS origins,
 
 ### Configure the provider
 
-Use the [deployment guide for the preview](https://github.com/vmarcosp/scena/blob/efa6ed05b3cc4695f9e049a51b4e8d206a86c45f/docs/misc/howto-authenticated-hosting.md) with a matching CLI and server. Choose the Google or OIDC configuration in `deploy/authenticated/`. Store the client secret in a private mounted file.
+Use the [deployment guide](/docs/authenticated-hosting/) with a matching CLI and server. Choose the Google or OIDC configuration in `deploy/authenticated/`. Store the client secret in a private mounted file.
 
 Register the exact callback on the application host. For example, with the Google preset and an app at `reviews.example.org`, use `https://reviews.example.org/auth/callback/google`. For another provider, replace `google` with the configured provider ID.
 

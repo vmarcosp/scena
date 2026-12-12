@@ -42,6 +42,7 @@ const groups: Record<string, string[]> = {
     "self-hosting",
     "operations",
     "authentication",
+    "authenticated-hosting",
   ],
   Reference: [
     "cli",
@@ -57,6 +58,10 @@ const imported: Record<string, [string, string]> = {
   review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
   "self-hosting": ["docs/misc/howto-hosted-review.md", "Self-hosting"],
+  "authenticated-hosting": [
+    "docs/misc/howto-authenticated-hosting.md",
+    "Authenticated hosting",
+  ],
   architecture: ["docs/architecture/readme.md", "Architecture"],
   development: ["docs/misc/howto-develop-and-test.md", "Development"],
   changelog: ["CHANGELOG.md", "Changelog"],
@@ -95,6 +100,11 @@ function content(slug: string, group: string): Page {
     md =
       md.replace("## Requirements", "<!-- hosted -->\n\n## Requirements") +
       "\n\nSee [backup, restore and updates](/docs/operations/) before changing the server.\n";
+  if (slug === "authenticated-hosting")
+    md = md.replace(
+      "## Configure DNS",
+      "> Use a server and CLI built from the same revision. Scena v0.3.0 supports [trusted private networks](/docs/self-hosting/) only.\n\n## Configure DNS",
+    );
   if (slug === "review")
     md = md.replace(
       "## Use the artifact",

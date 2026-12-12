@@ -601,7 +601,7 @@ $("#copyTaste").onclick = async () => {
   const prompt = $(".tasteStatus");
   try {
     await copyText(prompt.textContent);
-    hint.textContent = "Prompt copied. Use it with the new skill in PR #26.";
+    hint.textContent = "Prompt copied. Use it with the latest Scena skill.";
   } catch {
     getSelection().selectAllChildren(prompt);
     hint.textContent = "Prompt selected. Copy it with your keyboard.";
