@@ -341,3 +341,98 @@ pub(crate) async fn agent_comment(conn:&mut SqliteConnection,p:&Principal,id:&st
     let target=Target::Authored{evidence:Evidence{label:anchor.clone(),quote:String::new(),before:String::new(),after:String::new(),incomplete:true,truncated:false},anchor};
     Store::create_thread_in(conn,id,NewThread{attempt:&attempt,expected_revision:None,target,body,actor,send_to_agent:false}).await
 }
+
+async fn credential(conn:&mut SqliteConnection,id:&str)->Result<Principal>{
+    use super::hosted_auth::CredentialKind;
+    let (user_id,kind,expires_at):(String,String,i64)=sqlx::query_as("SELECT user_id,kind,expires_at FROM hosted_credentials WHERE id=? AND revoked_at IS NULL AND expires_at>unixepoch()")
+        .bind(id).fetch_optional(conn).await?.ok_or(StoreError::NotFound)?;
+    let kind=match kind.as_str(){"browser"=>CredentialKind::Browser,"cli"=>CredentialKind::Cli,"automation"=>CredentialKind::Automation,_=>return Err(StoreError::NotFound)};
+    Ok(Principal{user_id,credential_id:id.into(),kind,expires_at})
+}
+pub(crate) async fn ticket(conn:&mut SqliteConnection,p:&Principal,id:&str,rev:&str,origin:&str)->Result<String>{
+    let artifact:String=sqlx::query_scalar("SELECT r.artifact FROM registrations r JOIN revisions v USING(artifact) WHERE r.review=? AND v.digest=?")
+        .bind(id).bind(rev).fetch_one(&mut *conn).await?;
+    let token=secret();
+    sqlx::query("DELETE FROM access_preview_tickets WHERE expires_at<=unixepoch()").execute(&mut *conn).await?;
+    sqlx::query("INSERT INTO access_preview_tickets(digest,credential,review,revision,expires_at) VALUES(?,?,?,?,unixepoch()+60)")
+        .bind(digest(&token)).bind(&p.credential_id).bind(id).bind(rev).execute(conn).await?;
+    Ok(format!("{origin}/preview/{artifact}/{rev}?ticket={token}"))
+}
+pub(crate) async fn consume_ticket(conn:&mut SqliteConnection,artifact:&str,rev:&str,token:&str)->Result<(String,i64)>{
+    let (cred,id):(String,String)=sqlx::query_as("DELETE FROM access_preview_tickets WHERE digest=? AND revision=? AND expires_at>unixepoch()
+        AND review=(SELECT review FROM registrations WHERE artifact=?) RETURNING credential,review")
+        .bind(digest(token)).bind(rev).bind(artifact).fetch_one(&mut *conn).await?;
+    let p=credential(conn,&cred).await?;
+    authorize(conn,&p,&id,Action::View).await?;
+    Ok(sqlx::query_as("SELECT CAST(html AS TEXT),bridge_offset FROM revisions WHERE artifact=? AND digest=?").bind(artifact).bind(rev).fetch_one(conn).await?)
+}
+pub(crate) async fn snapshot(conn:&mut SqliteConnection,p:&Principal,id:&str,c:&Capabilities,origin:&str)->Result<Value>{
+    let mut review=snapshot_in(conn,id).await?;
+    review.preview=ticket(conn,p,id,&review.revision,origin).await?;
+    let title:String=sqlx::query_scalar("SELECT COALESCE(title,'Untitled artifact') FROM registrations WHERE review=?").bind(id).fetch_one(&mut *conn).await?;
+    let mut v=serde_json::to_value(review)?;
+    v["capabilities"]=json!(c);v["role"]=json!(c.role);v["title"]=json!(title); Ok(v)
+}
+pub(crate) async fn export(conn:&mut SqliteConnection,id:&str,revision:Option<&str>)->Result<(String,String)>{
+    Ok(sqlx::query_as("SELECT COALESCE(r.title,r.review),CAST(v.html AS TEXT) FROM registrations r JOIN revisions v ON r.artifact=v.artifact AND v.digest=COALESCE(?,r.revision) WHERE r.review=?")
+        .bind(revision).bind(id).fetch_one(conn).await?)
+}
+pub(crate) async fn issue_automation(conn:&mut SqliteConnection,p:&Principal,id:&str,role:ArtifactRole,seconds:i64)->Result<Value>{
+    use super::hosted_auth::credential_digest;
+    human(conn,p).await?;
+    let caps=authorize(conn,p,id,Action::View).await?;
+    if role>caps.role || !(60..=2_592_000).contains(&seconds){return Err(StoreError::Invalid);}
+    let token=secret(); let credential=Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES(?,?,'automation',?,unixepoch()+?)")
+        .bind(&credential).bind(&p.user_id).bind(credential_digest(&token)).bind(seconds).execute(&mut *conn).await?;
+    sqlx::query("INSERT INTO access_scopes(credential_id,review,role) VALUES(?,?,?)").bind(&credential).bind(id).bind(role.name()).execute(&mut *conn).await?;
+    audit(conn,p,id,"issue_automation",&credential).await?;
+    Ok(json!({"id":credential,"token":token}))
+}
+pub(crate) async fn revoke_automation(conn:&mut SqliteConnection,p:&Principal,id:&str,credential:&str)->Result<()>{
+    human(conn,p).await?;
+    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=? AND user_id=? AND kind='automation'
+      AND EXISTS(SELECT 1 FROM access_scopes WHERE credential_id=? AND review=?) RETURNING id")
+        .bind(credential).bind(&p.user_id).bind(credential).bind(id).fetch_one(&mut *conn).await?;
+    audit(conn,p,id,"revoke_automation",credential).await
+}
+pub(crate) async fn observe_start(conn:&mut SqliteConnection,p:&Principal,id:&str,thread:&str)->Result<(String,Value)>{
+    let value=Store::lookup_in(conn,id,thread).await?;
+    let request=Uuid::new_v4().to_string();
+    sqlx::query("DELETE FROM access_observations WHERE expires_at<=unixepoch()").execute(&mut *conn).await?;
+    sqlx::query("INSERT INTO access_observations(id,credential,review,thread,revision,version,expires_at) VALUES(?,?,?,?,?,?,unixepoch()+3)")
+        .bind(&request).bind(&p.credential_id).bind(id).bind(thread).bind(value["current_revision"].as_str()).bind(value["review_version"].as_i64()).execute(conn).await?;
+    Ok((request,value))
+}
+pub(crate) async fn next_observation(conn:&mut SqliteConnection,p:&Principal,id:&str)->Result<Option<Value>>{
+    let row=sqlx::query("SELECT q.id,q.thread,q.revision,q.version,q.credential FROM access_observations q
+      JOIN registrations r ON r.review=q.review AND r.version=q.version AND r.revision=q.revision
+      WHERE q.review=? AND q.credential!=? AND q.result IS NULL AND q.expires_at>unixepoch()
+      AND NOT EXISTS(SELECT 1 FROM access_observation_clients c WHERE c.request=q.id AND c.credential=?)
+      ORDER BY q.rowid LIMIT 1")
+        .bind(id).bind(&p.credential_id).bind(&p.credential_id).fetch_optional(&mut *conn).await?;
+    let Some(row)=row else{return Ok(None);};
+    let request:String=row.try_get("id")?;
+    let observer=match credential(conn,row.try_get("credential")?).await{Ok(p)=>p,Err(StoreError::NotFound)=>return Ok(None),Err(e)=>return Err(e)};
+    match authorize(conn,&observer,id,Action::View).await {Ok(_)=>(),Err(StoreError::NotFound|StoreError::Forbidden|StoreError::Unauthorized)=>return Ok(None),Err(e)=>return Err(e)}
+    sqlx::query("INSERT INTO access_observation_clients(request,credential) VALUES(?,?)").bind(&request).bind(&p.credential_id).execute(conn).await?;
+    Ok(Some(json!({"request":request,"review":id,"thread":row.try_get::<String,_>("thread")?,"revision":row.try_get::<String,_>("revision")?,"version":row.try_get::<i64,_>("version")?})))
+}
+pub(crate) async fn observe_submit(conn:&mut SqliteConnection,p:&Principal,id:&str,request:&str,rev:&str,status:&str)->Result<()>{
+    let source:String=sqlx::query_scalar("SELECT q.credential FROM access_observations q JOIN access_observation_clients c ON c.request=q.id
+        JOIN registrations r ON r.review=q.review AND r.version=q.version AND r.revision=q.revision
+        WHERE q.id=? AND q.review=? AND q.revision=? AND q.expires_at>unixepoch() AND q.result IS NULL AND c.credential=?")
+        .bind(request).bind(id).bind(rev).bind(&p.credential_id).fetch_one(&mut *conn).await?;
+    let observer=credential(conn,&source).await?;
+    authorize(conn,&observer,id,Action::View).await?;
+    sqlx::query("UPDATE access_observations SET result=? WHERE id=?").bind(status).bind(request).execute(conn).await?;
+    Ok(())
+}
+pub(crate) async fn observe_finish(conn:&mut SqliteConnection,p:&Principal,id:&str,thread:&str,request:&str)->Result<Value>{
+    let mut value=Store::lookup_in(conn,id,thread).await?;
+    let result:Option<String>=sqlx::query_scalar("DELETE FROM access_observations WHERE id=? AND credential=? AND review=? AND thread=?
+      AND revision=? AND version=? AND expires_at>unixepoch() RETURNING result")
+        .bind(request).bind(&p.credential_id).bind(id).bind(thread).bind(value["current_revision"].as_str()).bind(value["review_version"].as_i64()).fetch_optional(conn).await?.flatten();
+    if let Some(status)=result {value["current_target_status"]=json!(status);}
+    Ok(value)
+}

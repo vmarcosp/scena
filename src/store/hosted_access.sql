@@ -44,3 +44,7 @@ CREATE INDEX IF NOT EXISTS access_org_members ON hosted_memberships(user_id,org_
 CREATE INDEX IF NOT EXISTS access_invites_review ON access_invitations(review);
 CREATE INDEX IF NOT EXISTS access_preview_expiration ON access_preview_tickets(expires_at);
 CREATE INDEX IF NOT EXISTS access_observation_expiration ON access_observations(expires_at);
+CREATE TABLE IF NOT EXISTS access_observation_clients (
+ request TEXT NOT NULL REFERENCES access_observations(id) ON DELETE CASCADE,
+ credential TEXT NOT NULL REFERENCES hosted_credentials(id), PRIMARY KEY(request,credential)
+);
