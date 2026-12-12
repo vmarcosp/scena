@@ -105,6 +105,7 @@ struct Session {
 
 #[derive(Deserialize)]
 struct User {
+    id: String,
     name: String,
 }
 
@@ -131,10 +132,17 @@ impl AuthRemote {
     pub(crate) async fn login(&self, profile: &Path, no_browser: bool) -> Result<()> {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
         let address = listener.local_addr()?.to_string();
+        let callback = format!("http://{address}/auth/callback");
         let verifier = random_token()?;
-        let Flow { flow } = self.client.post(format!("{}/api/auth/cli/start", self.origin))
-            .json(&json!({ "callback": format!("http://{address}/auth/callback"), "challenge": cli_challenge(&verifier) }))
-            .send().await?.error_for_status()?.json().await?;
+        let Flow { flow } = self
+            .client
+            .post(format!("{}/api/auth/cli/start", self.origin))
+            .json(&json!({ "callback": &callback, "challenge": cli_challenge(&verifier) }))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
         ensure!(
             valid_token(&flow),
             "instance returned an invalid CLI sign-in flow"
@@ -158,6 +166,7 @@ impl AuthRemote {
         });
         let browser_url = format!("{}/auth/cli/{flow}", self.origin);
         println!("Open {browser_url}");
+        println!("Callback {callback}");
         std::io::stdout().flush()?;
         if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
             let opener = if cfg!(target_os = "macos") {
@@ -212,9 +221,10 @@ impl AuthRemote {
                 .await?;
             if let (Some(user), Some(id)) = (session.user, session.credential_id) {
                 println!(
-                    "Signed in to {} as {}\nCredential {}",
+                    "Signed in to {} as {}\nUser {}\nCredential {}",
                     self.origin,
                     crate::terminal::visible(&user.name),
+                    crate::terminal::visible(&user.id),
                     crate::terminal::visible(&id)
                 );
                 return Ok(());
