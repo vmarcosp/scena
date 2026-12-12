@@ -23,6 +23,11 @@ Pass these flags to `scena serve` or set their environment equivalents. An expli
 | `--data-dir` | `SCENA_DATA_DIR` | Stores published artifacts and threads on a dedicated persistent volume. |
 | `--public-url` | `SCENA_PUBLIC_URL` | Sets the app URL used by the browser and CLI. |
 | `--preview-origin` | `SCENA_PREVIEW_ORIGIN` | Sets the separate origin that serves sandboxed previews. |
+| `--authenticated` | Flag only | Require OIDC and protected storage. |
+| `--auth-config` | `SCENA_AUTH_CONFIG` | Path to the OIDC provider JSON. |
+| `--init-if-empty` | Flag only | Initialize a new authenticated volume at startup. Existing trusted volumes require an explicit migration. |
+
+See [Deploy Scena](/docs/deploy/) for setup and diagnostics.
 
 A listen address selects hosted mode, which requires the other three values. Use separate hostnames for the app and preview in a network deployment. See [self-hosting](/docs/self-hosting/) for network and proxy setup.
 

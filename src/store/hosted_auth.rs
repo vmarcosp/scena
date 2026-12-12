@@ -212,6 +212,14 @@ async fn write_backup(pool: &SqlitePool, destination: &Path) -> Result<()> {
 }
 
 pub(crate) async fn init(directory: &Path) -> Result<()> {
+    initialize(directory, false).await
+}
+
+pub(crate) async fn init_if_empty(directory: &Path) -> Result<()> {
+    initialize(directory, true).await
+}
+
+async fn initialize(directory: &Path, automatic: bool) -> Result<()> {
     let _lock = lock_volume(directory, true)?;
     require_protected_directory(directory)?;
     let database = directory.join(DATABASE);
@@ -225,6 +233,15 @@ pub(crate) async fn init(directory: &Path) -> Result<()> {
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
         Err(error) => return Err(error.into()),
+    }
+    if automatic {
+        // lock_volume creates hosted.lock even on a brand new volume.
+        for entry in directory.read_dir()? {
+            ensure!(
+                entry?.file_name() == "hosted.lock",
+                "refusing automatic initialization in a nonempty directory without a valid database; inspect the volume and backups"
+            );
+        }
     }
     let store = Store::init_database(directory, AUTHENTICATED).await?;
     store.0.close().await;

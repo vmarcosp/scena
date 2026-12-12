@@ -42,6 +42,9 @@ target/debug/scena auth status
 ```
 
 Open the printed URL, approve the CLI flow, and complete provider sign-in.
+Repeat in the same browser while the issuer session is still active. Confirm
+the CLI completes the loopback callback without a second password prompt or
+a blocked form redirect.
 Use `hosted bootstrap` and the app's `/auth/bootstrap` page to assign the
 owner before access QA. Stop the launcher containers using the names it
 prints. [Authenticated hosting guide](howto-authenticated-hosting.md)

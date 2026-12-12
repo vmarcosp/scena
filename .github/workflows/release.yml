@@ -136,6 +136,11 @@ jobs:
           archive=$(./packaging/hosting.sh "$TAG")
           recipe=$(mktemp -d "$RUNNER_TEMP/scena-hosting.XXXXXXXX")
           tar -xzf "$archive" -C "$recipe"
+          test "$(stat -c %a "$recipe")" = 700
+          git init -q "$recipe"
+          for private in .env auth.json secrets/client-secret; do
+            git -C "$recipe" check-ignore -q "$private"
+          done
           compose=(docker compose --env-file "$recipe/.env.example" -f "$recipe/compose.yaml")
           "${compose[@]}" config --images | grep -Fx "$IMAGE_REPOSITORY:$TAG"
           "${compose[@]}" config --services | grep -Fx proxy

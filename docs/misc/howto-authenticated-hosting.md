@@ -56,12 +56,17 @@ sudo chmod 0400 auth.json secrets/oidc-client-secret
 sudo chown 568:568 auth.json secrets secrets/oidc-client-secret
 docker compose config --quiet
 docker compose up -d
-docker compose logs --tail 50 scena proxy
+docker compose logs --tail 50
 ```
 
 The container initializes an empty volume on startup. It refuses to convert
 a trusted server automatically. Keep the Compose project name stable across
-updates so Docker reuses the same named volume.
+updates so Docker reuses the same named volume. When upgrading the previous
+checkout recipe, add `SCENA_IMAGE` and `COMPOSE_PROFILES=proxy` to the existing
+`.env` before restarting. Keep the original project directory and volume.
+Back up first. For a new install, an unexpected file or empty database in
+the data directory stops automatic initialization. Inspect the mount and
+recover the expected data before retrying.
 
 Use `auth.google.example.json` and `secrets/google-client-secret` for Google.
 Configure multiple providers by adding entries with distinct IDs. Each entry

@@ -497,7 +497,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 let config = auth_config
                     .context("authenticated mode requires --auth-config or SCENA_AUTH_CONFIG")?;
                 if init_if_empty {
-                    store::hosted_auth::init(&data_dir).await?;
+                    store::hosted_auth::init_if_empty(&data_dir).await?;
                 }
                 service::hosted_auth::serve_authenticated(
                     &listen,

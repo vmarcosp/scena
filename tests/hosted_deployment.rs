@@ -74,3 +74,30 @@ fn diagnostics_require_a_complete_pair_of_distinct_https_hosts() {
         );
     }
 }
+
+#[test]
+fn json_includes_configuration_failures_and_keeps_local_results() {
+    let root = tempfile::tempdir().unwrap();
+    for (preview, name) in [("https://one.test", "origins"), ("https://two.test", "tls")] {
+        let output = hosted()
+            .args([
+                "doctor",
+                "--json",
+                "--public-url",
+                "https://one.test",
+                "--preview-origin",
+                preview,
+                "--data-dir",
+            ])
+            .arg(root.path())
+            .env("SSL_CERT_FILE", root.path().join("missing.pem"))
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(json["ok"], false);
+        assert_eq!(json["checks"][0]["name"], "storage");
+        assert_eq!(json["checks"][1]["name"], name);
+        assert_eq!(json["checks"][1]["status"], "fail");
+    }
+}

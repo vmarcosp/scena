@@ -15,9 +15,9 @@ archive="scena-hosting-$tag.tar.gz"
 mkdir -p target
 stage=$(mktemp -d target/.hosting.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
-mkdir "$stage/recipe"
+mkdir -m 700 "$stage/recipe"
 
-git -C "$source" ls-files -z -- . ':(exclude).gitignore' \
+git -C "$source" ls-files -z -- . \
   | tar -C "$source" --null -T - -cf - \
   | tar -C "$stage/recipe" -xf -
 
