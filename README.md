@@ -79,6 +79,7 @@ expand the toolbar if it is collapsed.
 Run `scena update` to update the CLI. The command restarts a running local
 review server for the current profile. Reopen your reviews after the restart.
 
+[Choose where to review](docs/misc/howto-start.md) ·
 [Local reviews](docs/misc/howto-local-review.md) ·
 [Deploy a team instance](docs/misc/howto-self-host.md) ·
 [Repository documentation](docs/readme.md) ·

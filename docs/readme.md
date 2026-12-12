@@ -5,6 +5,7 @@ Visit the [public documentation](https://scena.marcos.id/docs/) for installation
 | Document | What it covers |
 | --- | --- |
 | [Installation and updates](misc/howto-install.md) | Binary and skill installation, destinations, requirements, and Linux archives. |
+| [Start your first review](misc/howto-start.md) | Agent prompts, wizard choices, and headless commands for local, shared, and hosted reviews. |
 | [Local review guide](misc/howto-local-review.md) | Profiles, artifact constraints, thread references, and portability checks. |
 | [Deploy Scena](misc/howto-self-host.md) | Choose a host, generate configuration, and check the deployment. |
 | [Hosted review guide](misc/howto-hosted-review.md) | Private-IP setup, two ports, persistent storage, and remote publishing. |
