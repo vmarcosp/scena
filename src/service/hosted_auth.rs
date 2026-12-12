@@ -50,9 +50,9 @@ impl HostedAuth {
         preview_url: &str,
         config: &std::path::Path,
     ) -> Result<Self> {
-        let app_origin = https_origin(public_url)?.origin().ascii_serialization();
-        let providers = Provider::load(config, &app_origin).await?;
-        Self::build(store, public_url, preview_url, providers)
+        let mut app = Self::build(store, public_url, preview_url, Vec::new())?;
+        app.providers = Provider::load(config, &app.app_origin).await?;
+        Ok(app)
     }
 
     fn build(
@@ -481,14 +481,31 @@ async fn callback(
     Query(callback): Query<ProviderCallback>,
     headers: HeaderMap,
 ) -> Response {
-    let mut response = match finish_login(&app, &id, callback, &headers).await {
-        Ok(response) => response,
-        Err((status, path)) => {
-            (status, login_page(&app, &path, "Sign-in failed. Try again")).into_response()
+    match finish_login(&app, &id, callback, &headers).await {
+        Ok(mut response) => {
+            set_cookie(&mut response, LOGIN_COOKIE, "", 0);
+            response
         }
-    };
-    set_cookie(&mut response, LOGIN_COOKIE, "", 0);
-    response
+        Err((status, path)) => {
+            let title = "Sign-in failed. Try again";
+            let html = match path.as_deref() {
+                Some(path) if path.starts_with("/auth/cli/") => page(
+                    &app,
+                    title,
+                    &format!(
+                        "<p><a href=\"{}\">Return to CLI sign-in</a></p>",
+                        escape(path)
+                    ),
+                ),
+                path => login_page(&app, path.unwrap_or("/"), title),
+            };
+            let mut response = (status, html).into_response();
+            if path.is_some() {
+                set_cookie(&mut response, LOGIN_COOKIE, "", 0);
+            }
+            response
+        }
+    }
 }
 
 async fn finish_login(
@@ -496,8 +513,8 @@ async fn finish_login(
     id: &str,
     callback: ProviderCallback,
     headers: &HeaderMap,
-) -> Result<Response, (StatusCode, String)> {
-    let invalid = || (StatusCode::BAD_REQUEST, "/".into());
+) -> Result<Response, (StatusCode, Option<String>)> {
+    let invalid = || (StatusCode::BAD_REQUEST, None);
     let provider = app.provider(id).ok_or_else(invalid)?;
     let state = callback
         .state
@@ -509,10 +526,10 @@ async fn finish_login(
         .store
         .take_oidc_login(state, browser, id)
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "/".into()))?
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, None))?
         .ok_or_else(invalid)?;
     let return_to = login.return_to;
-    let reject = || (StatusCode::BAD_REQUEST, return_to.clone());
+    let reject = || (StatusCode::BAD_REQUEST, Some(return_to.clone()));
     if callback.error.is_some() || !provider.accepts_response_issuer(callback.iss.as_deref()) {
         return Err(reject());
     }
@@ -532,7 +549,7 @@ async fn finish_login(
             cookie(headers, SESSION_COOKIE),
         )
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, return_to.clone()))?
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Some(return_to.clone())))?
         .ok_or_else(reject)?;
     if let Some((destination, code)) = completion.cli_redirect {
         let mut destination = loopback_callback(&destination).ok_or_else(reject)?;
@@ -725,6 +742,21 @@ async fn cli_page(
         })
         .collect::<String>();
     let mut response = page(&app, "Sign in to the Scena CLI", &format!("<p>Continue if you started this sign-in from your terminal.</p><form method=\"post\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">{options}</form>")).into_response();
+    // Chromium applies form-action to the redirect after the CLI consent form.
+    let form_origins = app
+        .providers
+        .iter()
+        .map(|provider| provider.authorization_origin.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let policy = app.shell_csp.to_str().expect("shell CSP is ASCII").replace(
+        "form-action 'self'",
+        &format!("form-action 'self' {form_origins}"),
+    );
+    response.headers_mut().insert(
+        "content-security-policy",
+        policy.parse().expect("validated form origins"),
+    );
     set_cookie(&mut response, CLI_COOKIE, &csrf, LOGIN_TTL);
     Ok(response)
 }

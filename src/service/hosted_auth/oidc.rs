@@ -15,13 +15,15 @@ use std::{
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::RwLock;
 use url::Url;
 
 const GOOGLE_ISSUER: &str = "https://accounts.google.com";
 const MAX_PROVIDER_RESPONSE: usize = 1024 * 1024;
+const JWKS_MAX_AGE: Duration = Duration::from_secs(600);
+const JWKS_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 type Client = CoreClient<
     EndpointSet,
     EndpointNotSet,
@@ -59,13 +61,20 @@ enum Preset {
 pub(super) struct Provider {
     pub id: String,
     pub label: String,
+    pub authorization_origin: String,
     issuer: IssuerUrl,
     client_id: ClientId,
     secret: ClientSecret,
     redirect: RedirectUrl,
-    metadata: RwLock<CoreProviderMetadata>,
+    keys: RwLock<ProviderKeys>,
     auth_type: AuthType,
     http: ProviderHttp,
+}
+
+struct ProviderKeys {
+    metadata: CoreProviderMetadata,
+    fetched_at: Instant,
+    attempted_at: Option<Instant>,
 }
 
 fn config_path(config: &Path, file: &Path) -> PathBuf {
@@ -198,7 +207,9 @@ impl Provider {
                 "OIDC issuer mismatch for provider {}",
                 config.id
             );
-            https_url(metadata.authorization_endpoint().as_str())?;
+            let authorization_origin = https_url(metadata.authorization_endpoint().as_str())?
+                .origin()
+                .ascii_serialization();
             let token_endpoint = metadata
                 .token_endpoint()
                 .context("OIDC provider is missing a token endpoint")?;
@@ -220,11 +231,16 @@ impl Provider {
             providers.push(Self {
                 id: config.id,
                 label,
+                authorization_origin,
                 issuer,
                 client_id: ClientId::new(config.client_id),
                 secret: ClientSecret::new(secret),
                 redirect,
-                metadata: RwLock::new(metadata),
+                keys: RwLock::new(ProviderKeys {
+                    metadata,
+                    fetched_at: Instant::now(),
+                    attempted_at: None,
+                }),
                 auth_type,
                 http: http.clone(),
             });
@@ -247,7 +263,7 @@ impl Provider {
         return_to: String,
         cli_flow: Option<String>,
     ) -> (Url, CsrfToken, Login) {
-        let client = self.client(self.metadata.read().await.clone());
+        let client = self.client(self.keys.read().await.metadata.clone());
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
         let (url, state, nonce) = client
             .authorize_url(
@@ -281,7 +297,7 @@ impl Provider {
         nonce: String,
         verifier: String,
     ) -> Result<Identity> {
-        let client = self.client(self.metadata.read().await.clone());
+        let client = self.verified_client().await?;
         let token = client
             .exchange_code(AuthorizationCode::new(code))?
             .set_pkce_verifier(PkceCodeVerifier::new(verifier))
@@ -293,20 +309,51 @@ impl Provider {
             Err(ClaimsVerificationError::SignatureVerification(
                 SignatureVerificationError::NoMatchingKey,
             )) => {
-                let mut metadata = self.metadata.write().await;
-                let client = self.client(metadata.clone());
-                if let Ok(identity) = self.verify_token(&client, &token, &nonce) {
+                let mut keys = self.keys.write().await;
+                if let Ok(identity) =
+                    self.verify_token(&self.client(keys.metadata.clone()), &token, &nonce)
+                {
                     return Ok(identity);
                 }
-                let keys = CoreJsonWebKeySet::fetch_async(metadata.jwks_uri(), &self.http)
-                    .await
-                    .map_err(|_| anyhow::anyhow!("OIDC signing key refresh failed"))?;
-                *metadata = metadata.clone().set_jwks(keys);
-                self.verify_token(&self.client(metadata.clone()), &token, &nonce)
+                self.try_refresh(&mut keys).await?;
+                self.verify_token(&self.client(keys.metadata.clone()), &token, &nonce)
             }
             result => result,
         }
         .map_err(|_| anyhow::anyhow!("OIDC ID token failed verification"))
+    }
+
+    async fn verified_client(&self) -> Result<Client> {
+        let keys = self.keys.read().await;
+        if keys.fetched_at.elapsed() < JWKS_MAX_AGE {
+            return Ok(self.client(keys.metadata.clone()));
+        }
+        drop(keys);
+        let mut keys = self.keys.write().await;
+        if keys.fetched_at.elapsed() >= JWKS_MAX_AGE {
+            self.try_refresh(&mut keys).await?;
+            ensure!(
+                keys.fetched_at.elapsed() < JWKS_MAX_AGE,
+                "OIDC signing key cache expired"
+            );
+        }
+        Ok(self.client(keys.metadata.clone()))
+    }
+
+    async fn try_refresh(&self, keys: &mut ProviderKeys) -> Result<()> {
+        if keys
+            .attempted_at
+            .is_some_and(|attempt| attempt.elapsed() < JWKS_RETRY_INTERVAL)
+        {
+            return Ok(());
+        }
+        keys.attempted_at = Some(Instant::now());
+        let refreshed = CoreJsonWebKeySet::fetch_async(keys.metadata.jwks_uri(), &self.http)
+            .await
+            .map_err(|_| anyhow::anyhow!("OIDC signing key refresh failed"))?;
+        keys.metadata = keys.metadata.clone().set_jwks(refreshed);
+        keys.fetched_at = Instant::now();
+        Ok(())
     }
 
     fn verify_token(

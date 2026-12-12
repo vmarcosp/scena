@@ -41,7 +41,9 @@ CREATE TABLE hosted_oidc_login (
     state_digest TEXT PRIMARY KEY, browser_digest TEXT NOT NULL, provider TEXT NOT NULL,
     nonce TEXT NOT NULL, verifier TEXT NOT NULL, return_to TEXT NOT NULL,
     cli_flow TEXT, expires_at INTEGER NOT NULL
-);";
+);
+CREATE INDEX hosted_oidc_login_expiry ON hosted_oidc_login(expires_at);
+CREATE INDEX hosted_cli_login_expiry ON hosted_cli_login(expires_at);";
 
 pub(crate) const LOGIN_TTL: i64 = 600;
 pub(crate) const BROWSER_TTL: i64 = 12 * 3600;
