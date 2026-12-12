@@ -59,20 +59,24 @@ that the reader can open the intended review and post a comment if allowed.
 Keep the Compose project, original image digest and volume name. A restart
 test checks persistence. A recovery test needs a separate copy of the data.
 
+For Compose, work in the original project directory and run
+`container=$(docker compose ps -q scena)`. For the manual Docker example,
+run `container=scena-hosted` instead. Confirm the target with
+`docker inspect --format '{{.Name}} {{.Image}}' "$container"` before you
+stop or copy anything. Keep this shell open throughout the rehearsal.
+
 For a **private server running v0.6.0 or earlier**, the built-in backup
 command only supports authenticated storage. Before changing the image, stop
-writes and back up the whole volume. Run this Bash block in the original
-Compose directory while the service is running. It briefly stops the service.
+writes and back up the whole volume. Run this Bash block while the service is running. It briefly stops the service.
 
 ```bash
 (
   set -eu
   umask 077
-  container=$(docker compose ps -q scena)
   image=$(docker inspect --format '{{.Image}}' "$container")
   check=$(mktemp -d)
-  docker compose stop scena
-  trap 'docker compose start scena' EXIT
+  docker stop "$container"
+  trap 'docker start "$container"' EXIT
   docker run --rm --volumes-from "$container:ro" --entrypoint tar "$image" \
     -C /data -cf - . > "$check/volume.tar"
   tar -tf "$check/volume.tar" >/dev/null
@@ -92,26 +96,26 @@ docker run --rm -i -v "$RECOVERY:/data" --entrypoint tar "$IMAGE" \
 
 For **v0.6.1 or later**, use a matching CLI and server. The following
 commands take a SQLite snapshot of a running private or authenticated
-Compose server. Run each step in order and stop if a command fails.
+Docker server. Run each step in order and stop if a command fails.
 
 ```sh
 umask 077
 CHECK=$(mktemp -d)
-SNAP=$(docker compose exec -T scena mktemp -d)/scena.sqlite3
-docker compose exec -T scena scena hosted backup --data-dir /data --backup "$SNAP"
-docker compose cp "scena:$SNAP" "$CHECK/scena.sqlite3"
+SNAP=$(docker exec "$container" mktemp -d)/scena.sqlite3
+docker exec "$container" scena hosted backup --data-dir /data --backup "$SNAP"
+docker cp "$container:$SNAP" "$CHECK/scena.sqlite3"
 chmod 0600 "$CHECK/scena.sqlite3"
 scena hosted doctor --backup "$CHECK/scena.sqlite3"
-docker compose exec -T scena rm -- "$SNAP"
+docker exec "$container" rm -- "$SNAP"
 ```
 
 Copy the verified backup to protected storage outside the host. Store the
 author's source files separately. To rehearse recovery, use a new volume.
 The container reads the snapshot from standard input. Set `IMAGE` to the
-matching image ID from the current Compose project.
+matching image ID from the running container.
 
 ```sh
-IMAGE=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q scena)")
+IMAGE=$(docker inspect --format '{{.Image}}' "$container")
 RECOVERY=$(docker volume create)
 docker run --rm -i -v "$RECOVERY:/data" --entrypoint sh "$IMAGE" -ec '
   umask 077

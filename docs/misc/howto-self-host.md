@@ -26,7 +26,7 @@ separate storage.
 ## Install the CLI
 
 For Docker Compose, install Docker with the Compose plugin on your host.
-Install Scena v0.6.0 or later on the same host. The wizard uses the matching
+Install Scena v0.6.1 or later on the same host. The wizard uses the matching
 image from GitHub Container Registry by default.
 
 ```sh

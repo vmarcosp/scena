@@ -497,9 +497,11 @@ async fn private_maintenance_preserves_source_and_refuses_unsafe_destinations() 
     assert_eq!(source.metadata().unwrap().mode() & 0o777, 0o700);
     backup(&source, &snapshot).await.unwrap();
     assert_eq!(snapshot.metadata().unwrap().mode() & 0o777, 0o600);
-    let wal = source.join("reviews.sqlite3-wal");
-    assert!(backup(&source, &wal).await.is_err());
-    assert!(!wal.exists());
+    for suffix in ["-wal", "-WaL", "-SHM", "-Journal"] {
+        let path = source.join(format!("{DATABASE}{suffix}"));
+        assert!(backup(&source, &path).await.is_err());
+        assert!(!path.exists());
+    }
     let target = root.path().join("target");
     std::fs::create_dir(&target).unwrap();
     symlink("missing", target.join("reviews.sqlite3-journal")).unwrap();

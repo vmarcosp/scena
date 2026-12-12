@@ -170,7 +170,7 @@ pub(crate) fn lock_volume(directory: &Path, exclusive: bool) -> Result<File> {
 fn require_protected_directory(directory: &Path) -> Result<()> {
     ensure!(
         directory.symlink_metadata()?.mode() & 0o022 == 0,
-        "authenticated storage directory cannot allow group or other users to write"
+        "hosted storage directory cannot allow group or other users to write"
     );
     Ok(())
 }
@@ -201,11 +201,15 @@ fn backup_parent(path: &Path) -> &Path {
 }
 
 async fn write_backup(pool: &SqlitePool, destination: &Path) -> Result<()> {
+    // SQLite sidecar names also collide on case-insensitive volumes.
+    let name = destination
+        .as_os_str()
+        .as_encoded_bytes()
+        .to_ascii_lowercase();
     ensure!(
-        !["-wal", "-shm", "-journal"].iter().any(|suffix| destination
-            .as_os_str()
-            .as_encoded_bytes()
-            .ends_with(suffix.as_bytes())),
+        !["-wal", "-shm", "-journal"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix.as_bytes())),
         "choose a snapshot filename other than a SQLite sidecar"
     );
     let parent = backup_parent(destination);

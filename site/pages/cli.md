@@ -46,7 +46,7 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 
 ## Hosted commands
 
-Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.0 or a [matching source build](/docs/deploy/#build-from-a-checkout).
+Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.1 or later, or a [matching source build](/docs/deploy/#build-from-a-checkout).
 
 | Command | Purpose |
 | --- | --- |

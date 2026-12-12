@@ -10,7 +10,7 @@ stable IPv4 address. It serves HTTP without DNS, TLS, or a sign-in provider.
 
 ## Requirements
 
-- Install Scena v0.6.0 and Docker with Compose on the server.
+- Install Scena v0.6.1 or later and Docker with Compose on the server.
   [Install the CLI](howto-install.md)
 - Choose a stable private IPv4 address on the Docker host. Setup accepts
   RFC 1918 addresses, including `192.168.1.20`, and shared VPN addresses in
