@@ -4,10 +4,10 @@ use openidconnect::{
     AccessTokenHash, AsyncHttpClient, AuthType, AuthorizationCode, ClaimsVerificationError,
     ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest,
     HttpResponse, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier,
-    RedirectUrl, Scope, SignatureVerificationError, TokenResponse,
+    PrivateSigningKey, RedirectUrl, Scope, SignatureVerificationError, TokenResponse,
     core::{
-        CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreJsonWebKeySet,
-        CoreProviderMetadata, CoreTokenResponse,
+        CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreHmacKey, CoreJsonWebKeySet,
+        CoreJwsSigningAlgorithm, CoreProviderMetadata, CoreTokenResponse,
     },
 };
 use serde::Deserialize;
@@ -376,11 +376,21 @@ impl Provider {
         }
         if let Some(expected) = claims.access_token_hash() {
             let algorithm = id_token.signing_alg().map_err(|_| rejected())?;
-            let key = id_token
-                .signing_key(&verifier)
-                .map_err(ClaimsVerificationError::SignatureVerification)?;
-            let hash = AccessTokenHash::from_token(token.access_token(), algorithm, key)
-                .map_err(|_| rejected())?;
+            let hash = if matches!(
+                algorithm,
+                CoreJwsSigningAlgorithm::HmacSha256
+                    | CoreJwsSigningAlgorithm::HmacSha384
+                    | CoreJwsSigningAlgorithm::HmacSha512
+            ) {
+                let key = CoreHmacKey::new(self.secret.secret().as_bytes()).as_verification_key();
+                AccessTokenHash::from_token(token.access_token(), algorithm, &key)
+            } else {
+                let key = id_token
+                    .signing_key(&verifier)
+                    .map_err(ClaimsVerificationError::SignatureVerification)?;
+                AccessTokenHash::from_token(token.access_token(), algorithm, key)
+            }
+            .map_err(|_| rejected())?;
             if expected != &hash {
                 return Err(rejected());
             }
@@ -450,3 +460,6 @@ impl<'a> AsyncHttpClient<'a> for ProviderHttp {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
