@@ -690,7 +690,8 @@ dialog nav span {
   font-size: 14px;
   font-weight: 620;
 }
-#origins input {
+#origins input,
+#origins select {
   border: 1px solid var(--line);
   font:
     400 16px "DM Sans",
@@ -703,6 +704,13 @@ dialog nav span {
   display: block;
   margin-top: 6px;
 }
+#origins #callback {
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: 15px;
+}
+#origins #callback:empty { display: none; }
 #origins output {
   color: var(--accent);
   font-size: 14px;

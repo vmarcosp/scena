@@ -101,7 +101,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
     }
     setTimeout(() => {
       label.textContent = original;
-      button.disabled = false;
+      button.disabled = button.closest(".example")?.getAttribute("data-invalid") === "true";
     }, 1500);
   };
 }
@@ -196,38 +196,3 @@ document.addEventListener("keydown", (event) => {
     (links[next] ?? field).focus();
   }
 });
-
-// Only the private-network Docker example needs host substitution.
-const origins = document.querySelector<HTMLFormElement>("#origins");
-if (origins) {
-  const snippet = origins.nextElementSibling!.querySelector("code")!;
-  const template = snippet.textContent!;
-  const error = origins.querySelector("output")!;
-  const copy = origins.nextElementSibling!.querySelector("button")!;
-  origins.hidden = false;
-  origins.onsubmit = (e) => e.preventDefault();
-  origins.oninput = () => {
-    const [app, preview] = [...origins.querySelectorAll("input")].map((input) =>
-      input.value.trim().toLowerCase(),
-    );
-    const valid = (host: string) =>
-      host.length <= 253 &&
-      host.includes(".") &&
-      host
-        .split(".")
-        .every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
-    error.textContent =
-      !valid(app) || !valid(preview)
-        ? "Enter hostnames without a protocol, port, or path."
-        : app === preview
-          ? "Choose a separate hostname for the preview."
-          : "";
-    copy.disabled = !!error.textContent;
-    snippet.textContent = copy.disabled
-      ? template
-      : template.replaceAll(
-          /scena(-preview)?\.example\.lan/g,
-          (_, isPreview) => (isPreview ? preview : app),
-        );
-  };
-}

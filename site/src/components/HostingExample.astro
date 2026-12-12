@@ -1,0 +1,60 @@
+<script>
+// Only interpolate validated, shell-safe values. Never collect client secrets.
+const origins = document.querySelector<HTMLFormElement>("#origins");
+if (origins) {
+  const example = origins.nextElementSibling!;
+  const snippet = example.querySelector("code")!;
+  const template = snippet.textContent!;
+  const error = origins.querySelector("output")!;
+  const copy = example.querySelector("button")!;
+  const callback = origins.querySelector<HTMLElement>("#callback");
+  const issuer = origins.querySelector<HTMLInputElement>("[name=issuer]");
+  const validHost = (host: string) =>
+    host.length <= 253 &&
+    host.includes(".") &&
+    host.split(".").every((label) =>
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label),
+    ) && URL.canParse("https://" + host) &&
+    new URL("https://" + host).hostname === host &&
+    !/^\d+(?:\.\d+){3}$/.test(host);
+  origins.hidden = false;
+  origins.onsubmit = (e) => e.preventDefault();
+  function updateExample() {
+    const fields = new FormData(origins!);
+    const app = String(fields.get("app")).trim().toLowerCase();
+    const preview = String(fields.get("preview")).trim().toLowerCase();
+    const google = fields.get("provider") === "google";
+    if (issuer) issuer.parentElement!.hidden = google;
+    const url = google ? "https://accounts.google.com" : issuer?.value.trim();
+    error.textContent =
+      !validHost(app) || !validHost(preview)
+        ? "Enter DNS hostnames without a protocol, port, or path."
+        : app === preview
+          ? "Choose a separate hostname for the preview."
+          : callback && (!url || !/^https:\/\/[a-zA-Z0-9._:/~-]+$/.test(url) ||
+              !URL.canParse(url) || url.startsWith("https:///") ||
+              (!google && new URL(url).hostname === "accounts.google.com"))
+            ? "Choose Google for accounts.google.com or enter a valid HTTPS issuer."
+            : "";
+    const invalid = !!error.textContent;
+    example.setAttribute("data-invalid", String(invalid));
+    copy.disabled = invalid;
+    if (callback) {
+      callback.textContent = invalid ? "" :
+        "Register this callback URL with your provider: https://" + app +
+        "/auth/callback/" + (google ? "google" : "local");
+    }
+    const command = template.replaceAll(
+      /scena(-preview)?\.example\.lan/g,
+      (_, isPreview) => isPreview ? preview : app,
+    );
+    snippet.textContent = invalid ? template : callback && url
+      ? command.replace("https://accounts.google.com", url)
+          .replace("--dry-run", fields.get("proxy") === "external"
+            ? "--external-proxy --dry-run" : "--dry-run")
+      : command;
+  }
+  origins.oninput = updateExample;
+  updateExample();
+}
+</script>

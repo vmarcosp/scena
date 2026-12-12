@@ -1,4 +1,5 @@
 ---
+import HostingExample from "../components/HostingExample.astro";
 import GuideMenu from "../components/GuideMenu.astro";
 import Page from "../layouts/Page.astro";
 import { pages } from "../../guides.ts";
@@ -55,6 +56,7 @@ const markdown = page.url + "index.md";
     </GuideMenu>
     <main id="main">
       <article set:html={body} />
+      {body.includes('id="origins"') && <HostingExample />}
       <footer>
         <a href="#main">Back to top</a>
         <a href={page.source}>Edit on GitHub <Fragment set:html={icon("external")} /></a>

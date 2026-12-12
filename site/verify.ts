@@ -72,7 +72,17 @@ try {
   await page.goto("/docs/deploy/");
   await page.locator("#origins input").first().fill("reviews.team.test");
   assert.match(await page.locator("#origins + div code").innerText(), /--app reviews.team.test/);
-  await page.locator("#origins input").last().fill("reviews.team.test");
+  assert.match(await page.locator("#callback").innerText(), /reviews.team.test\/auth\/callback\/google/);
+  await page.selectOption("#origins [name=provider]", "local");
+  await page.selectOption("#origins [name=proxy]", "external");
+  await page.fill("#origins [name=issuer]", "https://sso.team.test/oidc");
+  assert.match(await page.locator("#callback").innerText(), /callback\/local/);
+  const plan = await page.locator("#origins + div code").innerText();
+  assert(plan.includes("--external-proxy") && plan.includes("https://sso.team.test/oidc"));
+  await page.fill("#origins [name=issuer]", "https://sso.team.test/$(id)");
+  assert(await page.locator("#origins + div button").isDisabled());
+  await page.selectOption("#origins [name=provider]", "google");
+  await page.fill("#origins [name=preview]", "reviews.team.test");
   assert(await page.locator("#origins + div button").isDisabled());
 
   // The mobile reader must reserve the correct space even on a slow connection.
