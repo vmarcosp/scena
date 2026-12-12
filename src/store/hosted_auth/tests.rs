@@ -476,3 +476,47 @@ async fn snapshot_requires_the_tables_used_to_revoke_credentials_on_restore() {
             .contains("authentication schema")
     );
 }
+
+#[tokio::test]
+async fn private_maintenance_preserves_source_and_refuses_unsafe_destinations() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("private");
+    let db = source.join(DATABASE);
+    let snapshot = root.path().join("snapshot");
+    assert!(backup(&source, &snapshot).await.is_err());
+    assert!(!source.exists());
+    Store::open_hosted(&source)
+        .await
+        .unwrap()
+        .pool()
+        .close()
+        .await;
+    let bytes = std::fs::read(&db).unwrap();
+    assert_eq!(db.metadata().unwrap().mode() & 0o777, 0o600);
+    assert_eq!(source.metadata().unwrap().mode() & 0o777, 0o700);
+    backup(&source, &snapshot).await.unwrap();
+    assert_eq!(snapshot.metadata().unwrap().mode() & 0o777, 0o600);
+    let wal = source.join("reviews.sqlite3-wal");
+    assert!(backup(&source, &wal).await.is_err());
+    assert!(!wal.exists());
+    let target = root.path().join("target");
+    std::fs::create_dir(&target).unwrap();
+    symlink("missing", target.join("reviews.sqlite3-journal")).unwrap();
+    assert!(restore(&target, &snapshot).await.is_err());
+    assert_eq!(target.read_dir().unwrap().count(), 1);
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(inspect(&source).await.is_err());
+    assert!(Store::open_hosted(&source).await.is_err());
+    assert_eq!(std::fs::read(&db).unwrap(), bytes);
+    let local = root.path().join("local");
+    Store::open_directory(&local)
+        .await
+        .unwrap()
+        .pool()
+        .close()
+        .await;
+    assert!(backup(&local, &root.path().join("other")).await.is_err());
+    assert!(!local.join("hosted.lock").exists());
+    assert!(inspect(&local).await.is_err());
+}

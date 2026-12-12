@@ -201,9 +201,18 @@ fn backup_parent(path: &Path) -> &Path {
 }
 
 async fn write_backup(pool: &SqlitePool, destination: &Path) -> Result<()> {
+    ensure!(
+        !["-wal", "-shm", "-journal"].iter().any(|suffix| destination
+            .as_os_str()
+            .as_encoded_bytes()
+            .ends_with(suffix.as_bytes())),
+        "choose a snapshot filename other than a SQLite sidecar"
+    );
     let parent = backup_parent(destination);
     let temp = NamedTempFile::new_in(parent)?;
     snapshot(pool, temp.path()).await?;
+    inspect_backup(temp.path()).await?;
+    standalone(destination)?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(destination)
         .context("creating backup; choose an unused backup path")?;
@@ -257,7 +266,7 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
         "use an organization name with 1 to 200 bytes and no control characters"
     );
     ensure!(!backup.try_exists()?, "choose an unused backup path");
-    let options = Store::database_options(directory, false, true)
+    let options = Store::database_options(directory, false)
         .context("migrate requires an existing trusted hosted database; use scena hosted init for a new volume")?;
     let _lock = lock_volume(directory, true)?;
     require_protected_directory(directory)?;
@@ -306,50 +315,32 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
 }
 
 pub(crate) async fn backup(directory: &Path, destination: &Path) -> Result<()> {
+    let path = live_database_path(directory)?;
+    let pool = inspect_pool(&path, false).await?;
+    hosted_mode(&pool).await?;
     let _lock = lock_volume(directory, false)?;
-    let store = Store::open_protected(directory).await?;
-    write_backup(store.pool(), destination).await
+    write_backup(&pool, destination).await
 }
 
 pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
-    let _lock = lock_volume(directory, true)?;
-    require_protected_directory(directory)?;
-    let target = directory.join(DATABASE);
-    match target.symlink_metadata() {
-        Ok(_) => anyhow::bail!(
-            "restore requires a fresh volume; choose a directory without an existing database"
-        ),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-        Err(error) => return Err(error.into()),
+    let source = backup_pool(backup).await?;
+    let mode = validate_snapshot(&source).await?;
+    if directory.try_exists()? {
+        require_empty_restore_directory(directory)?;
     }
-    let metadata = backup.symlink_metadata()?;
-    ensure!(
-        metadata.is_file() && metadata.mode() & 0o077 == 0,
-        "SQLite backup must be a private regular file"
-    );
-    let source =
-        SqlitePool::connect_with(SqliteConnectOptions::new().filename(backup).read_only(true))
-            .await?;
-    let mode = database_mode(&source).await?;
-    ensure!(
-        mode == AUTHENTICATED || mode == "hosted",
-        "backup must contain hosted Scena storage"
-    );
+    let _lock = lock_volume(directory, true)?;
+    require_empty_restore_directory(directory)?;
+    let target = directory.join(DATABASE);
     let temp = NamedTempFile::new_in(directory)?;
     snapshot(&source, temp.path()).await?;
     source.close().await;
-
-    let staged = SqlitePool::connect_with(
-        SqliteConnectOptions::new()
-            .filename(temp.path())
-            .foreign_keys(true),
-    )
-    .await?;
-    let check: String = sqlx::query_scalar("PRAGMA quick_check")
-        .fetch_one(&staged)
+    if mode == HostedMode::Authenticated {
+        let staged = SqlitePool::connect_with(
+            SqliteConnectOptions::new()
+                .filename(temp.path())
+                .foreign_keys(true),
+        )
         .await?;
-    ensure!(check == "ok", "SQLite backup failed its integrity check");
-    if mode == AUTHENTICATED {
         let mut tx = staged.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::raw_sql(
             "UPDATE hosted_credentials SET revoked_at = coalesce(revoked_at, unixepoch());
@@ -360,19 +351,25 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        staged.close().await;
     }
-    staged.close().await;
+    inspect_backup(temp.path()).await?;
 
-    for suffix in ["-wal", "-shm", "-journal"] {
-        ensure!(
-            !directory.join(format!("{DATABASE}{suffix}")).try_exists()?,
-            "unexpected SQLite journal in the destination volume"
-        );
-    }
+    standalone(&target)?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(target)
         .context("installing restored database into a fresh volume")?;
     File::open(directory)?.sync_all()?;
+    Ok(())
+}
+
+fn require_empty_restore_directory(directory: &Path) -> Result<()> {
+    for entry in directory.read_dir()? {
+        ensure!(
+            entry?.file_name() == "hosted.lock",
+            "restore requires a fresh volume; choose an empty data directory"
+        );
+    }
     Ok(())
 }
 
@@ -387,7 +384,7 @@ impl Store {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(
-                Self::database_options(directory, false, true)
+                Self::database_options(directory, false)
                     .context("initialize the volume with scena hosted init or convert it with scena hosted migrate")?,
             )
             .await?;
@@ -639,14 +636,38 @@ async fn insert_credential(
 #[cfg(test)]
 mod tests;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HostedMode {
+    Private,
+    Authenticated,
+}
+
+impl HostedMode {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Private => "Private-network",
+            Self::Authenticated => "Authenticated",
+        }
+    }
+}
+
+async fn hosted_mode(pool: &SqlitePool) -> Result<HostedMode> {
+    match database_mode(pool).await?.as_str() {
+        "hosted" => Ok(HostedMode::Private),
+        AUTHENTICATED => Ok(HostedMode::Authenticated),
+        _ => anyhow::bail!("Use a database with a hosted Scena storage marker."),
+    }
+}
+
 pub(crate) struct StorageInspection {
+    pub(crate) mode: HostedMode,
     pub(crate) integrity: bool,
     pub(crate) foreign_keys: bool,
     pub(crate) administrator: Option<bool>,
 }
 
 /// Inspect an existing store without creating a directory, lock file or database.
-pub(crate) async fn inspect(directory: &Path) -> Result<StorageInspection> {
+fn live_database_path(directory: &Path) -> Result<std::path::PathBuf> {
     let metadata = directory
         .symlink_metadata()
         .context("Open an existing data directory as the service user.")?;
@@ -667,37 +688,51 @@ pub(crate) async fn inspect(directory: &Path) -> Result<StorageInspection> {
             && metadata.uid() == rustix::process::geteuid().as_raw(),
         "Use an owner-owned private regular reviews.sqlite3 file."
     );
-    let pool = inspect_pool(&path, false)
+    Ok(path)
+}
+
+pub(crate) async fn inspect(directory: &Path) -> Result<StorageInspection> {
+    let pool = inspect_pool(&live_database_path(directory)?, false)
         .await
         .context("Open reviews.sqlite3 with read access as the service user.")?;
-    ensure!(
-        database_mode(&pool).await.context(
-            "Read the Scena storage mode. Check that the path contains an intact Scena database."
-        )? == AUTHENTICATED,
-        "Point doctor at an authenticated Scena volume."
-    );
+    let mode = hosted_mode(&pool).await?;
+    check_review_schema(&pool).await?;
     let integrity = sqlite_integrity(&pool, "PRAGMA quick_check").await;
     let foreign_keys = sqlite_foreign_keys(&pool).await;
-    let administrator =
+    let administrator = if mode == HostedMode::Authenticated {
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)")
             .fetch_one(&pool)
             .await
-            .ok();
+            .ok()
+    } else {
+        None
+    };
     Ok(StorageInspection {
+        mode,
         integrity,
         foreign_keys,
         administrator,
     })
 }
 
-pub(crate) async fn inspect_backup(path: &Path) -> Result<()> {
+async fn backup_pool(path: &Path) -> Result<SqlitePool> {
     let metadata = path
         .symlink_metadata()
         .context("Provide a readable Scena SQLite snapshot.")?;
     ensure!(
-        metadata.is_file() && metadata.mode() & 0o077 == 0,
+        metadata.is_file()
+            && metadata.nlink() == 1
+            && metadata.uid() == rustix::process::geteuid().as_raw()
+            && metadata.mode() & 0o077 == 0,
         "Use a private regular backup file."
     );
+    standalone(path)?;
+    inspect_pool(path, true)
+        .await
+        .context("Open a standalone snapshot created by scena hosted backup or migrate.")
+}
+
+fn standalone(path: &Path) -> Result<()> {
     for suffix in ["-wal", "-shm", "-journal"] {
         let mut journal = path.as_os_str().to_os_string();
         journal.push(suffix);
@@ -706,38 +741,43 @@ pub(crate) async fn inspect_backup(path: &Path) -> Result<()> {
             _ => anyhow::bail!("Use a standalone snapshot without SQLite journal files."),
         }
     }
-    let pool = inspect_pool(path, true)
-        .await
-        .context("Open a standalone snapshot created by scena hosted backup or migrate.")?;
-    let mode = database_mode(&pool)
-        .await
-        .context("The snapshot is missing a valid Scena storage marker.")?;
-    ensure!(
-        mode == AUTHENTICATED || mode == "hosted",
-        "Use a snapshot of Scena hosted storage."
-    );
+    Ok(())
+}
+
+async fn check_review_schema(pool: &SqlitePool) -> Result<()> {
     sqlx::query(
         "SELECT registrations.review, revisions.html, threads.body, replies.body
                  FROM registrations, revisions, threads, replies LIMIT 0",
     )
-    .execute(&pool)
+    .execute(pool)
     .await
-    .context("The snapshot lacks the hosted review schema.")?;
-    if mode == AUTHENTICATED {
+    .context("The database lacks the hosted review schema.")?;
+    Ok(())
+}
+
+pub(crate) async fn inspect_backup(path: &Path) -> Result<HostedMode> {
+    let pool = backup_pool(path).await?;
+    validate_snapshot(&pool).await
+}
+
+async fn validate_snapshot(pool: &SqlitePool) -> Result<HostedMode> {
+    let mode = hosted_mode(pool).await?;
+    check_review_schema(pool).await?;
+    if mode == HostedMode::Authenticated {
         sqlx::query(
             "SELECT hosted_credentials.revoked_at, hosted_users.instance_admin
                      FROM hosted_credentials, hosted_users, hosted_cli_login,
                           hosted_oidc_login, hosted_bootstrap LIMIT 0",
         )
-        .execute(&pool)
+        .execute(pool)
         .await
         .context("The snapshot lacks the authentication schema required for restore.")?;
     }
     ensure!(
-        sqlite_integrity(&pool, "PRAGMA integrity_check").await && sqlite_foreign_keys(&pool).await,
+        sqlite_integrity(pool, "PRAGMA integrity_check").await && sqlite_foreign_keys(pool).await,
         "The snapshot failed SQLite integrity or foreign key checks."
     );
-    Ok(())
+    Ok(mode)
 }
 
 async fn inspect_pool(path: &Path, immutable: bool) -> Result<SqlitePool, sqlx::Error> {

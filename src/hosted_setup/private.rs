@@ -76,7 +76,7 @@ pub(crate) fn list_interfaces(json: bool) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn validate(ip: Ipv4Addr, app: u16, preview: u16) -> Result<()> {
+pub(crate) fn validate(ip: Ipv4Addr, app: u16, preview: u16) -> Result<()> {
     ensure!(
         crate::tailnet::private_address(ip),
         "choose a private, tailnet or loopback IPv4 address on this host"

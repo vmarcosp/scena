@@ -111,6 +111,34 @@ async fn hosted_admission(State(app): State<HostedApp>, req: Request, next: Next
         return StatusCode::FORBIDDEN.into_response();
     };
     let path = req.uri().path();
+    if req.method() == Method::GET && path == "/readyz" {
+        use super::hosted_auth::{READY_HOST_ROLE, READY_MODE, READY_VERSION};
+        let role = if host.eq_ignore_ascii_case(&app.app_authority) {
+            "app"
+        } else if host.eq_ignore_ascii_case(&app.preview_authority) {
+            "preview"
+        } else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
+        let mode = sqlx::query_scalar::<_, String>("SELECT mode FROM storage_mode WHERE id = 1")
+            .fetch_one(app.store.pool())
+            .await;
+        if mode.as_deref().ok() != Some("hosted") {
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+        return protect_hosted(
+            (
+                [
+                    (READY_MODE, "private"),
+                    (READY_HOST_ROLE, role),
+                    (READY_VERSION, env!("CARGO_PKG_VERSION")),
+                ],
+                "ready",
+            )
+                .into_response(),
+            &app.shell_csp,
+        );
+    }
     if host.eq_ignore_ascii_case(&app.preview_authority) {
         if req.method() != Method::GET || !path.starts_with("/preview/") {
             return StatusCode::NOT_FOUND.into_response();
@@ -792,6 +820,14 @@ mod tests {
             StatusCode::OK
         );
 
+        for (origin, role) in [(&app_origin, "app"), (&preview_origin, "preview")] {
+            let response = http.get(format!("{origin}/readyz")).send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["x-scena-mode"], "private");
+            assert_eq!(response.headers()["x-scena-host-role"], role);
+            assert_eq!(response.text().await.unwrap(), "ready");
+        }
+
         let html = "<!doctype html><html><head><title>Test Doc</title></head><body><h1 data-scena-anchor=\"hero\">Hi</h1></body></html>";
         let published = remote.publish(html, None, None, None).await.unwrap();
         let review_id = published["review_id"].as_str().unwrap().to_owned();
@@ -917,6 +953,37 @@ mod tests {
             .unwrap();
         assert_eq!(republished["review_id"], review_id);
         assert_eq!(republished["revision"], expected_rev2);
+
+        // Exercise online backup while the server still owns the source volume.
+        use crate::store::hosted_auth::{HostedMode, backup, inspect, inspect_backup, restore};
+        let recovery = tempfile::tempdir().unwrap();
+        let snapshot = recovery.path().join("backup.sqlite3");
+        let restored = recovery.path().join("restored");
+        backup(dir.path(), &snapshot).await.unwrap();
+        assert!(backup(dir.path(), &snapshot).await.is_err());
+        assert_eq!(
+            inspect_backup(&snapshot).await.unwrap(),
+            HostedMode::Private
+        );
+        restore(&restored, &snapshot).await.unwrap();
+        assert!(restore(dir.path(), &snapshot).await.is_err());
+        assert!(restore(&restored, &snapshot).await.is_err());
+        assert_eq!(inspect(&restored).await.unwrap().mode, HostedMode::Private);
+        assert!(Store::open_protected(&restored).await.is_err());
+        let recovered = Store::open_hosted(&restored).await.unwrap();
+        let thread = recovered
+            .lookup(&review_id, &thread_id.to_string())
+            .await
+            .unwrap();
+        assert_eq!(thread["quoted_content"]["body"], "Please refine the hero");
+        assert_eq!(thread["quoted_content"]["replies"][0]["body"], "Updated!");
+        let bytes: Vec<u8> = sqlx::query_scalar("SELECT html FROM revisions WHERE digest = ?")
+            .bind(&expected_rev2)
+            .fetch_one(recovered.pool())
+            .await
+            .unwrap();
+        assert_eq!(bytes, html_v2.as_bytes());
+        recovered.pool().close().await;
 
         // Restart server on the same data directory and verify persistence
         shutdown.send_replace(true);

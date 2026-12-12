@@ -2,7 +2,7 @@ use crate::{
     service::hosted_auth::{
         READY_HOST_ROLE, READY_MODE, READY_VERSION, https_origin, inspect_oidc, secure_http,
     },
-    store::hosted_auth::{inspect, inspect_backup},
+    store::hosted_auth::{HostedMode, inspect, inspect_backup},
 };
 use anyhow::{Result, ensure};
 use clap::Args;
@@ -15,8 +15,17 @@ use uuid::Uuid;
 #[derive(Args)]
 pub struct Doctor {
     /// Check the private database as the user running the server.
-    #[arg(long, required_unless_present_any = ["public_url", "backup"])]
+    #[arg(long, required_unless_present_any = ["public_url", "backup", "private_ip"])]
     data_dir: Option<PathBuf>,
+    /// Check the app and preview ports on this explicit private or loopback IPv4 address.
+    #[arg(long, conflicts_with = "public_url")]
+    private_ip: Option<std::net::Ipv4Addr>,
+    /// Private app port (default 8787).
+    #[arg(long, requires = "private_ip")]
+    app_port: Option<u16>,
+    /// Private preview port (default 8788).
+    #[arg(long, requires = "private_ip")]
+    preview_port: Option<u16>,
     /// Check the HTTPS app host.
     #[arg(long, requires = "preview_origin")]
     public_url: Option<String>,
@@ -88,24 +97,25 @@ pub async fn run(args: Doctor) -> Result<()> {
                 checks.push(Check::new(
                     "storage",
                     Status::Pass,
-                    "Private database with the authenticated storage marker.",
+                    format!("{} hosted database.", storage.mode.label()),
                 ));
-                let administrator = match storage.administrator {
-                    Some(true) => {
-                        Check::new("administrator", Status::Pass, "Administrator assigned.")
-                    }
-                    Some(false) => Check::new(
-                        "administrator",
-                        Status::Warn,
-                        "Run scena hosted bootstrap on the server and finish /auth/bootstrap.",
-                    ),
-                    None => Check::new(
-                        "administrator",
-                        Status::Fail,
-                        "Check that the hosted user table is present and readable.",
-                    ),
-                };
-                checks.push(administrator);
+                if storage.mode == HostedMode::Authenticated {
+                    checks.push(match storage.administrator {
+                        Some(true) => {
+                            Check::new("administrator", Status::Pass, "Administrator assigned.")
+                        }
+                        Some(false) => Check::new(
+                            "administrator",
+                            Status::Warn,
+                            "Run scena hosted bootstrap on the server and finish /auth/bootstrap.",
+                        ),
+                        None => Check::new(
+                            "administrator",
+                            Status::Fail,
+                            "Check that the hosted user table is present and readable.",
+                        ),
+                    });
+                }
                 checks.push(Check::test(
                     "sqlite_integrity",
                     storage.integrity,
@@ -125,12 +135,24 @@ pub async fn run(args: Doctor) -> Result<()> {
     if let (Some(app), Some(preview)) = (&args.public_url, &args.preview_origin) {
         remote_checks(app, preview, &args, &mut checks).await;
     }
+    if let Some(ip) = args.private_ip {
+        private_checks(
+            ip,
+            args.app_port.unwrap_or(8787),
+            args.preview_port.unwrap_or(8788),
+            &mut checks,
+        )
+        .await;
+    }
     match &args.backup {
         Some(path) => checks.push(match inspect_backup(path).await {
-            Ok(()) => Check::new(
+            Ok(mode) => Check::new(
                 "backup",
                 Status::Pass,
-                "Hosted SQLite snapshot passed integrity and foreign key checks.",
+                format!(
+                    "{} hosted snapshot passed integrity and foreign key checks.",
+                    mode.label()
+                ),
             ),
             Err(error) => Check::new("backup", Status::Fail, error.to_string()),
         }),
@@ -155,6 +177,49 @@ pub async fn run(args: Doctor) -> Result<()> {
     }
     ensure!(ok, "hosted diagnostics failed");
     Ok(())
+}
+
+async fn private_checks(
+    ip: std::net::Ipv4Addr,
+    app_port: u16,
+    preview_port: u16,
+    checks: &mut Vec<Check>,
+) {
+    if let Err(error) = crate::hosted_setup::private::validate(ip, app_port, preview_port) {
+        checks.push(Check::new("origins", Status::Fail, error.to_string()));
+        return;
+    }
+    #[allow(deprecated, reason = "ring keeps release builds free of CMake")]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(5))
+        .build();
+    let Ok(client) = client else {
+        checks.push(Check::new(
+            "private_network",
+            Status::Fail,
+            "Cannot initialize the HTTP client.",
+        ));
+        return;
+    };
+    let app = Url::parse(&format!("http://{ip}:{app_port}")).unwrap();
+    let preview = Url::parse(&format!("http://{ip}:{preview_port}")).unwrap();
+    let (app_ready, preview_ready, isolated) = tokio::join!(
+        readiness(&client, &app, "app", "private"),
+        readiness(&client, &preview, "preview", "private"),
+        client.get(endpoint(&preview, "/api/reviews")).send()
+    );
+    checks.push(app_ready.check("app_ready"));
+    checks.push(preview_ready.check("preview_ready"));
+    checks.push(version_check(&app_ready, &preview_ready));
+    checks.push(Check::test(
+        "preview_isolation",
+        matches!(isolated, Ok(response) if response.status() == StatusCode::NOT_FOUND),
+        "The preview port rejects the review API.",
+        "Check the preview port and its Host forwarding.",
+    ));
 }
 
 async fn remote_checks(app: &str, preview: &str, args: &Doctor, checks: &mut Vec<Check>) {
@@ -197,8 +262,8 @@ async fn remote_checks(app: &str, preview: &str, args: &Doctor, checks: &mut Vec
         return;
     };
     let (app_ready, preview_ready, providers, isolated) = tokio::join!(
-        readiness(&client, &app, "app"),
-        readiness(&client, &preview, "preview"),
+        readiness(&client, &app, "app", "authenticated"),
+        readiness(&client, &preview, "preview", "authenticated"),
         app_session(&client, &app),
         preview_isolation(&client, &preview)
     );
@@ -231,7 +296,7 @@ enum Readiness {
 impl Readiness {
     fn check(&self, name: &'static str) -> Check {
         match self {
-            Self::Verified(_) => Check::new(name, Status::Pass, "Authenticated host is ready."),
+            Self::Verified(_) => Check::new(name, Status::Pass, "Hosted role verified."),
             Self::Legacy => Check::new(
                 name,
                 Status::Warn,
@@ -242,18 +307,21 @@ impl Readiness {
     }
 }
 
-async fn readiness(client: &Client, origin: &Url, role: &str) -> Readiness {
+async fn readiness(client: &Client, origin: &Url, role: &str, mode: &str) -> Readiness {
     let Ok(response) = client.get(endpoint(origin, "/readyz")).send().await else {
-        return Readiness::Failed("Check DNS, TLS and connectivity to /readyz.");
+        return Readiness::Failed("Check connectivity and routing to /readyz.");
     };
     if response.status() != StatusCode::OK {
-        return Readiness::Failed("Check Host forwarding, /readyz and the authenticated database.");
+        return Readiness::Failed("Check Host forwarding, /readyz and the hosted database.");
     }
     let headers = response.headers();
     let readiness = if [READY_MODE, READY_HOST_ROLE, READY_VERSION]
         .iter()
         .all(|name| !headers.contains_key(*name))
     {
+        if mode == "private" {
+            return Readiness::Failed("Upgrade the private server to verify its host role.");
+        }
         Readiness::Legacy
     } else {
         match (
@@ -261,8 +329,8 @@ async fn readiness(client: &Client, origin: &Url, role: &str) -> Readiness {
             single_header(headers, READY_HOST_ROLE),
             single_header(headers, READY_VERSION),
         ) {
-            (Some("authenticated"), Some(actual_role), Some(version))
-                if actual_role == role && valid_version_header(version) =>
+            (Some(actual_mode), Some(actual_role), Some(version))
+                if actual_mode == mode && actual_role == role && valid_version_header(version) =>
             {
                 Readiness::Verified(version.to_owned())
             }
@@ -274,7 +342,7 @@ async fn readiness(client: &Client, origin: &Url, role: &str) -> Readiness {
         }
     };
     if read_body(response, 16).await.as_deref() != Some(b"ready") {
-        return Readiness::Failed("Check that /readyz reaches the authenticated Scena server.");
+        return Readiness::Failed("Check that /readyz reaches the Scena server.");
     }
     readiness
 }

@@ -502,17 +502,15 @@ impl Store {
             .create(directory)?;
         let metadata = directory.symlink_metadata()?;
         ensure!(
-            metadata.is_dir() && metadata.uid() == rustix::process::geteuid().as_raw(),
-            "hosted storage directory must be owned by the running user"
+            metadata.is_dir()
+                && metadata.uid() == rustix::process::geteuid().as_raw()
+                && metadata.mode() & 0o022 == 0,
+            "hosted storage directory must be owner-owned and disallow group or other writes"
         );
         Ok(())
     }
 
-    fn database_options(
-        directory: &Path,
-        create: bool,
-        private: bool,
-    ) -> anyhow::Result<SqliteConnectOptions> {
+    fn database_options(directory: &Path, create: bool) -> anyhow::Result<SqliteConnectOptions> {
         let path = directory.join("reviews.sqlite3");
         let database = OpenOptions::new()
             .read(true)
@@ -527,7 +525,7 @@ impl Store {
             path.symlink_metadata()?.is_file()
                 && metadata.is_file()
                 && metadata.nlink() == 1
-                && (!private || metadata.mode() & 0o077 == 0)
+                && metadata.mode() & 0o077 == 0
                 && metadata.uid() == rustix::process::geteuid().as_raw(),
             "review database must be a private, owner-owned regular file"
         );
@@ -537,7 +535,7 @@ impl Store {
     }
 
     async fn init_database(directory: &Path, mode: &str) -> anyhow::Result<Self> {
-        let options = Self::database_options(directory, true, mode != "hosted")?;
+        let options = Self::database_options(directory, true)?;
         // A single owner connection serializes read/modify/write transactions.
         let store = Self(
             SqlitePoolOptions::new()
