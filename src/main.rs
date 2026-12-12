@@ -1,6 +1,7 @@
 mod dispatch;
 mod hosted_cli;
 mod hosted_doctor;
+mod hosted_setup;
 mod hosted_operations;
 mod owner;
 mod portable;
@@ -180,6 +181,8 @@ enum AuthCommand {
 
 #[derive(Subcommand)]
 enum HostedCommand {
+    /// Generate a private Compose deployment directory for an authenticated instance.
+    Setup(hosted_setup::Setup),
     /// Check authenticated storage or HTTPS routing without changing deployment settings.
     Doctor(hosted_doctor::Doctor),
     /// Initialize an empty authenticated volume.
@@ -520,6 +523,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     if let Operation::Hosted { command } = command {
         use store::hosted_auth;
         match command {
+            HostedCommand::Setup(args) => hosted_setup::run(args)?,
             HostedCommand::Doctor(args) => hosted_doctor::run(args).await?,
             HostedCommand::Init { data_dir } => {
                 hosted_auth::init(&data_dir).await?;

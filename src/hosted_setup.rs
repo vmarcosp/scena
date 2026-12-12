@@ -1,0 +1,485 @@
+use anyhow::{Context, Result, bail, ensure};
+use clap::Args;
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::{
+    fs::{DirBuilder, OpenOptions},
+    io::{self, IsTerminal, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+use url::Url;
+
+const COMPOSE: &str = include_str!("../deploy/authenticated/compose.yaml");
+const EXTERNAL_COMPOSE: &str = include_str!("../deploy/authenticated/compose.external.yaml");
+const CADDYFILE: &str = include_str!("../deploy/authenticated/Caddyfile");
+const GITIGNORE: &str = "/.env\n/auth.json\n/secrets/\n";
+const IMAGE: &str = concat!("ghcr.io/vmarcosp/scena:v", env!("CARGO_PKG_VERSION"));
+const GOOGLE_ISSUER: &str = "https://accounts.google.com";
+
+#[derive(Args)]
+pub struct Setup {
+    /// App DNS hostname.
+    #[arg(long, value_name = "HOSTNAME")]
+    app: Option<String>,
+    /// Separate preview DNS hostname.
+    #[arg(long, value_name = "HOSTNAME")]
+    preview: Option<String>,
+    /// HTTPS issuer URL from the provider's discovery document.
+    #[arg(long, value_name = "URL")]
+    issuer: Option<String>,
+    /// OIDC client ID. Store the client secret in a file after setup.
+    #[arg(long, value_name = "ID")]
+    client_id: Option<String>,
+    /// New directory for the deployment bundle.
+    #[arg(long, value_name = "DIRECTORY")]
+    output: Option<PathBuf>,
+    /// Plan the bundle without writing files.
+    #[arg(long)]
+    dry_run: bool,
+    /// Print the deployment plan as JSON. Requires all inputs as flags.
+    #[arg(long)]
+    json: bool,
+    /// Use an existing proxy on the host instead of the bundled Caddy service.
+    #[arg(long)]
+    external_proxy: bool,
+}
+
+#[derive(Serialize)]
+struct Plan {
+    output: PathBuf,
+    app_url: String,
+    preview_origin: String,
+    callback_url: String,
+    proxy: &'static str,
+    image: &'static str,
+    files: Vec<&'static str>,
+    secret_file: String,
+    next_steps: Vec<String>,
+    dry_run: bool,
+}
+
+struct Bundle {
+    plan: Plan,
+    env: String,
+    auth: Value,
+}
+
+pub fn run(args: Setup) -> Result<()> {
+    let interactive = !args.json && io::stdin().is_terminal() && io::stderr().is_terminal();
+    let json_output = args.json;
+    let bundle = Bundle::prepare(args, interactive)?;
+    if !bundle.plan.dry_run {
+        bundle.write()?;
+    }
+    let plan = bundle.plan;
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&plan)?);
+    } else {
+        let action = if plan.dry_run {
+            "Would create"
+        } else {
+            "Created"
+        };
+        println!("{action} deployment bundle in {}", plan.output.display());
+        println!("App URL       {}", plan.app_url);
+        println!("Preview URL   {}", plan.preview_origin);
+        println!("Callback URL  {}", plan.callback_url);
+        println!("Proxy         {}", plan.proxy);
+        println!("Image         {}", plan.image);
+        println!("Files         {}", plan.files.join(", "));
+        println!("\nNext steps");
+        for step in plan.next_steps {
+            println!("  {step}");
+        }
+    }
+    Ok(())
+}
+
+impl Bundle {
+    fn prepare(args: Setup, interactive: bool) -> Result<Self> {
+        let app = hostname(
+            &input(args.app, "app", "App DNS hostname", interactive)?,
+            "app",
+        )?;
+        let preview = hostname(
+            &input(args.preview, "preview", "Preview DNS hostname", interactive)?,
+            "preview",
+        )?;
+        ensure!(app != preview, "app and preview hostnames must differ");
+        let issuer = input(args.issuer, "issuer", "HTTPS issuer URL", interactive)?;
+        let google = google_provider(&issuer)?;
+        let (provider, secret_name) = if google {
+            ("google", "google-client-secret")
+        } else {
+            ("local", "oidc-client-secret")
+        };
+        let app_url = format!("https://{app}");
+        let callback_url = format!("{app_url}/auth/callback/{provider}");
+        if interactive && args.client_id.is_none() {
+            eprintln!("Register this OIDC callback URL: {callback_url}");
+        }
+        let client_id = input(args.client_id, "client-id", "OIDC client ID", interactive)?;
+        ensure!(
+            !client_id.trim().is_empty()
+                && client_id.len() <= 512
+                && !client_id.chars().any(char::is_control),
+            "client ID must contain 1 to 512 bytes without control characters"
+        );
+        let output = match args.output {
+            Some(output) => output,
+            None if interactive => PathBuf::from(prompt("New output directory [scena-hosted]")?),
+            None => bail!("provide --output when running without prompts"),
+        };
+        let output = if output.as_os_str().is_empty() && interactive {
+            PathBuf::from("scena-hosted")
+        } else {
+            output
+        };
+        check_destination(&output)?;
+
+        let secret_file = format!("secrets/{secret_name}");
+        let mut config = json!({
+            "id": provider,
+            "client_id": client_id,
+            "client_secret_file": format!("/secrets/{secret_name}"),
+        });
+        if google {
+            config["preset"] = json!("google");
+        } else {
+            config["issuer"] = json!(issuer);
+        }
+
+        let mut files = vec![
+            "compose.yaml",
+            "Caddyfile",
+            ".env",
+            "auth.json",
+            ".gitignore",
+            "secrets/",
+        ];
+        let mut env = format!(
+            "SCENA_IMAGE={IMAGE}\nSCENA_APP_HOST={app}\nSCENA_PREVIEW_HOST={preview}\nSCENA_BIND_IP=127.0.0.1\n"
+        );
+        let (proxy, proxy_step) = if args.external_proxy {
+            files.push("compose.external.yaml");
+            env.push_str("COMPOSE_PROFILES=\nCOMPOSE_FILE=compose.yaml:compose.external.yaml\n");
+            (
+                "external",
+                "Route both HTTPS hostnames to http://127.0.0.1:8787 and preserve the incoming Host header.",
+            )
+        } else {
+            env.push_str("COMPOSE_PROFILES=proxy\n");
+            (
+                "caddy",
+                "Point both hostnames at Caddy. Set SCENA_BIND_IP in .env to the host IP that clients reach.",
+            )
+        };
+        let next_steps = vec![
+            "Register the exact callback URL with your OIDC provider.".to_owned(),
+            proxy_step.to_owned(),
+            format!(
+                "From the output directory, write the client secret to {secret_file} with a private editor or secret manager."
+            ),
+            format!(
+                "sudo chmod 0700 secrets && sudo chmod 0400 auth.json {secret_file} && sudo chown 568:568 auth.json secrets {secret_file}"
+            ),
+            "docker compose config --quiet".to_owned(),
+            "docker compose pull".to_owned(),
+            "docker compose up -d".to_owned(),
+            format!(
+                "scena hosted doctor --public-url {app_url} --preview-origin https://{preview}"
+            ),
+            "docker compose exec scena scena hosted doctor --data-dir /data".to_owned(),
+            format!("Sign in at {app_url} with the administrator account."),
+            "docker compose exec scena scena hosted bootstrap --data-dir /data".to_owned(),
+            format!("Enter the one-time credential at {app_url}/auth/bootstrap."),
+        ];
+        Ok(Self {
+            plan: Plan {
+                output,
+                app_url,
+                preview_origin: format!("https://{preview}"),
+                callback_url,
+                proxy,
+                image: IMAGE,
+                files,
+                secret_file,
+                next_steps,
+                dry_run: args.dry_run,
+            },
+            env,
+            auth: json!({ "providers": [config] }),
+        })
+    }
+
+    fn write(&self) -> Result<()> {
+        let destination = &self.plan.output;
+        let staging = tempfile::Builder::new()
+            .prefix(".scena-hosted-")
+            .tempdir_in(output_parent(destination))
+            .context("staging deployment bundle")?;
+        let root = staging.path();
+        write_file(&root.join("compose.yaml"), COMPOSE.as_bytes())?;
+        write_file(&root.join("Caddyfile"), CADDYFILE.as_bytes())?;
+        if self.plan.proxy == "external" {
+            write_file(
+                &root.join("compose.external.yaml"),
+                EXTERNAL_COMPOSE.as_bytes(),
+            )?;
+        }
+        write_file(&root.join(".env"), self.env.as_bytes())?;
+        write_file(&root.join(".gitignore"), GITIGNORE.as_bytes())?;
+        write_file(
+            &root.join("auth.json"),
+            format!("{}\n", serde_json::to_string_pretty(&self.auth)?).as_bytes(),
+        )?;
+        DirBuilder::new()
+            .mode(0o700)
+            .create(root.join("secrets"))
+            .context("creating private secrets directory")?;
+        renameat_with(CWD, root, CWD, destination, RenameFlags::NOREPLACE)
+            .context("publishing deployment bundle to a new directory")?;
+        let _ = staging.keep();
+        Ok(())
+    }
+}
+
+fn hostname(raw: &str, flag: &str) -> Result<String> {
+    let valid_labels = raw.len() <= 253
+        && raw.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        });
+    ensure!(
+        valid_labels,
+        "--{flag} must be a DNS hostname without a scheme, path, or port"
+    );
+    let host = raw.to_ascii_lowercase();
+    ensure!(
+        Url::parse(&format!("https://{host}")).is_ok_and(|url| url.domain() == Some(&host)),
+        "--{flag} must be a DNS hostname"
+    );
+    Ok(host)
+}
+
+fn google_provider(issuer: &str) -> Result<bool> {
+    let message = "issuer must be an HTTPS URL without credentials, a query, or a fragment";
+    let authority = issuer
+        .strip_prefix("https://")
+        .and_then(|tail| tail.split('/').next());
+    ensure!(
+        authority.is_some_and(|host| !host.is_empty() && !host.contains('@'))
+            && !issuer.contains('\\')
+            && !issuer
+                .chars()
+                .any(|ch| ch.is_whitespace() || ch.is_control()),
+        "{message}"
+    );
+    let url = Url::parse(issuer).ok().context(message)?;
+    ensure!(
+        url.host().is_some() && url.query().is_none() && url.fragment().is_none(),
+        "{message}"
+    );
+    Ok(issuer == GOOGLE_ISSUER || issuer.strip_suffix('/') == Some(GOOGLE_ISSUER))
+}
+
+fn check_destination(path: &Path) -> Result<()> {
+    ensure!(
+        path.file_name().is_some()
+            && path
+                .to_str()
+                .is_some_and(|value| !value.chars().any(char::is_control)),
+        "output must be a new directory with a valid path"
+    );
+    match path.symlink_metadata() {
+        Ok(_) => bail!("output already exists: {}", path.display()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error).context("checking output path"),
+    }
+    ensure!(
+        output_parent(path).is_dir(),
+        "output parent directory must exist"
+    );
+    Ok(())
+}
+
+fn output_parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+fn write_file(path: &Path, contents: &[u8]) -> Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .and_then(|mut file| file.write_all(contents))
+        .with_context(|| format!("writing {}", path.display()))
+}
+
+fn input(value: Option<String>, flag: &str, label: &str, interactive: bool) -> Result<String> {
+    match value {
+        Some(value) => Ok(value),
+        None if interactive => prompt(label),
+        None => bail!("provide --{flag} when running without prompts"),
+    }
+}
+
+fn prompt(label: &str) -> Result<String> {
+    eprint!("{label}: ");
+    io::stderr().flush()?;
+    let mut value = String::new();
+    ensure!(io::stdin().read_line(&mut value)? > 0, "setup input ended");
+    Ok(value.trim().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+    };
+
+    fn setup(output: &Path) -> Setup {
+        Setup {
+            app: Some("Reviews.example.org".to_owned()),
+            preview: Some("preview.example.org".to_owned()),
+            issuer: Some("https://login.example.org/realms/reviews".to_owned()),
+            client_id: Some("scena".to_owned()),
+            output: Some(output.to_owned()),
+            dry_run: false,
+            json: true,
+            external_proxy: false,
+        }
+    }
+
+    #[test]
+    fn generates_generic_compose_bundle_with_private_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("hosted");
+        run(setup(&output)).unwrap();
+        let env = fs::read_to_string(output.join(".env")).unwrap();
+        assert!(env.contains(&format!("SCENA_IMAGE={IMAGE}\n")));
+        assert!(env.contains("SCENA_APP_HOST=reviews.example.org\n"));
+        assert!(env.contains("SCENA_BIND_IP=127.0.0.1\n"));
+        assert!(env.contains("COMPOSE_PROFILES=proxy\n"));
+        assert_eq!(
+            fs::read_to_string(output.join("compose.yaml")).unwrap(),
+            COMPOSE
+        );
+        assert_eq!(
+            fs::read_to_string(output.join("Caddyfile")).unwrap(),
+            CADDYFILE
+        );
+        assert_eq!(
+            fs::read_to_string(output.join(".gitignore")).unwrap(),
+            GITIGNORE
+        );
+        let auth_path = output.join("auth.json");
+        let auth: Value = serde_json::from_slice(&fs::read(&auth_path).unwrap()).unwrap();
+        assert_eq!(
+            auth["providers"][0],
+            json!({
+                "id": "local",
+                "issuer": "https://login.example.org/realms/reviews",
+                "client_id": "scena",
+                "client_secret_file": "/secrets/oidc-client-secret",
+            })
+        );
+        assert_eq!(
+            fs::metadata(auth_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let secrets = output.join("secrets");
+        assert_eq!(
+            fs::metadata(&secrets).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert!(fs::read_dir(secrets).unwrap().next().is_none());
+        assert!(!output.join("compose.external.yaml").exists());
+    }
+
+    #[test]
+    fn uses_google_preset_and_external_proxy() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("hosted");
+        let mut args = setup(&output);
+        args.external_proxy = true;
+        args.issuer = Some(format!("{GOOGLE_ISSUER}/"));
+        let bundle = Bundle::prepare(args, false).unwrap();
+        assert_eq!(
+            bundle.plan.callback_url,
+            "https://reviews.example.org/auth/callback/google"
+        );
+        assert_eq!(bundle.plan.secret_file, "secrets/google-client-secret");
+        assert_eq!(bundle.auth["providers"][0]["preset"], "google");
+        assert!(bundle.auth["providers"][0].get("issuer").is_none());
+        bundle.write().unwrap();
+        let env = fs::read_to_string(output.join(".env")).unwrap();
+        assert!(
+            env.contains("COMPOSE_PROFILES=\nCOMPOSE_FILE=compose.yaml:compose.external.yaml\n")
+        );
+        assert_eq!(
+            fs::read_to_string(output.join("compose.external.yaml")).unwrap(),
+            EXTERNAL_COMPOSE
+        );
+    }
+
+    #[test]
+    fn dry_run_creates_nothing_and_existing_output_is_preserved() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("hosted");
+        let mut args = setup(&output);
+        args.dry_run = true;
+        run(args).unwrap();
+        assert!(fs::read_dir(temp.path()).unwrap().next().is_none());
+        let bundle = Bundle::prepare(setup(&output), false).unwrap();
+        fs::create_dir(&output).unwrap();
+        assert!(bundle.write().is_err());
+        assert!(fs::read_dir(&output).unwrap().next().is_none());
+        let dangling = temp.path().join("dangling");
+        symlink(temp.path().join("absent"), &dangling).unwrap();
+        assert!(run(setup(&dangling)).is_err());
+        assert!(dangling.symlink_metadata().unwrap().is_symlink());
+    }
+
+    #[test]
+    fn rejects_unsafe_values_and_missing_flags() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("hosted");
+        for value in [
+            "https://reviews.example.org",
+            "bad\nVALUE=1",
+            "127.0.0.1",
+            "-example.org",
+        ] {
+            assert!(hostname(value, "app").is_err());
+        }
+        for value in [
+            "http://login.example.org",
+            "https://creds@login.example.org",
+            "https://login.example.org?query",
+            "https://login.example.org#fragment",
+            "https://login.example.org/\npath",
+        ] {
+            assert!(google_provider(value).is_err());
+        }
+        let mut args = setup(&output);
+        args.preview = Some("reviews.example.org".to_owned());
+        assert!(run(args).is_err());
+        let mut args = setup(&output);
+        args.client_id = None;
+        assert!(run(args).is_err());
+        assert!(!output.exists());
+    }
+}
