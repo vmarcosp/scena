@@ -155,6 +155,28 @@ impl Docker {
         Ok(())
     }
 
+    pub(super) fn bootstrap(&self, plan: &Plan) -> Result<String> {
+        let mut cmd = self.compose(&plan.output.canonicalize()?, plan)?;
+        let code = docker_output(
+            cmd.args([
+                "exec",
+                "-T",
+                "scena",
+                "scena",
+                "hosted",
+                "bootstrap",
+                "--data-dir",
+                "/data",
+            ]),
+            "issuing the first administrator code",
+        )?;
+        ensure!(
+            crate::store::hosted_auth::valid_token(code.trim()),
+            "invalid bootstrap response"
+        );
+        Ok(code)
+    }
+
     fn compose(&self, root: &Path, plan: &Plan) -> Result<Command> {
         let mut command = self.command();
         command

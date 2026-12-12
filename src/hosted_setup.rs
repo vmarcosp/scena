@@ -160,7 +160,7 @@ pub fn run(args: Setup) -> Result<()> {
     } else {
         Bundle::prepare(args)?
     };
-    execute(bundle, json_output)
+    execute(bundle, json_output).map(|_| ())
 }
 
 pub(crate) fn guided() -> Result<Option<String>> {
@@ -168,11 +168,42 @@ pub(crate) fn guided() -> Result<Option<String>> {
         return Ok(None);
     };
     let url = bundle.plan.deploy.then(|| bundle.plan.app_url.clone());
-    execute(bundle, false)?;
+    let docker = execute(bundle, false)?;
+    if let Some((docker, plan)) = docker
+        && plan.mode == "authenticated"
+    {
+        let sign_in = format!(
+            "Sign in at {} with your administrator account first. Keep this terminal private.",
+            plan.app_url
+        );
+        if wizard::choose(
+            "Set up the first administrator",
+            &[
+                ("Show a one-time code after signing in", &sign_in),
+                (
+                    "Finish later",
+                    "Use the saved deployment instructions to resume after DNS and TLS are ready.",
+                ),
+            ],
+        )? != Some(0)
+        {
+            return Ok(None);
+        }
+        let code = docker.bootstrap(&plan)?;
+        let instruction = format!(
+            "Enter the code at {}/auth/bootstrap and return here after confirmation.\n\n{}",
+            plan.app_url,
+            code.trim()
+        );
+        if wizard::choose("One-time code", &[("I finished bootstrap", &instruction)])?.is_none() {
+            return Ok(None);
+        }
+    }
     Ok(url)
 }
 
-fn execute(mut bundle: Bundle, json_output: bool) -> Result<()> {
+fn execute(mut bundle: Bundle, json_output: bool) -> Result<Option<(deployment::Docker, Plan)>> {
+    let mut deployed = None;
     if bundle.plan.deploy && !bundle.plan.dry_run {
         private::check_bindings(&bundle.plan)?;
     }
@@ -193,6 +224,7 @@ fn execute(mut bundle: Bundle, json_output: bool) -> Result<()> {
                 )
             })?;
             bundle.plan.status = "healthy";
+            deployed = Some(docker);
         } else {
             bundle.plan.status = "generated";
         }
@@ -221,16 +253,16 @@ fn execute(mut bundle: Bundle, json_output: bool) -> Result<()> {
         if plan.status == "healthy" {
             println!("Health        Scena container healthy");
         }
-        if let Some(project) = plan.project_name {
+        if let Some(project) = &plan.project_name {
             println!("Project       {project}");
         }
         println!("Files         {}", plan.files.join(", "));
         println!("\nNext steps");
-        for step in plan.next_steps {
+        for step in &plan.next_steps {
             println!("  {step}");
         }
     }
-    Ok(())
+    Ok(deployed.map(|docker| (docker, plan)))
 }
 
 impl Bundle {
