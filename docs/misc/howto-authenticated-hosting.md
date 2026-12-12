@@ -171,11 +171,14 @@ the issued token in a private file. Use the credential ID to revoke it.
 
 ```sh
 umask 077
-scena automation issue "$REVIEW_ID" --role commenter --expires-in 3600 > issued.json
-jq -r '.token' issued.json > automation.token
-jq -r '.id' issued.json
-rm issued.json
-SCENA_AUTOMATION_TOKEN_FILE="$PWD/automation.token" scena threads list "$REVIEW_ID"
+credential_dir=$(mktemp -d)
+chmod 700 "$credential_dir"
+scena automation issue "$REVIEW_ID" --role commenter --expires-in 3600 > "$credential_dir/issued.json"
+jq -r '.token' "$credential_dir/issued.json" > "$credential_dir/automation.token"
+chmod 600 "$credential_dir/automation.token"
+jq -r '.id' "$credential_dir/issued.json"
+rm "$credential_dir/issued.json"
+SCENA_AUTOMATION_TOKEN_FILE="$credential_dir/automation.token" scena threads list "$REVIEW_ID"
 scena automation revoke "$REVIEW_ID" "$CREDENTIAL_ID"
 ```
 

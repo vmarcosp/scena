@@ -123,11 +123,14 @@ Reuse the isolated review frame and its validated bridge. A connected client
 clears protected state when it loses access.
 
 A public publication has its own link and pins one immutable revision.
+Compare the reviewed revision and title in the same transaction so an
+editor's title change cannot alter a manager's publication.
 Authorize its creation and withdrawal with Manage access. Keep public HTML
 and the approved title on that surface. Omit the internal conversation,
 participant identities, counts and revision history. Withdrawal stops new
 responses and ticket redemptions. Previously delivered content remains with
-the recipient.
+the recipient. Rate-limit public page and preview traffic separately.
+Bound outstanding single-use tickets in the database.
 
 ## Upgrade and release
 

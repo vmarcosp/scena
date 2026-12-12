@@ -7,16 +7,20 @@ if [[ $# != 1 ]]; then
 fi
 
 umask 077
-mkdir -- "$1"
+mkdir -m 700 -- "$1"
 run=$(cd -- "$1" && pwd -P)
 tag="scena-oidc-$(openssl rand -hex 6)"
 backend_port=${SCENA_QA_BACKEND_PORT:-19877}
 app_port=${SCENA_QA_APP_PORT:-18443}
 preview_port=${SCENA_QA_PREVIEW_PORT:-18444}
 issuer_port=${SCENA_QA_ISSUER_PORT:-18445}
+issuer_address=127.0.0.1
+if [[ ${SCENA_QA_DOCKER_BRIDGE:-0} == 1 ]]; then
+    issuer_address=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+fi
 app="https://localhost:$app_port"
 preview="https://127.0.0.2:$preview_port"
-issuer="https://127.0.0.1:$issuer_port/realms/scena"
+issuer="https://$issuer_address:$issuer_port/realms/scena"
 
 printf '%s\n' "$tag" > "$run/container-prefix"
 openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 2 \
@@ -26,11 +30,11 @@ openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 2 \
 openssl req -newkey rsa:2048 -nodes -sha256 \
     -keyout "$run/tls.key" -out "$run/tls.csr" -subj '/CN=localhost' \
     >> "$run/openssl.log" 2>&1
-cat > "$run/tls.ext" <<'EXT'
+cat > "$run/tls.ext" <<EXT
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
-subjectAltName=DNS:localhost,IP:127.0.0.1,IP:127.0.0.2
+subjectAltName=DNS:localhost,IP:127.0.0.2,IP:$issuer_address
 EXT
 openssl x509 -req -sha256 -days 2 -in "$run/tls.csr" \
     -CA "$run/ca.pem" -CAkey "$run/ca.key" -CAcreateserial \
@@ -123,7 +127,7 @@ cleanup() {
 trap cleanup EXIT
 
 docker run --detach --rm --name "$tag-issuer" \
-    --publish "127.0.0.1:$issuer_port:8443" \
+    --publish "$issuer_address:$issuer_port:8443" \
     --mount "type=bind,src=$run/scena-realm.json,dst=/opt/keycloak/data/import/scena-realm.json,readonly" \
     --mount "type=bind,src=$run/tls.pem,dst=/qa/tls.pem,readonly" \
     --mount "type=bind,src=$run/tls.key,dst=/qa/tls.key,readonly" \
