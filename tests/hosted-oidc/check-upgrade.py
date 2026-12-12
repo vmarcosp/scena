@@ -136,13 +136,13 @@ def main():
         command([*thread_input, "--body", "Migration keeps this comment"], environment)
         review_path = f"/api/reviews/{review}"
         threads = request(origin, review_path)["threads"]
-        thread = threads[0]["id"] if "id" in threads[0] else threads[0]["thread"]
+        thread = threads[0]["thread"]
         command(
             [*cli, "threads", "reply", f"{review}/{thread}", "--body", "Migration keeps this reply"],
             environment,
         )
-        lifecyle = f"{review_path}/threads/{thread}/resolve"
-        request(origin, lifecyle, method="POST")
+        lifecycle = f"{review_path}/threads/{thread}/resolve"
+        request(origin, lifecycle, method="POST")
         before = stored_snapshot(data)
     assert len(before["revisions"]) == 2 and len(before["replies"]) == 1
 
