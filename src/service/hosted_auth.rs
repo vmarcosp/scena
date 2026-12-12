@@ -1,6 +1,6 @@
 mod oidc;
 
-use super::rate_limit::RateLimit;
+use super::{hosted_access::StreamSlots, rate_limit::RateLimit};
 
 use crate::store::{
     Store,
@@ -39,6 +39,7 @@ pub(crate) struct HostedAuth {
     pub(crate) shutdown: tokio::sync::watch::Sender<bool>,
     pub(crate) app_origin: String,
     pub(crate) preview_origin: String,
+    pub(super) streams: StreamSlots,
     app_authority: String,
     preview_authority: String,
     shell_csp: HeaderValue,
@@ -89,6 +90,7 @@ impl HostedAuth {
             preview_authority: authority(&preview),
             app_origin,
             preview_origin,
+            streams: StreamSlots::default(),
             browser_starts: RateLimit::new(12, Duration::from_secs(1)),
             cli_starts: RateLimit::new(8, Duration::from_secs(1)),
             cli_authorizations: RateLimit::new(8, Duration::from_secs(1)),

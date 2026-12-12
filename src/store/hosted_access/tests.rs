@@ -619,6 +619,133 @@ async fn private_http_routes_conceal_other_organizations_and_scope_service_actio
 }
 
 #[tokio::test]
+async fn event_streams_reject_a_full_credential_and_release_disconnected_slots() {
+    use crate::service::hosted_access::MAX_STREAMS_PER_CREDENTIAL;
+
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let token = cli(&f.store, "owner").await;
+    let path = format!("/api/reviews/{}/events", f.id);
+    let connect = || async { h.get(&path).bearer_auth(&token).send().await.unwrap() };
+    let mut active = Vec::new();
+    for _ in 0..MAX_STREAMS_PER_CREDENTIAL {
+        active.push(connect().await.error_for_status().unwrap());
+    }
+    let denied = connect().await;
+    assert_eq!(denied.status(), 429);
+    assert_eq!(denied.headers()["retry-after"], "1");
+
+    drop(active.pop());
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let response = connect().await;
+            if response.status() == 200 {
+                break;
+            }
+            assert_eq!(response.status(), 429);
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn event_stream_closes_on_a_storage_error_and_reconnects_without_revocation() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let token = cli(&f.store, "owner").await;
+    let review = format!("/api/reviews/{}", f.id);
+    let path = format!("{review}/events");
+    let connect = || async {
+        h.get(&path)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+    };
+    let mut stream = connect().await;
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("refresh"));
+
+    sqlx::query("ALTER TABLE access_observations RENAME TO unavailable_observations")
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    assert!(stream.chunk().await.unwrap().is_none());
+    assert_eq!(
+        h.get(&review)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+
+    sqlx::query("ALTER TABLE unavailable_observations RENAME TO access_observations")
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    let mut recovered = connect().await;
+    assert!(
+        String::from_utf8_lossy(&recovered.chunk().await.unwrap().unwrap()).contains("refresh")
+    );
+}
+
+#[tokio::test]
+async fn event_stream_delivers_an_observation_to_an_authorized_peer() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let token = cli(&f.store, "owner").await;
+    let thread = f
+        .store
+        .comment(
+            &f.id,
+            &Uuid::new_v4().to_string(),
+            "intro".into(),
+            "Review this",
+        )
+        .await
+        .unwrap();
+    let mut stream = h
+        .get(&format!("/api/reviews/{}/events", f.id))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("refresh"));
+
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    let (request, _) = observe_start(&mut tx, &f.member, &f.id, &thread.thread)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let event = stream.chunk().await.unwrap().unwrap();
+    let event = String::from_utf8_lossy(&event);
+    assert!(event.contains("event: observe"));
+    assert!(event.contains(&request));
+    let observer = f
+        .store
+        .hosted_principal(&token, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    observe_submit(&mut tx, &observer, &f.id, &request, &f.rev, "attached")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
 async fn live_browser_downgrade_then_logout_closes_stream_and_outstanding_preview() {
     let f = Fixture::new().await;
     let h = Http::start(&f).await;

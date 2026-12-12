@@ -23,7 +23,13 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{convert::Infallible, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    convert::Infallible,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use uuid::Uuid;
 
 type App = Arc<HostedAuth>;
@@ -45,6 +51,16 @@ async fn guarded(
     action: Action,
 ) -> AccessResult<(Tx, Capabilities)> {
     let mut tx = app.store.access_tx().await?;
+    let caps = db::authorize(&mut tx, p, id, action).await?;
+    Ok((tx, caps))
+}
+async fn guarded_read(
+    app: &App,
+    p: &Principal,
+    id: &str,
+    action: Action,
+) -> AccessResult<(Tx, Capabilities)> {
+    let mut tx = app.store.pool().begin().await?;
     let caps = db::authorize(&mut tx, p, id, action).await?;
     Ok((tx, caps))
 }
@@ -155,7 +171,7 @@ async fn list(
     State(app): State<App>,
     Signed(p): Signed,
 ) -> AccessResult<Json<Vec<store::ReviewSummary>>> {
-    let mut tx = app.store.access_tx().await?;
+    let mut tx = app.store.pool().begin().await?;
     Ok(Json(db::list(&mut tx, &p).await?))
 }
 async fn snapshot(
@@ -219,7 +235,7 @@ async fn export(
     Path(id): Path<String>,
     Query(input): Query<Export>,
 ) -> AccessResult<Response> {
-    let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
+    let (mut tx, _) = guarded_read(&app, &p, &id, Action::View).await?;
     let (title, html) = db::export(&mut tx, &id, input.revision.as_deref()).await?;
     let filename = super::hosted::sanitize_filename(&title);
     Ok((
@@ -359,6 +375,79 @@ async fn observed(
     done(tx).await
 }
 
+pub(crate) const MAX_STREAMS_PER_CREDENTIAL: usize = 8;
+const MAX_STREAMS_PER_INSTANCE: usize = 64;
+
+#[derive(Clone, Default)]
+pub(super) struct StreamSlots(Arc<Mutex<StreamCounts>>);
+
+#[derive(Default)]
+struct StreamCounts {
+    total: usize,
+    per_credential: HashMap<String, usize>,
+}
+
+impl StreamSlots {
+    fn acquire(&self, credential: &str) -> AccessResult<StreamSlot> {
+        let mut counts = self.0.lock().expect("stream slots lock");
+        if counts.total >= MAX_STREAMS_PER_INSTANCE {
+            return Err(StoreError::RateLimited);
+        }
+        let active = counts
+            .per_credential
+            .entry(credential.to_owned())
+            .or_default();
+        if *active >= MAX_STREAMS_PER_CREDENTIAL {
+            return Err(StoreError::RateLimited);
+        }
+        *active += 1;
+        counts.total += 1;
+        Ok(StreamSlot {
+            slots: self.clone(),
+            credential: credential.to_owned(),
+        })
+    }
+}
+
+struct StreamSlot {
+    slots: StreamSlots,
+    credential: String,
+}
+
+impl Drop for StreamSlot {
+    fn drop(&mut self) {
+        let mut counts = self.slots.0.lock().expect("stream slots lock");
+        let active = counts
+            .per_credential
+            .get_mut(&self.credential)
+            .expect("active stream credential");
+        *active -= 1;
+        if *active == 0 {
+            counts.per_credential.remove(&self.credential);
+        }
+        counts.total -= 1;
+    }
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[test]
+    fn stream_slots_limit_the_instance_across_credentials() {
+        let slots = StreamSlots::default();
+        let active: Vec<_> = (0..MAX_STREAMS_PER_INSTANCE)
+            .map(|i| slots.acquire(&format!("credential-{i}")).unwrap())
+            .collect();
+        assert!(matches!(
+            slots.acquire("other"),
+            Err(StoreError::RateLimited)
+        ));
+        drop(active);
+        assert!(slots.acquire("other").is_ok());
+    }
+}
+
 struct Subscription {
     app: App,
     p: Principal,
@@ -366,14 +455,16 @@ struct Subscription {
     version: i64,
     caps: Capabilities,
     ended: bool,
+    _slot: StreamSlot,
 }
 async fn events(
     State(app): State<App>,
     Signed(p): Signed,
     Path(id): Path<String>,
 ) -> AccessResult<Response> {
-    let (tx, caps) = guarded(&app, &p, &id, Action::View).await?;
+    let (tx, caps) = guarded_read(&app, &p, &id, Action::View).await?;
     tx.commit().await?;
+    let slot = app.streams.acquire(&p.credential_id)?;
     let state = Subscription {
         app,
         p,
@@ -381,6 +472,7 @@ async fn events(
         version: -1,
         caps,
         ended: false,
+        _slot: slot,
     };
     let stream = futures_util::stream::unfold(state, |mut s| async move {
         if s.ended {
@@ -397,10 +489,11 @@ async fn events(
             match check {
                 Ok(Some(event)) => return Some((Ok::<_, Infallible>(event), s)),
                 Ok(None) => continue,
-                Err(_) => {
+                Err(StoreError::Unauthorized | StoreError::NotFound | StoreError::Forbidden) => {
                     s.ended = true;
                     return Some((Ok(Event::default().event("revoked").data("refresh")), s));
                 }
+                Err(_) => return None,
             }
         }
     });
@@ -409,24 +502,37 @@ async fn events(
         .into_response())
 }
 async fn stream_event(s: &mut Subscription) -> AccessResult<Option<Event>> {
-    let (mut tx, c) = guarded(&s.app, &s.p, &s.id, Action::View).await?;
+    let (mut tx, caps) = guarded_read(&s.app, &s.p, &s.id, Action::View).await?;
     let version: i64 = sqlx::query_scalar("SELECT version FROM registrations WHERE review=?")
         .bind(&s.id)
         .fetch_one(&mut *tx)
-        .await?;
-    let event = if c != s.caps {
-        s.caps = c;
-        Some(Event::default().event("access").data("refresh"))
-    } else if version != s.version {
+        .await
+        .map_err(StoreError::Storage)?;
+    let access_changed = caps != s.caps;
+    if access_changed || version != s.version {
+        tx.commit().await?;
+        s.caps = caps;
         s.version = version;
-        Some(Event::default().data("refresh"))
-    } else if let Some(q) = db::next_observation(&mut tx, &s.p, &s.id).await? {
-        Some(Event::default().event("observe").data(q.to_string()))
-    } else {
-        None
-    };
+        let event = Event::default().data("refresh");
+        return Ok(Some(if access_changed {
+            event.event("access")
+        } else {
+            event
+        }));
+    }
+    let has_observation = db::pending_observation(&mut tx, &s.p, &s.id)
+        .await?
+        .is_some();
     tx.commit().await?;
-    Ok(event)
+    if !has_observation {
+        return Ok(None);
+    }
+
+    // The write transaction checks both participants again before recording delivery.
+    let (mut tx, _) = guarded(&s.app, &s.p, &s.id, Action::View).await?;
+    let observation = db::next_observation(&mut tx, &s.p, &s.id).await?;
+    tx.commit().await?;
+    Ok(observation.map(|q| Event::default().event("observe").data(q.to_string())))
 }
 
 async fn management(
@@ -434,7 +540,7 @@ async fn management(
     Signed(p): Signed,
     Path(id): Path<String>,
 ) -> AccessResult<Json<Value>> {
-    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    let (mut tx, _) = guarded_read(&app, &p, &id, Action::Manage).await?;
     let mut result = db::management(&mut tx, &id).await?;
     let publication = store::hosted_publication::current(&mut tx, &id)
         .await?
@@ -455,7 +561,7 @@ async fn directory(
     Path(id): Path<String>,
     Query(input): Query<Search>,
 ) -> AccessResult<Json<Value>> {
-    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    let (mut tx, _) = guarded_read(&app, &p, &id, Action::Manage).await?;
     Ok(Json(db::directory(&mut tx, &id, &input.q).await?))
 }
 async fn audience(
@@ -548,7 +654,8 @@ async fn request_status(
     Signed(p): Signed,
     Path(id): Path<String>,
 ) -> AccessResult<Json<Value>> {
-    let mut tx = human(&app, &p).await?;
+    let mut tx = app.store.pool().begin().await?;
+    db::human(&mut tx, &p).await?;
     Ok(Json(db::request_status(&mut tx, &p, &id).await?))
 }
 #[derive(Deserialize)]

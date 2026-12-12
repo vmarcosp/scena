@@ -188,6 +188,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session)
     }
     let stopped = false
     let retry: number | undefined
+    let reconnect: number | undefined
     let syncing = false
     let requested = false
     async function sync() {
@@ -209,30 +210,41 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session)
         syncing = false
       }
     }
-    const events = new EventSource(api + '/events')
-    events.onopen = sync
-    events.onmessage = sync
-    events.addEventListener('observe', (event: MessageEvent<unknown>) => observe(event.data))
-    events.onerror = () => {
-      setConnection('Reconnecting to review')
-      if (session) void sync()
+    function revalidate() {
+      appliedRead.current = ++lastRead.current
+      void sync()
     }
-    if (session) {
-      events.addEventListener('access', sync)
-      events.addEventListener('revoked', () => {
-        events.close()
-        clearAccess('revoked')
-      })
-      document.addEventListener('visibilitychange', sync)
+    function connect() {
+      const source = new EventSource(api + '/events')
+      source.onopen = sync
+      source.onmessage = sync
+      source.addEventListener('observe', (event: MessageEvent<unknown>) => observe(event.data))
+      source.onerror = () => {
+        if (stopped) return
+        setConnection('Reconnecting to review')
+        if (!session) return
+        void sync()
+        if (source.readyState === EventSource.CLOSED) {
+          reconnect = window.setTimeout(() => { events = connect() }, 3000)
+        }
+      }
+      if (session) {
+        source.addEventListener('access', sync)
+        source.addEventListener('revoked', revalidate)
+      }
+      return source
     }
+    let events = connect()
+    if (session) document.addEventListener('visibilitychange', sync)
     void sync()
     return () => {
       stopped = true
       clearTimeout(retry)
+      clearTimeout(reconnect)
       events.close()
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [refresh, access, session, clearAccess])
+  }, [refresh, access, session])
 
   function reportUnavailable() {
     setConnection('Review unavailable')

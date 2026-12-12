@@ -903,18 +903,25 @@ pub(crate) async fn observe_start(
         .bind(&request).bind(&p.credential_id).bind(id).bind(thread).bind(value["current_revision"].as_str()).bind(value["review_version"].as_i64()).execute(conn).await?;
     Ok((request, value))
 }
+pub(crate) async fn pending_observation(
+    conn: &mut SqliteConnection,
+    p: &Principal,
+    id: &str,
+) -> Result<Option<SqliteRow>> {
+    Ok(sqlx::query("SELECT q.id,q.thread,q.revision,q.version,q.credential FROM access_observations q
+      JOIN registrations r ON r.review=q.review AND r.version=q.version AND r.revision=q.revision
+      WHERE q.review=? AND q.credential!=? AND q.result IS NULL AND q.expires_at>unixepoch()
+      AND NOT EXISTS(SELECT 1 FROM access_observation_clients c WHERE c.request=q.id AND c.credential=?)
+      ORDER BY q.rowid LIMIT 1")
+        .bind(id).bind(&p.credential_id).bind(&p.credential_id).fetch_optional(conn).await?)
+}
+
 pub(crate) async fn next_observation(
     conn: &mut SqliteConnection,
     p: &Principal,
     id: &str,
 ) -> Result<Option<Value>> {
-    let row=sqlx::query("SELECT q.id,q.thread,q.revision,q.version,q.credential FROM access_observations q
-      JOIN registrations r ON r.review=q.review AND r.version=q.version AND r.revision=q.revision
-      WHERE q.review=? AND q.credential!=? AND q.result IS NULL AND q.expires_at>unixepoch()
-      AND NOT EXISTS(SELECT 1 FROM access_observation_clients c WHERE c.request=q.id AND c.credential=?)
-      ORDER BY q.rowid LIMIT 1")
-        .bind(id).bind(&p.credential_id).bind(&p.credential_id).fetch_optional(&mut *conn).await?;
-    let Some(row) = row else {
+    let Some(row) = pending_observation(conn, p, id).await? else {
         return Ok(None);
     };
     let request: String = row.try_get("id")?;
