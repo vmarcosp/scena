@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Run `scena hosted setup` to generate Compose, Portainer or Fly.io files. Choose Caddy or your own proxy for Compose. Add `--deploy` to start a new local Compose project.
+- Check storage, backups and both HTTPS origins with `scena hosted doctor`. Publish a sample with `scena hosted first-review`.
+- Use the optional `scena-self-host` operator skill and the [deployment guide](docs/misc/howto-self-host.md). The release workflow builds Linux images for amd64 and arm64 and packages matching deployment files.
+
 ## v0.4.0
 
 - Run an authenticated Scena instance with Google or another OpenID Connect provider. Create organizations, invite reviewers, and grant access per artifact. Share a specific revision through a public link and withdraw it from **Manage access**. [Authenticated hosting guide](https://github.com/vmarcosp/scena/blob/v0.4.0/docs/misc/howto-authenticated-hosting.md)

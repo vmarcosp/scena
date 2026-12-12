@@ -92,7 +92,7 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     await page.tap("#search");
     await page.fill("dialog input", "self-hosting");
     await page.locator("dialog a").first().tap();
-    await page.waitForURL("**/docs/self-hosting/");
+    await page.waitForURL("**/docs/deploy/");
     await page.tap(".chapters summary");
     await page.tap('.chapters a[href="/docs/install/"]');
     await page.waitForURL("**/docs/install/");

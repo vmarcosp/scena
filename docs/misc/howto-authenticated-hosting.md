@@ -39,7 +39,11 @@ the author's machine. [Choose a deployment](howto-self-host.md) for the setup wi
    and set `SCENA_BIND_IP` to the interface IP
    on the host. Allow TCP 80 and 443 to that proxy if Caddy obtains public
    certificates. Keep port 8787 closed.
-4. Copy the provider configuration and supply the matching secret file.
+4. If you used `--deploy`, skip the manual commands below and continue
+   with [bootstrap](#bootstrap-and-share-a-review). Otherwise, supply the
+   matching secret file. For Google, substitute `google-client-secret`
+   and `auth.google.example.json` in the commands below. Apply the same
+   file permissions to `secrets/issuer-ca.pem` if you use a private CA.
    The container runs as UID 568 and needs read access. Keep the secret out
    of version control, logs, and command arguments.
 
@@ -204,12 +208,37 @@ scena automation revoke "$REVIEW_ID" "$CREDENTIAL_ID"
 
 ## Upgrade, back up, or restore
 
-For an authenticated Compose deployment, take a snapshot first. In the
-original project directory, record the image digest and volume name.
+### Back up the Compose volume
+
+In the original project directory, record the image digest and volume name.
+Run this with a matching CLI on the host. It exports a snapshot from the
+running container and restores a copy under a private temporary directory.
+
+```sh
+umask 077
+CHECK=$(mktemp -d)
+SNAP=$(docker compose exec -T scena mktemp -d)/scena.sqlite3
+docker compose exec -T scena scena hosted backup --data-dir /data --backup "$SNAP"
+docker compose cp "scena:$SNAP" "$CHECK/scena.sqlite3"
+chmod 0600 "$CHECK/scena.sqlite3"
+scena hosted doctor --backup "$CHECK/scena.sqlite3"
+scena hosted restore --data-dir "$CHECK/restore" --backup "$CHECK/scena.sqlite3"
+scena hosted doctor --data-dir "$CHECK/restore"
+```
+
+Copy `$CHECK/scena.sqlite3` to protected storage off the host. Keep your
+provider configuration and secrets separately. After verifying the export,
+remove the temporary snapshot from the container. Test the restored data
+on an isolated instance before changing production.
+
+### Update Compose
+
 Update only `SCENA_IMAGE` in `.env` and run `docker compose up -d --wait`.
 Check both origins and open a known review. If the new version fails,
 stop it and restore the snapshot on separate storage with the old image.
 Keep the original volume until you verify the restored review and thread.
+
+### Migrate a trusted server
 
 Stop the old trusted-hosted server before conversion. Back up the
 database into a separate protected directory on durable storage. Keep a
@@ -231,6 +260,8 @@ scena org list
 scena org set-member "$ORG_ID" "$OWNER_ID" --role owner
 scena org recover "$ORG_ID" "$REVIEW_ID" --user "$OWNER_ID"
 ```
+
+### Back up a host directory
 
 Make a SQLite snapshot with the hosted backup command. Mount a separate
 writable backup directory when taking a snapshot from the container.

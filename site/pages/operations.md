@@ -1,6 +1,6 @@
 # Maintain a hosted instance
 
-For authenticated servers, use the [Compose backup and restore guide](/docs/authenticated-hosting/#upgrade-back-up-or-restore). The commands below apply to a trusted private server.
+For authenticated servers, follow the recovery steps for [Compose](/docs/authenticated-hosting/#upgrade-back-up-or-restore), [Portainer](/docs/portainer/#upgrade-and-recover) or [Fly.io](/docs/fly/#upgrade-and-recover). The commands below apply to a trusted private server.
 
 Plan a maintenance window before changing the server. Reviews live in the data directory. The image and the author's local files are separate.
 

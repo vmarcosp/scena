@@ -26,3 +26,7 @@ scena open --review "$review_id"
 ## Update the skill
 
 If you use the Skills CLI, run `npx skills update`. If you installed the skill with the Scena installer, run the installer again with `--with-skill`. That option replaces the installed skill directory, including its two HTML starters and any local edits. Restart your agent afterward.
+
+## Update a hosted server
+
+`scena update` updates the CLI on this machine. For a server, [verify a backup and change the image](/docs/authenticated-hosting/#upgrade-back-up-or-restore). Keep the project name and volume. Update the optional `scena-self-host` skill through its skill manager.

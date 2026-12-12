@@ -33,6 +33,20 @@ A listen address selects hosted mode, which requires the other three values. Use
 
 On the client, set `SCENA_REMOTE` to the app URL. Use `--remote URL` to override it for an individual command.
 
+## Deployment files
+
+[Setup](/docs/deploy/) writes these values for Compose. Edit the original project’s `.env` and apply changes with `docker compose up -d --wait`.
+
+| Variable | Purpose |
+| --- | --- |
+| `SCENA_IMAGE` | Image reference. Use the digest in the matching hosting archive. |
+| `SCENA_APP_HOST`, `SCENA_PREVIEW_HOST` | Distinct DNS names without schemes or paths. |
+| `SCENA_BIND_IP` | Host interface for Caddy. The default is loopback. |
+| `COMPOSE_PROJECT_NAME` | Identifies the project and named volumes. Preserve it across updates. |
+| `COMPOSE_PROFILES`, `COMPOSE_FILE` | Select bundled Caddy or the existing host proxy configuration. |
+
+[Portainer](/docs/portainer/) uses full HTTPS origins and `SCENA_PROXY_NETWORK`. [Fly.io](/docs/fly/) uses two TOML files. Keep the OAuth client secret in the file referenced by `auth.json`.
+
 ## Installer
 
 | Variable | Effect |

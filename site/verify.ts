@@ -142,6 +142,8 @@ try {
   await page.fill("dialog input", "self-hosting");
   await page.waitForSelector("dialog a");
   await page.keyboard.press("Enter");
+  await page.waitForURL("**/docs/deploy/");
+  await page.locator('article a[href="/docs/self-hosting/"]').first().click();
   await page.waitForURL("**/docs/self-hosting/");
   await page.selectOption("select", "dark");
   await page.reload();
@@ -166,7 +168,7 @@ try {
   await page.waitForSelector('button[data-markdown]:has-text("Copied")');
   assert.match(
     await page.evaluate(() => navigator.clipboard.readText()),
-    /^# Self-hosting/,
+    /^# Trusted private server/,
   );
   for (const slug of ["river", "diagram", "essay"]) {
     await page.goto("/examples/" + slug + "/");

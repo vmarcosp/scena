@@ -44,10 +44,10 @@ const groups: Record<string, string[]> = {
 const imported: Record<string, [string, string]> = {
   review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
-  deploy: ["docs/misc/howto-self-host.md", "Deploy Scena"],
+  deploy: ["docs/misc/howto-self-host.md", "Self-hosting"],
   portainer: ["docs/misc/howto-portainer.md", "Portainer"],
   fly: ["docs/misc/howto-fly.md", "Fly.io"],
-  "self-hosting": ["docs/misc/howto-hosted-review.md", "Self-hosting"],
+  "self-hosting": ["docs/misc/howto-hosted-review.md", "Trusted private server"],
   "authenticated-hosting": [
     "docs/misc/howto-authenticated-hosting.md",
     "Authenticated hosting",

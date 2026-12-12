@@ -10,6 +10,11 @@ This recipe still needs a deployment test on Fly.io.
 
 ## Prepare the volume and credentials
 
+Choose a release that includes `scena-hosting-vX.Y.Z.tar.gz`. If your
+release lacks that archive, [build from a checkout](howto-self-host.md#build-from-a-checkout)
+and replace `"$(cat SCENA_IMAGE)"` below with the image reference available
+to your host. Skip the archive download in that case.
+
 Install the Fly CLI and sign in. Download the hosting archive and matching
 CLI from the [Scena release](https://github.com/vmarcosp/scena/releases).
 Run the wizard from the extracted directory. Replace the sample names,

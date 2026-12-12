@@ -49,7 +49,7 @@ The binary goes in `~/.local/bin`. With `--with-skill`, the skill goes in
 To install only the public Scena skill with the Skills CLI:
 
 ```sh
-npx skills add vmarcosp/scena
+npx skills add vmarcosp/scena --skill scena
 ```
 
 See the [installation guide](docs/misc/howto-install.md) for platform requirements and skill options.

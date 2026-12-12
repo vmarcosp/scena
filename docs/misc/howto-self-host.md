@@ -15,6 +15,27 @@ Keep the private server off public networks. Use authenticated hosting for
 shared instances. Plan for downtime during updates. A single volume gives
 you persistence across restarts, not redundancy.
 
+## Build from a checkout
+
+The setup wizard, doctor and first-review command require a release with
+a `scena-hosting-vX.Y.Z.tar.gz` archive. Version 0.4.0 predates those
+commands. Until a matching release is available, build from the same
+checkout for both the CLI and server. Run from the repository root with
+Rust, Node.js, npm and Docker installed.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+cargo build --locked
+export PATH="$PWD/target/debug:$PATH"
+docker build -t scena:local .
+scena hosted setup --help
+```
+
+Pass `--image scena:local` to setup on that Docker host. For a remote
+host, push your build to a registry accessible to that host and supply
+the full image reference. Never use a local-only tag on Fly.io.
+
 ## Start with an agent
 
 Install the [CLI](howto-install.md) and the operator skill separately.

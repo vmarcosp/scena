@@ -34,6 +34,8 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 
 ## Hosted commands
 
+Run `scena hosted setup` for prompts. The wizard, diagnostics and sample require a release with a hosting archive or a [matching source build](/docs/deploy/#build-from-a-checkout).
+
 | Command | Purpose |
 | --- | --- |
 | `scena hosted setup [--dry-run] [--json]` | Plan or generate a new deployment. Use `--target compose`, `portainer` or `fly`. |
@@ -42,6 +44,9 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 | `scena hosted doctor --public-url APP --preview-origin PREVIEW` | Check routing and versions. Add `--review ID` to test the event stream after login. |
 | `scena hosted doctor --backup FILE` | Inspect a private SQLite snapshot before a restore rehearsal. |
 | `scena hosted first-review --create-organization NAME` | Publish a built-in sample as a new organization owner. For an existing team use `--organization ID`. |
+| `scena hosted bootstrap --data-dir DIR` | Issue the initial administrator code on the server. Keep it private. |
+| `scena hosted backup --data-dir DIR --backup FILE` | Take a standalone SQLite snapshot. |
+| `scena hosted restore --data-dir NEW_DIR --backup FILE` | Restore on separate storage and invalidate sessions. |
 | `scena publish FILE_OR_FOLDER` | Publish a portable artifact. Add `--review REVIEW_ID` to update an existing review. |
 | `scena list` | List hosted reviews. |
 | `scena export REVIEW_ID -o FILE` | Download the current portable HTML. Omit `-o` to print it to stdout. |

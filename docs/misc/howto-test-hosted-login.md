@@ -81,7 +81,7 @@ Capture that result separately from the generic issuer run.
 
 ## Test the Compose wizard
 
-Use a separate run instead of the native fixture. On Linux, free loopback
+Build the CLI as above and install jq. Use a separate run instead of the native fixture. On Linux, free loopback
 ports 443 and 8787 first. This mode exposes the disposable issuer to the
 Docker bridge on port 18445. Use an isolated Docker host. Check that
 `reviews.localhost` and `preview.localhost` both resolve to loopback.
@@ -110,4 +110,10 @@ target/debug/scena hosted doctor --public-url "$SCENA_REMOTE" \
 ```
 
 After testing, run `docker compose down --volumes` only inside this
-disposable stack directory. Stop the fixture containers as described above.
+disposable stack directory. From the original shell, stop the two fixture
+containers using the prefix saved at startup.
+
+```sh
+prefix=$(cat "$RUN/container-prefix")
+docker rm -f "$prefix-issuer" "$prefix-proxy"
+```
