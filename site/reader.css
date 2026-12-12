@@ -79,9 +79,6 @@ header,
   width: min(92%, 82rem);
 }
 header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
 }
@@ -101,8 +98,6 @@ summary,
   gap: 8px;
 }
 .toolbar {
-  height: var(--bar);
-  font-size: 0.9375rem;
   font-weight: 600;
   gap: 24px;
 }

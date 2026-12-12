@@ -1,0 +1,38 @@
+---
+import { exampleUrl, type Example } from "../../examples.ts";
+import artifactStyles from "../../examples/artifact.css?raw";
+import ExampleIcon from "./ExampleIcon.astro";
+
+interface Props {
+  example: Example;
+}
+
+const { example } = Astro.props;
+const css = artifactStyles
+  .replaceAll("100vh", "100cqh")
+  .replaceAll("39.09vw", "39.09cqw");
+const markup = example.markup.replaceAll('src="assets/', 'src="/assets/');
+---
+<li class="example-card">
+  <a href={exampleUrl(example)}>
+    <div class="example-thumb" data-kind={example.slug} aria-hidden="true" inert>
+      <div class="example-thumb-art">
+        <template shadowrootmode="open">
+          <style is:inline set:html={css + `
+            :host { position: absolute; inset: 0; display: block; container-type: size; color: initial; font-family: "DM Sans", sans-serif; }
+            .art > img { max-width: none; }
+            .water, .level, .routeFoot, .revision, .essay p:last-of-type { display: none; }
+            .essay { padding-block: 14px; }
+          `} />
+          <div class={`artifact-${example.slug}`} set:html={markup} />
+        </template>
+      </div>
+    </div>
+    <div class="example-card-copy">
+      <span class="example-format">{example.format}</span>
+      <h2>{example.title}</h2>
+      <p>{example.description}</p>
+      <span class="example-card-action">Open example <ExampleIcon name="arrow" /></span>
+    </div>
+  </a>
+</li>

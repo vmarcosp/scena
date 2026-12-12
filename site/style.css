@@ -89,22 +89,12 @@ strong,
   align-items: center;
 }
 header {
-  max-width: 1510px;
-  margin: auto;
   padding: 0 5%;
   height: 94px;
-  justify-content: space-between;
   font-weight: 600;
   font-size: 15px;
-  position: relative;
-  z-index: 5;
-}
-header img {
-  display: block;
 }
 nav {
-  position: absolute;
-  left: 50%;
   transform: translateX(-50%);
   gap: 36px;
 }

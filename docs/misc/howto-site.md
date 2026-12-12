@@ -1,6 +1,6 @@
 # Develop and publish the Scena site
 
-The public site lives in `site/`. It builds independently of the review interface in `web/`. Use Node.js 22.18 or newer with npm. Run the following commands from the repository root.
+Astro generates the public site in `site/dist/`. The review interface in `web/` has a separate build. Use Node.js 24 with npm to match CI. Run the following commands from the repository root.
 
 ## Preview the site
 
@@ -9,16 +9,21 @@ npm --prefix site ci
 npm --prefix site run dev
 ```
 
-Open [the home page](http://127.0.0.1:4184/) or [the documentation](http://127.0.0.1:4184/docs/). The development server rebuilds on changes. Refresh the browser to see the result. Set `PORT` to choose a different port.
+Open [the home page](http://localhost:4184/) or [the documentation](http://localhost:4184/docs/). Astro reloads the page when you edit a source file. Set `PORT` to choose a different port.
 
-To share the preview on a tailnet, start the server with `HOST` set to the machine's Tailscale IP. The server serves only the built site. Everyone who can reach that address and port can read it.
+Stop the development server before using the same port for a production preview.
+
+```sh
+npm --prefix site run dev -- stop
+```
 
 ## Edit content
 
-- Edit the home page in `site/home.html` and demo copy in `site/content.ts`. The gallery and downloads reuse the demo markup. Test all three formats after changing it.
-- Edit site guides under `site/pages/`. Keep one top-level title and use unique section headings. Register new pages in the ordered groups in `site/build.ts`.
-- The build imports selected repository guides and the changelog directly. The `imported` map in `site/build.ts` identifies their sources. Update those files when product behavior changes.
-- Keep fonts and artwork local. Include the font license alongside each family.
+- Edit the home page in `site/src/pages/index.astro` and its components in `site/src/components/`. The demo, gallery, and downloads share the markup in `site/src/samples/` and copy in `site/content.ts`. Test all three formats after changing it.
+- Edit site guides under `site/pages/`. Keep one top-level title and use unique section headings. Register new pages in the ordered groups in `site/guides.ts`.
+- The build imports selected repository guides and the changelog directly. The `imported` map in `site/guides.ts` identifies their sources. Update those files when product behavior changes.
+- Use Tailwind utilities with the `tw:` prefix in Astro templates. Keep the typography, responsive layouts, and motion in the page stylesheets. The site supplies its own reset.
+- Keep fonts and artwork in `site/public/assets/`. Include the font license alongside each family.
 
 ## Verify the production build
 
@@ -28,7 +33,7 @@ npm --prefix site test
 npm --prefix site run preview
 ```
 
-Use `CHROMIUM_PATH` to select an existing Chromium executable. The tests launch a temporary server on loopback, visit every page, and check internal links, navigation, search, theme persistence, copy controls, and interactive examples. The preview command serves the last build.
+Use `CHROMIUM_PATH` to select an existing Chromium executable. The tests launch a temporary server on loopback, visit every page, and check internal links, navigation, search, theme persistence, copy controls, and interactive examples. The preview command serves the last build on loopback. To share it on a tailnet, set `HOST` to the machine's Tailscale IP when you run `npm --prefix site run preview`. Anyone who can reach that address and port can read the site.
 
 ## Publish static files
 

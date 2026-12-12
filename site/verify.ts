@@ -69,6 +69,16 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  // The mobile reader must reserve the correct space even on a slow connection.
+  const mobile = await context.newPage();
+  await mobile.setViewportSize({ width: 390, height: 844 });
+  await mobile.route("**/*.js", (route) => route.abort());
+  await mobile.goto("/docs/");
+  assert.equal(await mobile.locator(".layout details[open]").count(), 0);
+  await mobile.locator(".chapters summary").click();
+  assert(await mobile.locator('.chapters a[href="/docs/install/"]').isVisible());
+  await mobile.close();
+
   await page.goto("/docs/install/");
   await page.click("#search");
   await page.fill("dialog input", "self-hosting");
@@ -161,10 +171,23 @@ try {
   );
   const response = await page.goto("/not-found/");
   assert.equal(response?.status(), 404);
-  for (const file of readdirSync("dist").filter((f) => f.endsWith(".js"))) {
+  for (const { url } of docs) {
+    const markdown = readFileSync("dist" + url + "index.md", "utf8");
+    assert.match(markdown, /^# /, url);
+  }
+  const files = readdirSync("dist", { recursive: true, encoding: "utf8" });
+  for (const file of files.filter((f) => f.endsWith(".js"))) {
     const bytes = gzipSync(readFileSync("dist/" + file)).byteLength;
     console.log(file, bytes, "bytes gzip");
     assert(bytes < 24000);
+  }
+  for (const [url, budget] of [["/", 7000], ["/docs/", 2400]] as const) {
+    const html = readFileSync("dist" + url + "index.html", "utf8");
+    const entries = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)];
+    assert.equal(entries.length, 1, url + " should load one browser script");
+    const script = readFileSync("dist" + entries[0][1], "utf8");
+    assert.doesNotMatch(script, /\bimport\s*[{'"*]/, "Unexpected JS request");
+    assert(gzipSync(script).byteLength <= budget, url + " exceeds its JS budget");
   }
   assert.deepEqual([...issues], []);
   console.log(

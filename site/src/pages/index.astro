@@ -1,0 +1,167 @@
+---
+import Marketing from "../layouts/Marketing.astro";
+import Hero from "../components/Hero.astro";
+import Tastes from "../components/Tastes.astro";
+import { install, faq } from "../../content.ts";
+import "../../demo.css";
+---
+<Marketing
+  title="Review interactive HTML with your coding agent"
+  description="Make interactive artifacts with any coding agent. Review them locally or publish to a Scena instance on your private network."
+>
+  <Hero />
+  <section class="agents">
+    <h2>Bring your <em>own agent.</em></h2>
+    <p>
+      Scena works with ordinary HTML files. Your agent edits the file, and
+      the review updates in your browser.
+    </p>
+    <div class="flow">
+      <div>
+        <span>Claude Code</span><span>Codex</span><span>Cursor</span
+        ><span>OpenCode</span><span>Your agent</span>
+      </div>
+      <svg viewBox="0 0 1000 142" preserveAspectRatio="none">
+        <defs>
+          <path
+            id="paths"
+            d="M100 0C100 100 500 36 500 142M300 0C300 90 500 50 500 142M500 0V142M700 0C700 90 500 50 500 142M900 0C900 100 500 36 500 142"
+          />
+        </defs>
+        <use href="#paths" />
+        <use class="pulse" href="#paths" /></svg
+      ><img
+        loading="lazy"
+        src="assets/light.svg"
+        width="148"
+        height="24"
+        alt="Scena"
+      />
+    </div>
+    <a class="link" href="/docs/agents/"
+      >Explore the agent skill <i data-i="arrow"></i
+    ></a>
+  </section>
+  <Tastes />
+  <section id="examples">
+    <h2>What will you <em>make?</em></h2>
+    <div
+      class="tabs"
+      id="works"
+      role="group"
+      aria-label="Explore an artifact"
+    ></div>
+    <div class="gallery stage trying" data-step="3" data-kind="river"></div>
+    <a class="link" href="/examples/" id="browse"
+      >Browse and download <i data-i="arrow"></i
+    ></a>{" "}
+    <a id="openReview" class="link" href="#demo"
+      >Explore the review <i data-i="arrow"></i
+    ></a>
+  </section>
+  <div class="dark">
+    <section class="split">
+      <div>
+        <h2>Point at what<br />you <em>mean.</em></h2>
+        <p>
+          Select a button, a sentence, or a step in a diagram. Give your
+          agent the thread reference so it can read your feedback in
+          context.
+        </p>
+        <a class="link" href="#demo" id="review"
+          >See the change <i data-i="arrow"></i
+        ></a>
+      </div>
+      <div class="thread">
+        <div class="target">Cache miss <i data-i="arrow"></i><b>1</b></div>
+        <article>
+          <strong><b>M</b> Marcos</strong>What happens on a cache hit?
+          <hr />
+          <strong><i data-i="terminal"></i> Coding agent</strong>I added a
+          toggle. Try both paths.
+        </article>
+      </div>
+    </section>
+  </div>
+  <section class="split local">
+    <div>
+      <h2>Your machine.<br />Your <em>files.</em></h2>
+      <p>
+        Open a review without an account. Keep the HTML in Git, send it to a
+        teammate, or open it offline.
+      </p>
+      <a class="link" href="/docs/local/"
+        >Read the local guide <i data-i="arrow"></i
+      ></a>
+    </div>
+    <div class="stack">
+      <div>Browser</div>
+      <div>
+        <img src="assets/icon.svg" width="40" height="33" alt="Scena" />
+      </div>
+      <div>HTML + SQLite</div>
+    </div>
+  </section>
+  <section class="split host">
+    <div>
+      <h2>Host it on<br /><em>your network.</em></h2>
+      <p>
+        Publish to a private Scena instance. Your team can review while
+        you’re offline. Publish the next revision to the same link.
+      </p>
+      <a class="link" href="/docs/self-hosting/"
+        >Self-host Scena <i data-i="arrow"></i
+      ></a>
+      <p class="note">
+        <a href="/docs/authentication/#google-and-single-sign-on"
+          >Google sign-in and SSO</a
+        >{" "}· Requires authenticated hosting
+      </p>
+    </div>
+    <div class="network">
+      <div><b>M</b><b>A</b><b>J</b></div>
+      <svg viewBox="0 0 300 95">
+        <path
+          d="M30 0Q30 45 90 45T150 95M150 0V95M270 0Q270 45 210 45T150 95"
+        /></svg
+      ><img
+        width="122"
+        height="20"
+        src="assets/light.svg"
+        alt="Scena"
+      /><code>scena publish ./index.html</code>
+    </div>
+  </section>
+  <div class="dark" id="install">
+    <section>
+      <h2>Start a <em>local review.</em></h2>
+      <p>Available for macOS and Linux on ARM64 and x86-64.</p>
+      <div class="tabs" id="choices"></div>
+      <div class="command">
+        <code id="cmd">{install["CLI + skill"]}</code
+        ><button id="copy" aria-label="Copy command">
+          <i data-i="copy"></i>
+        </button>
+      </div>
+      <div id="notice" role="status"></div>
+      <a class="link" href="/docs/install/"
+        >Installation and updates <i data-i="arrow"></i
+      ></a>
+    </section>
+  </div>
+  <section class="split questions">
+    <h2>Questions<br /><em>& answers.</em></h2>
+    <div id="faq">
+      {faq.map(([question, answer]) => (
+        <details><summary>{question}</summary><p>{answer}</p></details>
+      ))}
+    </div>
+  </section>
+  <div class="last">
+    <h2>Make something<br />worth <em>reviewing.</em></h2>
+    <a class="btn" href="#install">Get started <i data-i="arrow"></i></a>
+  </div>
+</Marketing>
+<script>
+  import "../../app.ts";
+</script>

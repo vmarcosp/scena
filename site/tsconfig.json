@@ -1,15 +1,10 @@
 {
+  "extends": "astro/tsconfigs/strict",
   "compilerOptions": {
-    "noEmit": true,
-    "strict": true,
     "target": "ES2023",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "types": ["node"],
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "allowImportingTsExtensions": true,
-    "skipLibCheck": true,
+    "types": ["node", "vite/client"],
     "erasableSyntaxOnly": true
   },
-  "include": ["*.ts", "examples/*.ts"]
+  "include": [".astro/types.d.ts", "**/*.ts", "**/*.astro"],
+  "exclude": ["dist", "node_modules"]
 }

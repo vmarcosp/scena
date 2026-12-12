@@ -1,0 +1,23 @@
+---
+import "../../../examples.css";
+import { examples } from "../../../examples.ts";
+import ExampleCard from "../../components/ExampleCard.astro";
+import ExampleIcon from "../../components/ExampleIcon.astro";
+import Marketing from "../../layouts/Marketing.astro";
+---
+<Marketing
+  title="Examples"
+  description="Try three interactive HTML artifacts from the Scena demo. Download any example and open it in your own review."
+>
+  <div class="examples-page">
+    <div class="examples-intro">
+      <h1>What will you <em>make?</em></h1>
+      <p>Try the examples from the Scena demo. Each one is a single HTML file you can save, edit, and open in Scena.</p>
+    </div>
+    <ul class="examples-grid">
+      {examples.map((example) => <ExampleCard example={example} />)}
+    </ul>
+    <a class="examples-demo-link" href="/#demo">See how review works <ExampleIcon name="arrow" /></a>
+  </div>
+</Marketing>
+<script src="../../../shared.ts"></script>

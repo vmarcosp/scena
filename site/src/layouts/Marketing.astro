@@ -1,0 +1,40 @@
+---
+import Page from "./Page.astro";
+import "../../style.css";
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const home = Astro.url.pathname === "/";
+---
+<Page {...Astro.props}>
+  <a href="#main" class="skip">Skip to content</a>
+  <header class="tw:relative tw:z-5 tw:m-auto tw:max-w-[1510px] tw:justify-between">
+    <a href="/" aria-label="Scena home"
+      ><img class="tw:block" src="/assets/light.svg" width="132" height="22" alt="Scena"
+    /></a>
+    <nav class="tw:absolute tw:left-1/2">
+      <a href={home ? "#demo" : "/#demo"}>Product</a><a href={home ? "#tastes" : "/#tastes"}>Tastes</a
+      ><a href="/examples/">Examples</a><a href="/docs/">Docs</a
+      ><a href="/changelog/">Changelog</a>
+    </nav>
+    <div>
+      <a href="https://github.com/vmarcosp/scena" aria-label="GitHub"
+        ><i data-i="github"></i></a
+      ><a class="btn" href={home ? "#install" : "/docs/quickstart/"}>Get started <i data-i="arrow"></i></a
+      ><button id="menu" aria-label="Menu" aria-expanded="false">
+        <i data-i="menu"></i>
+      </button>
+    </div>
+  </header>
+  <main id="main"><slot /></main>
+  <footer>
+    <img src="/assets/dark.svg" alt="Scena" width="180" height="30" /><span
+      >Experimental · MIT license</span
+    ><a href="https://github.com/vmarcosp/scena">GitHub</a
+    ><a href="/docs/">Docs</a><a href="/changelog/">Changelog</a
+    ><a href="#">Back to top ↑</a>
+  </footer>
+</Page>

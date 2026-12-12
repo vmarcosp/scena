@@ -1,3 +1,4 @@
+import "./shared.ts";
 import { copyText } from "./clipboard.ts";
 const copyButton = document.querySelector<HTMLButtonElement>("[data-copy]");
 const prompt = document.querySelector<HTMLElement>("[data-prompt]");

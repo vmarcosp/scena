@@ -3,7 +3,7 @@
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url("assets/fraunces.woff2") format("woff2");
+  src: url("/assets/fraunces.woff2") format("woff2");
 }
 
 @font-face {
@@ -11,7 +11,7 @@
   font-style: italic;
   font-weight: 100 900;
   font-display: swap;
-  src: url("assets/fraunces-italic.woff2") format("woff2");
+  src: url("/assets/fraunces-italic.woff2") format("woff2");
 }
 
 @font-face {
@@ -19,5 +19,5 @@
   font-style: normal;
   font-weight: 100 1000;
   font-display: swap;
-  src: url("assets/dm-sans.woff2") format("woff2");
+  src: url("/assets/dm-sans.woff2") format("woff2");
 }

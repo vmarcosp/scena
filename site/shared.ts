@@ -1,5 +1,18 @@
-export const $ = (s) => document.querySelector(s),
-  all = (s) => [...document.querySelectorAll(s)];
+export function $<T extends Element = HTMLElement>(
+  selector: string,
+  root: ParentNode = document,
+): T {
+  const element = root.querySelector<T>(selector);
+  if (!element) throw new Error(`Missing element: ${selector}`);
+  return element;
+}
+
+export function all<T extends Element = HTMLElement>(
+  selector: string,
+  root: ParentNode = document,
+): T[] {
+  return [...root.querySelectorAll<T>(selector)];
+}
 const paths = {
   comment: "M3 4h18v13H8l-5 4zM12 7v7m-3-3.5h6",
   threads: "M3 3h13v10H9l-4 3v-3H3zM19 8h2v10h-2v3l-4-3h-5v-2",
@@ -20,7 +33,13 @@ const paths = {
   github:
     "M12 1a11 11 0 0 0-3.5 21.45c.55.1.75-.24.75-.53v-2c-3 .66-3.7-1.29-3.7-1.29-.5-1.28-1.22-1.62-1.22-1.62-1-.68.08-.67.08-.67 1.1.08 1.68 1.14 1.68 1.14.99 1.68 2.58 1.2 3.2.92.1-.71.38-1.2.7-1.47-2.45-.28-5-1.22-5-5.43 0-1.2.42-2.19 1.12-2.96-.11-.28-.49-1.4.1-2.93 0 0 .93-.3 3.03 1.13a10.6 10.6 0 0 1 5.52 0C16.85 5.31 17.78 5.6 17.78 5.6c.59 1.53.21 2.65.1 2.93.71.77 1.13 1.76 1.13 2.96 0 4.22-2.58 5.15-5.03 5.42.4.34.75 1.01.75 2.04v2.97c0 .3.2.64.76.53A11 11 0 0 0 12 1z",
 };
-export function icon(k) {
+type Icon = keyof typeof paths;
+
+function isIcon(key: string | undefined): key is Icon {
+  return Boolean(key && Object.hasOwn(paths, key));
+}
+
+export function icon(k: Icon) {
   const fill = ["play", "pause", "github", "pointer"].includes(k);
   return (
     '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" stroke="' +
@@ -32,16 +51,21 @@ export function icon(k) {
     '"/></svg>'
   );
 }
-all("[data-i]").forEach((i) => (i.innerHTML = icon(i.dataset.i)));
-$("#menu").onclick = () =>
-  $("#menu").setAttribute("aria-expanded", $("nav").classList.toggle("open"));
-$("nav").onclick = () => {
-  $("nav").classList.remove("open");
-  $("#menu").setAttribute("aria-expanded", false);
+all("[data-i]").forEach((element) => {
+  const name = element.dataset.i;
+  if (isIcon(name)) element.innerHTML = icon(name);
+});
+const menu = $<HTMLButtonElement>("#menu");
+const nav = $("nav");
+menu.onclick = () =>
+  menu.setAttribute("aria-expanded", String(nav.classList.toggle("open")));
+nav.onclick = () => {
+  nav.classList.remove("open");
+  menu.setAttribute("aria-expanded", "false");
 };
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && $("nav").classList.contains("open")) {
-    $("#menu").click();
-    $("#menu").focus();
+  if (event.key === "Escape" && nav.classList.contains("open")) {
+    menu.click();
+    menu.focus();
   }
 });

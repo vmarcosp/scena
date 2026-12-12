@@ -1,13 +1,14 @@
 import { copyText } from "./clipboard.ts";
-import { $, all, icon } from "./shared.js";
+import { $, all, icon } from "./shared.ts";
 import { install, stories as content } from "./content.ts";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 // Draw a woven band once. Each strand interpolates between two curved edges.
-all("canvas").forEach((el, side) => {
+all<HTMLCanvasElement>("canvas").forEach((el, side) => {
   const mobile = innerWidth <= 780;
   el.width = mobile ? 320 : 900;
   el.height = mobile ? 640 : 1240;
   const c = el.getContext("2d");
+  if (!c) return;
   c.scale(el.width / 400, el.height / 620);
   if (side) {
     c.translate(400, 0);
@@ -40,11 +41,12 @@ all("canvas").forEach((el, side) => {
         ],
       ];
   const [a, b] = bands[0];
-  function strand(t) {
+  const strand = (t: number) => {
     const p = a.map((x, i) => x + (b[i] - x) * t);
-    c.moveTo(...p.slice(0, 2));
-    for (let i = 2; i < p.length; i += 6) c.bezierCurveTo(...p.slice(i, i + 6));
-  }
+    c.moveTo(p[0], p[1]);
+    for (let i = 2; i < p.length; i += 6)
+      c.bezierCurveTo(p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]);
+  };
   const g = c.createLinearGradient(20, 80, 120, 555);
   [
     "#efa55a",
@@ -78,14 +80,18 @@ const demo = $("#demo"),
   play = $("#play");
 let step = 2,
   running = false,
-  timer,
+  timer: number | undefined,
   started = false,
-  frame;
-function buttons(id, names, onChange) {
+  frame = 0;
+function buttons(
+  id: string,
+  names: string[],
+  onChange: (index: number) => void,
+) {
   const group = $(id);
-  const select = (n) =>
+  const select = (n: number) =>
     [...group.children].forEach((b, i) =>
-      b.setAttribute("aria-pressed", i === n),
+      b.setAttribute("aria-pressed", String(i === n)),
     );
   names.forEach((name, i) => {
     const b = document.createElement("button");
@@ -111,18 +117,18 @@ const stories = [
     prompt: $(".prompt p").textContent.trim(),
     comment: $(".comment p").textContent,
     instruction: $(".exchange span").textContent,
-    reply: $(".reply").lastChild.textContent,
-    followup: $(".publish").lastChild.textContent,
+    reply: $(".reply").lastChild!.textContent,
+    followup: $(".publish").lastChild!.textContent,
   },
   diagram,
   essay,
 ];
 let current = 0;
-const custom = stories.map(() => ({ draft: "", messages: [] }));
-const draft = $(".draft"),
-  field = $(".draft textarea");
+const custom = stories.map(() => ({ draft: "", messages: [] as string[] }));
+const draft = $<HTMLFormElement>(".draft"),
+  field = $<HTMLTextAreaElement>(".draft textarea");
 const types = ["river", "diagram", "essay"];
-function selectArtifact(index) {
+function selectArtifact(index: number) {
   current = index;
   const story = stories[index];
   stage.dataset.kind = types[index];
@@ -132,8 +138,8 @@ function selectArtifact(index) {
   });
   $(".prompt p").textContent = story.prompt;
   $(".exchange span").textContent = story.instruction;
-  $(".reply").lastChild.textContent = story.reply;
-  $(".publish").lastChild.textContent = story.followup;
+  $(".reply").lastChild!.textContent = story.reply;
+  $(".publish").lastChild!.textContent = story.followup;
   field.value = custom[index].draft;
   field.setCustomValidity("");
   $("#fold").setAttribute("aria-expanded", "true");
@@ -152,17 +158,18 @@ const format = buttons(
 const text = all(".essay p");
 text[0].textContent = essay.intro;
 text[2].textContent = essay.closing;
-function edit(revised, root = stage) {
-  root.querySelector(".essay mark").textContent = revised
-    ? essay.after
-    : essay.before;
+function edit(revised: boolean, root = stage) {
+  $(".essay mark", root).textContent = revised ? essay.after : essay.before;
   root
     .querySelectorAll(".revision button")
-    .forEach((b, i) => b.setAttribute("aria-pressed", i === Number(revised)));
+    .forEach((b, i) =>
+      b.setAttribute("aria-pressed", String(i === Number(revised))),
+    );
 }
-function route(hit, node = -1, root = stage) {
-  root.querySelector(".route").classList.toggle("hit", hit);
-  root.querySelector(".route").dataset.selected = node;
+function route(hit: boolean, node = -1, root = stage) {
+  const artifact = $(".route", root);
+  artifact.classList.toggle("hit", hit);
+  artifact.dataset.selected = String(node);
   const info = [
     "The browser asks for the page. The request goes to the nearest edge.",
     hit
@@ -172,13 +179,15 @@ function route(hit, node = -1, root = stage) {
       ? "The origin stays idle. The edge handled this request."
       : "The origin returns the page. The edge keeps a copy for the next request.",
   ];
-  root.querySelector(".routeFoot p").textContent = info[node < 0 ? 1 : node];
+  $(".routeFoot p", root).textContent = info[node < 0 ? 1 : node];
   root
     .querySelectorAll(".hops button")
-    .forEach((b, i) => b.setAttribute("aria-pressed", i === node));
+    .forEach((b, i) => b.setAttribute("aria-pressed", String(i === node)));
   root
     .querySelectorAll(".cache button")
-    .forEach((b, i) => b.setAttribute("aria-pressed", i === Number(hit)));
+    .forEach((b, i) =>
+      b.setAttribute("aria-pressed", String(i === Number(hit))),
+    );
 }
 function explore() {
   scene(3, false);
@@ -206,12 +215,12 @@ all(".hops button").forEach(
       route(hit, i);
     }),
 );
-function refreshStory(n) {
+function refreshStory(n: number) {
   draft.hidden = true;
   stage.classList.remove("trying", "drafting", "dismissed");
   $(".comment p").textContent = stories[current].comment;
-  $("#threads span").textContent = 1 + custom[current].messages.length;
-  $("#threads").setAttribute("aria-expanded", n === 2);
+  $("#threads span").textContent = String(1 + custom[current].messages.length);
+  $("#threads").setAttribute("aria-expanded", String(n === 2));
   const messages = custom[current].messages;
   $(".personal").hidden = !messages.length;
   $(".personal span").textContent = messages.join("\n\n");
@@ -225,11 +234,11 @@ $(".comment p").insertAdjacentHTML(
 );
 function closeThread() {
   stage.classList.add("dismissed");
-  $("#threads").setAttribute("aria-expanded", false);
+  $("#threads").setAttribute("aria-expanded", "false");
   if (running) {
     scene(step, false);
     stage.classList.add("dismissed");
-    $("#threads").setAttribute("aria-expanded", false);
+    $("#threads").setAttribute("aria-expanded", "false");
   }
 }
 $(".dismiss").onclick = closeThread;
@@ -242,12 +251,12 @@ $("#threads").onclick = () =>
 $("#annotate").onclick = () => {
   scene(2, false);
   stage.classList.add("drafting");
-  $(".draft strong").firstChild.textContent = [
+  $(".draft strong").firstChild!.textContent = [
     "Footbridge",
     "Edge cache",
     "Selected passage",
   ][current];
-  $("#threads").setAttribute("aria-expanded", false);
+  $("#threads").setAttribute("aria-expanded", "false");
   draft.hidden = false;
   field.focus({ preventScroll: true });
 };
@@ -260,9 +269,9 @@ field.onkeydown = (e) => {
     e.preventDefault();
     draft.requestSubmit();
   }
-  if (e.key === "Escape") draft.querySelector("button").click();
+  if (e.key === "Escape") $<HTMLButtonElement>("button", draft).click();
 };
-draft.querySelector("button").onclick = () => {
+$<HTMLButtonElement>("button", draft).onclick = () => {
   scene(2, false);
   closeThread();
   $("#annotate").focus();
@@ -284,18 +293,18 @@ $("#fold").onclick = () => {
     "aria-label",
     folded ? "Show toolbar" : "Collapse toolbar",
   );
-  $("#fold").setAttribute("aria-expanded", !folded);
+  $("#fold").setAttribute("aria-expanded", String(!folded));
 };
 $(".specimen p").textContent = essay.intro;
 $(".specimen p+p").textContent = essay.after;
-function taste(i) {
+function taste(i: number) {
   const panel = $(".specimen");
-  panel.dataset.look = i;
+  panel.dataset.look = String(i);
   const name = ["paper", "signal", "folio", "index", "punch"][i];
   $(".tasteStatus").textContent =
     "$scena --taste " + name + " Write a field note about my city.";
   all(".tasteList button").forEach((b, j) =>
-    b.setAttribute("aria-pressed", i === j),
+    b.setAttribute("aria-pressed", String(i === j)),
   );
   if (!reduce.matches)
     panel.animate(
@@ -309,34 +318,36 @@ function taste(i) {
 all(".tasteList button").forEach((b, i) => (b.onclick = () => taste(i)));
 taste(0);
 
-function scene(n, go) {
+function scene(n: number, go: boolean) {
   refreshStory(n);
-  clearTimeout(timer);
+  window.clearTimeout(timer);
   cancelAnimationFrame(frame);
   stage.classList.toggle("playing", go);
   started = true;
   step = n;
   running = go;
-  stage.dataset.step = n;
+  stage.dataset.step = String(n);
   mark(n);
-  all("#demo .art").forEach((art) => (art.inert = art.hidden || n === 0));
+  all("#demo .art").forEach(
+    (art) => (art.inert = Boolean(art.hidden) || n === 0),
+  );
   $(".bar small").textContent = n === 4 ? "Hosted" : "Local";
   play.innerHTML = icon(go ? "pause" : "play");
   play.setAttribute("aria-label", go ? "Pause" : "Play");
   if (current === 0 && n === 3 && go && !reduce.matches) {
     const begin = performance.now() + 1650;
-    function rise(now) {
+    function rise(now: number) {
       if (!running || step !== 3) return;
       const t = Math.max(0, Math.min(1, (now - begin) / 3300)),
         v = Math.round(18 + 76 * Math.sin(t * 2.3) ** 2);
-      $(".level input").value = v;
+      $<HTMLInputElement>(".level input").value = String(v);
       water(v);
       if (t < 1) frame = requestAnimationFrame(rise);
     }
     frame = requestAnimationFrame(rise);
   }
   if (go)
-    timer = setTimeout(
+    timer = window.setTimeout(
       () => (n === 4 ? scene(4, false) : scene(n + 1, true)),
       [3600, 2800, 4600, 5600, 4000][n],
     );
@@ -357,33 +368,32 @@ $("#review").onclick = () => {
 play.onclick = () =>
   !started ? start() : scene(!running && step === 4 ? 0 : step, !running);
 $("#send").onclick = () => scene(3, true);
-function water(value, root = stage) {
+function water(value: number, root = stage) {
   const f = value / 100;
-  root
-    .querySelector(".water path")
-    .setAttribute(
-      "d",
-      "M632 256Q" +
-        (460 - 135 * f) +
-        " 277 650 292C" +
-        (1000 + 75 * f) +
-        " 320 " +
-        (414 - 245 * f) +
-        " 302 " +
-        (209 - 320 * f) +
-        " 430H" +
-        (773 + 317 * f) +
-        "Q" +
-        (1140 + 200 * f) +
-        " 272 680 273Q619 271 700 252Z",
-    );
-  root.querySelector(".water").style.opacity = 0.36 + f * 0.64;
-  root.querySelector("output").textContent = (value * 0.04).toFixed(1) + " m";
+  $<SVGPathElement>(".water path", root).setAttribute(
+    "d",
+    "M632 256Q" +
+      (460 - 135 * f) +
+      " 277 650 292C" +
+      (1000 + 75 * f) +
+      " 320 " +
+      (414 - 245 * f) +
+      " 302 " +
+      (209 - 320 * f) +
+      " 430H" +
+      (773 + 317 * f) +
+      "Q" +
+      (1140 + 200 * f) +
+      " 272 680 273Q619 271 700 252Z",
+  );
+  $<SVGSVGElement>(".water", root).style.opacity = String(0.36 + f * 0.64);
+  $("output", root).textContent = (value * 0.04).toFixed(1) + " m";
 }
 water(45);
-$(".level input").oninput = (e) => {
+const level = $<HTMLInputElement>(".level input");
+level.oninput = () => {
   scene(3, false);
-  water(e.target.value);
+  water(level.valueAsNumber);
 };
 $("#expand").onclick = () =>
   document.fullscreenElement
@@ -397,32 +407,30 @@ document.addEventListener("visibilitychange", () => {
 // Reuse the actual demo markup while keeping the gallery independent of playback.
 const gallery = $(".gallery");
 const samples = all("#demo .art").map((art) => {
-  const copy = art.cloneNode(true);
+  const copy = art.cloneNode(true) as HTMLElement;
   copy.removeAttribute("inert");
   copy.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
   return copy;
 });
-samples[0].querySelector("linearGradient").id = "sampleFlood";
-samples[0]
-  .querySelector(".water path")
-  .setAttribute("fill", "url(#sampleFlood)");
-samples[0].querySelector("input").oninput = (e) =>
-  water(e.target.value, gallery);
-samples[1]
-  .querySelectorAll(".cache button")
-  .forEach((b, i) => (b.onclick = () => route(i === 1, -1, gallery)));
-samples[1]
-  .querySelectorAll(".hops button")
-  .forEach(
-    (b, i) =>
-      (b.onclick = () =>
-        route(samples[1].classList.contains("hit"), i, gallery)),
-  );
-samples[2]
-  .querySelectorAll(".revision button")
-  .forEach((b, i) => (b.onclick = () => edit(i === 1, gallery)));
+$("linearGradient", samples[0]).id = "sampleFlood";
+$<SVGPathElement>(".water path", samples[0]).setAttribute(
+  "fill",
+  "url(#sampleFlood)",
+);
+const sampleLevel = $<HTMLInputElement>("input", samples[0]);
+sampleLevel.oninput = () => water(sampleLevel.valueAsNumber, gallery);
+all<HTMLButtonElement>(".cache button", samples[1]).forEach(
+  (b, i) => (b.onclick = () => route(i === 1, -1, gallery)),
+);
+all<HTMLButtonElement>(".hops button", samples[1]).forEach(
+  (b, i) =>
+    (b.onclick = () => route(samples[1].classList.contains("hit"), i, gallery)),
+);
+all<HTMLButtonElement>(".revision button", samples[2]).forEach(
+  (b, i) => (b.onclick = () => edit(i === 1, gallery)),
+);
 let selected = 0;
-function showSample(i) {
+function showSample(i: number) {
   selected = i;
   gallery.dataset.kind = types[i];
   samples[i].hidden = false;
@@ -449,7 +457,7 @@ $("#copy").onclick = async () => {
     await copyText($("#cmd").textContent);
     $("#notice").textContent = "Command copied";
   } catch {
-    getSelection().selectAllChildren($("#cmd"));
+    getSelection()?.selectAllChildren($("#cmd"));
     $("#notice").textContent = "Command selected. Copy it with your keyboard.";
   }
 };
@@ -481,9 +489,9 @@ if (!reduce.matches) {
 }
 
 const last = $(".last");
-all(".silk canvas").forEach((source) => {
-  const copy = source.cloneNode();
-  copy.getContext("2d").drawImage(source, 0, 0);
+all<HTMLCanvasElement>(".silk canvas").forEach((source) => {
+  const copy = source.cloneNode() as HTMLCanvasElement;
+  copy.getContext("2d")?.drawImage(source, 0, 0);
   last.append(copy);
 });
 if (matchMedia("(pointer:fine)").matches && !reduce.matches) {
@@ -500,8 +508,8 @@ if (matchMedia("(pointer:fine)").matches) {
   const ink = document.createElementNS(ns, "svg");
   ink.id = "ink";
   ink.setAttribute("aria-hidden", "true");
-  ink.setAttribute("width", 1);
-  ink.setAttribute("height", 1);
+  ink.setAttribute("width", "1");
+  ink.setAttribute("height", "1");
   document.body.append(ink);
   const strands = [
     "#9d381a",
@@ -517,11 +525,11 @@ if (matchMedia("(pointer:fine)").matches) {
     ink.append(line);
     return line;
   });
-  const trail = [];
+  const trail: { x: number; y: number; time: number }[] = [];
   let drawing = false;
   function fade() {
     trail.length = 0;
-    ink.style.opacity = 0;
+    ink.style.opacity = "0";
   }
   function draw() {
     const cutoff = performance.now() - 150;
@@ -532,14 +540,14 @@ if (matchMedia("(pointer:fine)").matches) {
       return;
     }
     if (trail.length === 1) {
-      ink.style.opacity = 0;
+      ink.style.opacity = "0";
       requestAnimationFrame(draw);
       return;
     }
     const first = trail[0],
-      last = trail.at(-1);
+      last = trail[trail.length - 1];
     const distance = Math.hypot(last.x - first.x, last.y - first.y);
-    ink.style.opacity = Math.min(0.77, distance / 130);
+    ink.style.opacity = String(Math.min(0.77, distance / 130));
     const x = last.x - first.x,
       y = last.y - first.y;
     const width = Math.min(8, distance * 0.05) / Math.max(distance, 1);
@@ -561,7 +569,8 @@ if (matchMedia("(pointer:fine)").matches) {
         reduce.matches ||
         e.pointerType !== "mouse" ||
         e.buttons ||
-        e.target.closest("textarea, input, code, .stage, .specimen")
+        (e.target instanceof Element &&
+          e.target.closest("textarea, input, code, .stage, .specimen"))
       ) {
         fade();
         return;
@@ -570,7 +579,10 @@ if (matchMedia("(pointer:fine)").matches) {
         y = e.clientY;
       if (
         trail.length &&
-        Math.hypot(trail.at(-1).x - x, trail.at(-1).y - y) > 100
+        Math.hypot(
+          trail[trail.length - 1].x - x,
+          trail[trail.length - 1].y - y,
+        ) > 100
       )
         fade();
       trail.push({ x, y, time: performance.now() });
@@ -585,7 +597,7 @@ if (matchMedia("(pointer:fine)").matches) {
 }
 
 const example = ["river", "diagram", "essay"].indexOf(
-  new URLSearchParams(location.search).get("example"),
+  new URLSearchParams(location.search).get("example") ?? "",
 );
 if (example !== -1) {
   format(example);
@@ -596,16 +608,16 @@ if (example !== -1) {
 }
 const hint = $("#tasteHint");
 const defaultHint = hint.textContent;
-let resetHint;
+let resetHint: number | undefined;
 $("#copyTaste").onclick = async () => {
   const prompt = $(".tasteStatus");
   try {
     await copyText(prompt.textContent);
     hint.textContent = "Prompt copied. Use it with the latest Scena skill.";
   } catch {
-    getSelection().selectAllChildren(prompt);
+    getSelection()?.selectAllChildren(prompt);
     hint.textContent = "Prompt selected. Copy it with your keyboard.";
   }
-  clearTimeout(resetHint);
-  resetHint = setTimeout(() => (hint.textContent = defaultHint), 2500);
+  window.clearTimeout(resetHint);
+  resetHint = window.setTimeout(() => (hint.textContent = defaultHint), 2500);
 };

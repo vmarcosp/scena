@@ -1,0 +1,55 @@
+<div class="art route" hidden>
+              <div class="routeHead">
+                <span>Network field guide</span><span>HTTP / GET</span>
+              </div>
+              <h3>How a request travels</h3>
+              <div class="hops">
+                <button><img src="assets/browser.svg" alt="" />Browser</button
+                ><svg
+                  class="circuit"
+                  viewBox="0 0 240 76"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M0 33H55L90 9H150L185 33H240M0 43H55L90 67H150L185 43H240"
+                  />
+                  <path
+                    class="packet"
+                    pathLength="100"
+                    d="M0 33H55L90 9H150L185 33H240"
+                  />
+                  <path
+                    class="packet return"
+                    pathLength="100"
+                    d="M240 43H185L150 67H90L55 43H0"
+                  /></svg
+                ><button><img src="assets/edge.svg" alt="" />Edge</button
+                ><svg
+                  class="circuit"
+                  viewBox="0 0 240 76"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M0 33H55L90 9H150L185 33H240M0 43H55L90 67H150L185 43H240"
+                  />
+                  <path
+                    class="packet"
+                    pathLength="100"
+                    d="M0 33H55L90 9H150L185 33H240"
+                  />
+                  <path
+                    class="packet return"
+                    pathLength="100"
+                    d="M240 43H185L150 67H90L55 43H0"
+                  /></svg
+                ><button><img src="assets/origin.svg" alt="" />Origin</button>
+              </div>
+              <div class="routeFoot">
+                <div id="cache" class="cache">
+                  <button>Cache miss</button><button>Cache hit</button>
+                </div>
+                <p aria-live="polite"></p>
+              </div>
+            </div>

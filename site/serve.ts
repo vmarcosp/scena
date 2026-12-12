@@ -1,8 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { createServer } from "node:http";
-import { readFileSync, statSync, watch } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolve, extname, sep } from "node:path";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const types: Record<string, string> = {
@@ -59,18 +58,6 @@ export function serve(port: number, host = "127.0.0.1") {
   }).listen(port, host);
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.argv.includes("--dev")) {
-    const rebuild = () =>
-      spawnSync(process.execPath, ["build.ts"], { stdio: "inherit" });
-    if (rebuild().status) process.exit(1);
-    let pending: NodeJS.Timeout;
-    for (const dir of [".", "../docs", "../CHANGELOG.md"])
-      watch(dir, { recursive: true }, (_, file) => {
-        if (!file || /^(dist|node_modules)\//.test(file)) return;
-        clearTimeout(pending);
-        pending = setTimeout(rebuild, 150);
-      });
-  }
   const port = Number(process.env.PORT || 4184);
   const host = process.env.HOST || "127.0.0.1";
   serve(port, host).on("listening", () =>

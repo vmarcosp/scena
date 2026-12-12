@@ -1,0 +1,20 @@
+---
+import { icon } from "../../reader.ts";
+
+interface Props {
+  position: "chapters" | "outline";
+  label: string;
+}
+
+const { position, label } = Astro.props;
+---
+<details open class={position}>
+  <summary>{label} <Fragment set:html={icon("down")} /></summary>
+  <!-- Close before the mobile browser lays out the links. Keep both menus usable without JS. -->
+  <script is:inline>
+    if (matchMedia("(max-width:66rem)").matches) document.currentScript.parentElement.open = false;
+  </script>
+  <nav aria-label={position === "chapters" ? "Documentation" : label}>
+    <slot />
+  </nav>
+</details>

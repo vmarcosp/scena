@@ -1,0 +1,36 @@
+---
+import "../../fonts.css";
+import "../utilities.css";
+
+interface Props {
+  title: string;
+  description: string;
+  markdown?: string;
+}
+
+const { title, description, markdown } = Astro.props;
+const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site);
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · Scena</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title + " · Scena"} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/assets/icon.svg" />
+    {canonical && <>
+      <link rel="canonical" href={canonical} />
+      <meta property="og:image" content={new URL("/assets/scena.png", canonical)} />
+    </>}
+    {markdown && <>
+      <script is:inline>try{document.documentElement.dataset.theme=localStorage.getItem('scena-theme')||'system'}catch{}</script>
+      <link rel="alternate" type="text/markdown" href={markdown} />
+    </>}
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/dm-sans.woff2" />
+  </head>
+  <body><slot /></body>
+</html>

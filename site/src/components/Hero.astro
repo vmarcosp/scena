@@ -1,0 +1,109 @@
+---
+import river from "../samples/river.html?raw";
+import diagram from "../samples/diagram.html?raw";
+import essay from "../samples/essay.html?raw";
+---
+<div class="hero">
+  <div class="silk" aria-hidden="true">
+    <canvas></canvas><canvas></canvas>
+  </div>
+  <h1>Make it with AI.<br />Review it <em>together.</em></h1>
+  <p>
+    Turn prompts into interactive HTML with any coding agent. <br />Review
+    locally, then share on your own server.
+  </p>
+  <div class="actions">
+    <a class="btn" href="#install"
+      ><i data-i="terminal"></i> Install Scena</a
+    ><button id="watch"><i data-i="play"></i> Watch demo</button>
+  </div>
+  <div id="demo">
+    <div class="bar">
+      <span><b></b><b></b><b></b></span>
+      <div id="formats" role="group" aria-label="Try an artifact"></div>
+      <div>
+        <small>Local</small
+        ><button id="expand" aria-label="Expand demo">
+          <i data-i="expand"></i>
+        </button>
+      </div>
+    </div>
+    <div
+      role="region"
+      aria-label="Simulated Scena review"
+      class="stage"
+      data-kind="river"
+      data-step="2"
+    >
+      <Fragment set:html={river} />
+      <Fragment set:html={diagram} />
+      <Fragment set:html={essay} />
+      <div class="cursor">
+        <i data-i="pointer"></i><span>Marcos</span>
+      </div>
+      <button class="pin" aria-label="Open thread 1">1</button>
+      <div class="comment">
+        <strong
+          ><b>M</b> Marcos<button
+            class="dismiss"
+            aria-label="Close thread"
+          >
+            <i data-i="close"></i></button
+        ></strong>
+        <p>Can we simulate different water levels here?</p>
+        <button id="send">Pass to agent <i data-i="arrow"></i></button>
+      </div>
+      <div class="margin">
+        <button id="annotate"><i data-i="comment"></i>Comment</button>
+        <button id="threads">
+          <i data-i="threads"></i>Threads <span>1</span>
+        </button>
+        <button id="fold" aria-label="Collapse toolbar">
+          <i data-i="down"></i>
+        </button>
+      </div>
+      <form class="draft" hidden>
+        <strong
+          >New comment<button type="button" aria-label="Close">
+            <i data-i="close"></i></button
+        ></strong>
+        <textarea
+          required
+          maxlength="115"
+          placeholder="Leave feedback on this selection…"
+          aria-label="Comment"
+        ></textarea>
+        <button class="post">Post comment</button>
+      </form>
+      <div class="prompt">
+        <strong><i data-i="terminal"></i> Coding agent</strong>
+        <p>
+          Build an interactive proposal for a riverfront park. Show the
+          restored river and a new footbridge.
+        </p>
+        <code>scena open ./index.html</code>
+      </div>
+      <div class="exchange">
+        <strong><i data-i="terminal"></i> Coding agent</strong
+        ><span>Update the bridge view using this thread.</span
+        ><code>scena threads show "$thread_ref"</code>
+      </div>
+      <div class="reply">
+        <strong><i data-i="terminal"></i> Coding agent</strong>Added a
+        water level slider. Try it on the river.
+      </div>
+      <div class="publish">
+        <code>scena publish ./index.html</code
+        ><strong><b>A</b> Ana · Team review</strong>Can we show the
+        walking route too?
+      </div>
+    </div>
+    <div class="controls" aria-label="Demo playback">
+      <button id="play" aria-label="Play"></button>
+      <div id="steps"></div>
+      <button id="replay" aria-label="Replay">
+        <i data-i="replay"></i>
+      </button>
+    </div>
+  </div>
+</div>

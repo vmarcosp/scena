@@ -1,0 +1,59 @@
+---
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import "../../../../examples.css";
+import { examples, exampleUrl } from "../../../../examples.ts";
+import ExampleIcon from "../../../components/ExampleIcon.astro";
+import Marketing from "../../../layouts/Marketing.astro";
+
+export const getStaticPaths = (() =>
+  examples.map((example, index) => ({
+    params: { slug: example.slug },
+    props: { example, next: examples[(index + 1) % examples.length] },
+  }))) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+const { example, next } = Astro.props;
+const filename = `${example.slug}.html`;
+---
+<Marketing title={example.title} description={example.description}>
+  <div class="examples-page example-detail">
+    <a class="example-back" href="/examples/"><ExampleIcon name="back" /> All examples</a>
+    <div class="examples-intro">
+      <span class="example-format">{example.format}</span>
+      <h1>{example.title}</h1>
+      <p>{example.description}</p>
+    </div>
+    <div class="example-preview" data-kind={example.slug}>
+      <div class="example-preview-toolbar">
+        <span>{filename}</span>
+        <button type="button" data-expand aria-label="Enter fullscreen" hidden><ExampleIcon name="expand" /><span>Fullscreen</span></button>
+      </div>
+      <iframe src="./artifact.html" title={example.title} sandbox="allow-scripts"></iframe>
+    </div>
+    <div class="example-controls">
+      <p>{example.instruction}</p>
+      <a href="./artifact.html" class="btn" download={filename}><ExampleIcon name="download" /> Download HTML</a>
+    </div>
+    <div class="example-notes">
+      <div class="example-note">
+        <h2>Prompt</h2>
+        <div class="example-prompt">
+          <blockquote data-prompt>{example.prompt}</blockquote>
+          <button type="button" data-copy hidden><ExampleIcon name="copy" /><span>Copy prompt</span></button>
+        </div>
+        <p class="example-status" role="status"></p>
+      </div>
+      <div class="example-note">
+        <h2>Open a local review</h2>
+        <p>Download the example, then run this command from the folder where you saved it.</p>
+        <pre><code>scena open ./{filename}</code></pre>
+        <a class="example-text-link" href={`/?example=${example.slug}#demo`}>Try the review demo <ExampleIcon name="arrow" /></a>
+      </div>
+    </div>
+    <a class="example-next" href={exampleUrl(next)}><span>Next example <strong>{next.title}</strong></span><ExampleIcon name="arrow" /></a>
+  </div>
+</Marketing>
+
+<script>
+  import "../../../../examples-client.ts";
+</script>

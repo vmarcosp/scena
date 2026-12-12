@@ -1,0 +1,87 @@
+---
+import GuideMenu from "../components/GuideMenu.astro";
+import Page from "../layouts/Page.astro";
+import { pages } from "../../guides.ts";
+import { article, icon, type Page as Guide } from "../../reader.ts";
+import "../../reader.css";
+
+export function getStaticPaths() {
+  return pages.map(page => ({
+    params: { guide: page.url.slice(1, -1) },
+    props: { page },
+  }));
+}
+
+interface Props { page: Guide }
+const { page } = Astro.props;
+const { body, outline } = article(page.html);
+const index = pages.findIndex(p => p.url === page.url);
+const neighbors = [
+  { item: pages[index - 1], rel: "prev", label: "Previous" },
+  { item: pages[index + 1], rel: "next", label: "Next" },
+];
+const markdown = page.url + "index.md";
+---
+<Page title={page.title} description={page.description} markdown={markdown}>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="tw:sticky tw:top-0 tw:z-2">
+    <div class="toolbar tw:text-[0.9375rem] tw:h-(--bar)">
+      <a href="/" class="brand" aria-label="Scena home">
+        <img src="/assets/light.svg" alt="Scena" width="160" height="26">
+        <img src="/assets/dark.svg" alt="Scena" width="160" height="26">
+      </a>
+      <a href="/docs/" class="docs">Docs</a>
+      <button id="search" aria-label="Search docs" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">
+        <Fragment set:html={icon("search")} /><span>Search docs</span><kbd>Ctrl K</kbd>
+      </button>
+      <a class="history" href="/changelog/">Changelog</a>
+      <a class="repo" href="https://github.com/vmarcosp/scena">GitHub <Fragment set:html={icon("external")} /></a>
+      <label class="theme" title="Color theme">
+        <Fragment set:html={icon("system")} /><Fragment set:html={icon("light")} /><Fragment set:html={icon("dark")} /><Fragment set:html={icon("down")} />
+        <select aria-label="Color theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </label>
+    </div>
+  </header>
+  <div class="layout">
+    <GuideMenu position="chapters" label="All docs">
+      {[...new Set(pages.map(p => p.group))].map(group => (
+        <section>
+          <h2>{group}</h2>
+          {pages.filter(p => p.group === group).map(p => (
+            <a href={p.url} aria-current={p.url === page.url ? "page" : undefined}>{p.title}</a>
+          ))}
+        </section>
+      ))}
+    </GuideMenu>
+    <main id="main">
+      <article set:html={body} />
+      <footer>
+        <a href="#main">Back to top</a>
+        <a href={page.source}>Edit on GitHub <Fragment set:html={icon("external")} /></a>
+      </footer>
+      <nav aria-label="More pages" class="neighbors">
+        {neighbors.map(({ item, rel, label }) => item && (
+          <a rel={rel} href={item.url}><span>{label} <Fragment set:html={icon("arrow")} /></span>{item.title}</a>
+        ))}
+      </nav>
+    </main>
+    <GuideMenu position="outline" label="On this page">
+      {outline && <><h2>On this page</h2><Fragment set:html={outline} /></>}
+      <div class="tools">
+        <button class="copy" data-markdown={markdown}><Fragment set:html={icon("copy")} /><span>Copy page</span></button>
+        <a href={markdown}>View Markdown <Fragment set:html={icon("external")} /></a>
+      </div>
+    </GuideMenu>
+  </div>
+  <dialog aria-label="Search documentation">
+    <div class="query"><Fragment set:html={icon("search")} />
+      <input type="search" aria-label="Search docs" placeholder="Search docs" autocomplete="off" autofocus>
+      <button aria-label="Close search"><Fragment set:html={icon("close")} /></button>
+    </div>
+    <p role="status"></p>
+    <nav aria-label="Search results"></nav>
+  </dialog>
+</Page>
+<script>
+  import "../../reader-client.ts";
+</script>
