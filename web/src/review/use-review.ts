@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { authenticated, hostedWrite, validCapabilities, validRole } from '../access/hosted-api'
+import type { Capabilities, Role, Session } from '../access/hosted-api'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import { discardGuestSession, guest, guestHeaders } from './guest-access'
 import type { Target } from '../preview/preview-protocol'
@@ -30,6 +32,9 @@ export type Snapshot = {
   version: number
   source_status: 'available' | 'invalid' | 'unavailable'
   threads: Thread[]
+  title?: string
+  role?: Role
+  capabilities?: Capabilities
 }
 
 function validActor(value: unknown): value is Actor | undefined {
@@ -65,19 +70,22 @@ function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { t
     typeof value.preview === 'string' && value.preview.startsWith(previewPrefix) &&
     typeof value.version === 'number' && Number.isSafeInteger(value.version) &&
     (value.source_status === 'available' || value.source_status === 'invalid' || value.source_status === 'unavailable') &&
+    (!authenticated || (typeof value.title === 'string' && validRole(value.role) && validCapabilities(value.capabilities))) &&
     Array.isArray(value.threads) && value.threads.every(validThread)
 }
 
 const api = '/api' + location.pathname
 // The owner supplies a review-scoped capability in the launch URL fragment.
-if (!guest && /^#[0-9a-f]{64}$/.test(location.hash)) {
+if (!guest && !authenticated && /^#[0-9a-f]{64}$/.test(location.hash)) {
   sessionStorage.setItem(api, location.hash.slice(1))
   history.replaceState(null, '', location.pathname)
 }
-const authority = sessionStorage.getItem(api)
-export const hosted = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'hosted'
+const authority = authenticated ? null : sessionStorage.getItem(api)
+export const hosted = authenticated || document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'hosted'
 export const canWrite = guest || hosted || !!authority
 export const readOnly = !canWrite && document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'tailnet'
+
+export type ReviewWriter = (path: string, payload?: object) => Promise<Response>
 
 export function writeReview(path: string, payload?: object) {
   const headers = new Headers({ 'Content-Type': 'application/json' })
@@ -92,22 +100,49 @@ export function writeReview(path: string, payload?: object) {
   })
 }
 
-export function useReview(onObserve: (data: unknown) => void) {
+export function useReview(onObserve: (data: unknown) => void, session?: Session) {
   const [review, setReview] = useState<Snapshot>()
   const [connection, setConnection] = useState('')
   const observe = useEffectEvent(onObserve)
-  const [access, setAccess] = useState<'pin' | 'denied'>()
+  const [access, setAccess] = useState<'pin' | 'denied' | 'revoked' | 'signed-out'>()
   const version = useRef<number>(undefined)
+  const lastRead = useRef(0)
+  const appliedRead = useRef(0)
+  const heldAccess = useRef(false)
+  const inFlight = useRef(new AbortController())
+  const clearAccess = useCallback((reason: 'denied' | 'revoked' | 'signed-out') => {
+    appliedRead.current = ++lastRead.current
+    inFlight.current.abort()
+    inFlight.current = new AbortController()
+    version.current = undefined
+    setReview(undefined)
+    setAccess(reason)
+  }, [])
+
+  const write = useCallback<ReviewWriter>(async (path, payload) => {
+    if (!session) return writeReview(path, payload)
+    const signal = inFlight.current.signal
+    const response = await hostedWrite(api + path, session, payload ?? {}, 'POST', signal)
+    if (response.status === 401 && !signal.aborted) clearAccess('signed-out')
+    return response
+  }, [session, clearAccess])
 
   const refresh = useCallback(async (poll = false) => {
+    const read = ++lastRead.current
+    const signal = AbortSignal.any([inFlight.current.signal, AbortSignal.timeout(5000)])
     const target = guest && poll && version.current !== undefined ? api + '?since=' + version.current : api
-    const request = () => fetch(target, { signal: AbortSignal.timeout(5000), headers: guestHeaders() })
+    const request = () => fetch(target, { signal, headers: guestHeaders() })
     let response = await request()
     if (guest && response.status === 401 && discardGuestSession()) response = await request()
     if (guest && (response.status === 401 || response.status === 403 || response.status === 428)) {
       version.current = undefined
       setReview(undefined)
       setAccess(response.status === 428 ? 'pin' : 'denied')
+      return
+    }
+    if (session && read < appliedRead.current) return
+    if (session && (response.status === 401 || response.status === 403 || response.status === 404)) {
+      clearAccess(response.status === 401 ? 'signed-out' : heldAccess.current ? 'revoked' : 'denied')
       return
     }
     if (!response.ok) throw Error()
@@ -118,13 +153,22 @@ export function useReview(onObserve: (data: unknown) => void) {
     const next: unknown = await response.json()
     if (!validSnapshot(next)) throw Error()
     const snapshot: Snapshot = { ...next, threads: next.threads.map(thread => ({ ...thread, replies: thread.replies ?? [] })) }
+    if (session) {
+      if (read < appliedRead.current) return
+      appliedRead.current = read
+      heldAccess.current = true
+      setAccess(undefined)
+    }
     version.current = Math.max(version.current ?? 0, snapshot.version)
     setReview(previous => previous && previous.version > snapshot.version ? previous : snapshot)
     setConnection('')
     return snapshot
-  }, [])
+  }, [session, clearAccess])
+
+  useEffect(() => () => { inFlight.current.abort() }, [])
 
   useEffect(() => {
+    if (session && access) return
     if (guest) {
       if (access) return
       let stopped = false
@@ -144,6 +188,7 @@ export function useReview(onObserve: (data: unknown) => void) {
     }
     let stopped = false
     let retry: number | undefined
+    let reconnect: number | undefined
     let syncing = false
     let requested = false
     async function sync() {
@@ -165,22 +210,45 @@ export function useReview(onObserve: (data: unknown) => void) {
         syncing = false
       }
     }
-    const events = new EventSource(api + '/events')
-    events.onopen = sync
-    events.onmessage = sync
-    events.addEventListener('observe', (event: MessageEvent<unknown>) => observe(event.data))
-    events.onerror = () => setConnection('Reconnecting to review')
-    sync()
+    function revalidate() {
+      appliedRead.current = ++lastRead.current
+      void sync()
+    }
+    function connect() {
+      const source = new EventSource(api + '/events')
+      source.onopen = sync
+      source.onmessage = sync
+      source.addEventListener('observe', (event: MessageEvent<unknown>) => observe(event.data))
+      source.onerror = () => {
+        if (stopped) return
+        setConnection('Reconnecting to review')
+        if (!session) return
+        void sync()
+        if (source.readyState === EventSource.CLOSED) {
+          reconnect = window.setTimeout(() => { events = connect() }, 3000)
+        }
+      }
+      if (session) {
+        source.addEventListener('access', sync)
+        source.addEventListener('revoked', revalidate)
+      }
+      return source
+    }
+    let events = connect()
+    if (session) document.addEventListener('visibilitychange', sync)
+    void sync()
     return () => {
       stopped = true
       clearTimeout(retry)
+      clearTimeout(reconnect)
       events.close()
+      document.removeEventListener('visibilitychange', sync)
     }
-  }, [refresh, access])
+  }, [refresh, access, session])
 
   function reportUnavailable() {
     setConnection('Review unavailable')
   }
 
-  return { review, connection, refresh, reportUnavailable, access, unlocked: () => setAccess(undefined) }
+  return { review, connection, refresh, reportUnavailable, write, access, unlocked: () => setAccess(undefined) }
 }

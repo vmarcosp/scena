@@ -1,0 +1,858 @@
+use super::*;
+use crate::{portable, store::hosted_auth};
+
+struct Fixture {
+    store: Store,
+    _dir: tempfile::TempDir,
+    owner: Principal,
+    member: Principal,
+    outsider: Principal,
+    migrated_org: String,
+    id: String,
+    rev: String,
+    artifact: String,
+}
+
+async fn account(store: &Store, name: &str, admin: bool) -> Principal {
+    let mut tx = store.access_tx().await.unwrap();
+    sqlx::query("INSERT INTO hosted_users(id,issuer,subject,email,display_name,instance_admin) VALUES(?,'local',?,?,?,?)")
+        .bind(name).bind(name).bind(format!("{name}@example.org")).bind(name).bind(admin).execute(&mut *tx).await.unwrap();
+    let id = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES(?,?,'browser',?,unixepoch()+3600)")
+        .bind(&id).bind(name).bind(digest(&id)).execute(&mut *tx).await.unwrap();
+    let p = credential(&mut tx, &id).await.unwrap();
+    tx.commit().await.unwrap();
+    p
+}
+fn doc(text: &str) -> Document {
+    portable::validate_html(
+        format!("<!doctype html><html><body><p>{text}</p></body></html>").into_bytes(),
+        PathBuf::from("test.html"),
+    )
+    .unwrap()
+}
+impl Fixture {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let volume = dir.path().join("volume");
+        Store::open_hosted(&volume)
+            .await
+            .unwrap()
+            .pool()
+            .close()
+            .await;
+        hosted_auth::migrate(&volume, "Imported", &dir.path().join("backup.sqlite3"))
+            .await
+            .unwrap();
+        let store = Store::open_protected(&volume).await.unwrap();
+        store.init_access().await.unwrap();
+        let owner = account(&store, "owner", true).await;
+        let member = account(&store, "member", false).await;
+        let outsider = account(&store, "outsider", false).await;
+        let mut tx = store.access_tx().await.unwrap();
+        let org: String = sqlx::query_scalar("SELECT id FROM hosted_organizations")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        change_member(&mut tx, &owner, &org, "owner", Some("owner"))
+            .await
+            .unwrap();
+        change_member(&mut tx, &owner, &org, "member", Some("member"))
+            .await
+            .unwrap();
+        create_org(&mut tx, &owner, "Other", "outsider")
+            .await
+            .unwrap();
+        let (id, rev, _, _, _) = publish(&mut tx, &owner, doc("private"), None, None, None)
+            .await
+            .unwrap();
+        let artifact = sqlx::query_scalar("SELECT artifact FROM registrations WHERE review=?")
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        Self {
+            store,
+            _dir: dir,
+            owner,
+            member,
+            outsider,
+            migrated_org: org,
+            id,
+            rev,
+            artifact,
+        }
+    }
+}
+
+#[tokio::test]
+async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    assert!(matches!(
+        authorize(&mut tx, &f.outsider, &f.id, Action::View).await,
+        Err(StoreError::NotFound)
+    ));
+    assert!(list(&mut tx, &f.outsider).await.unwrap().is_empty());
+    assert!(matches!(
+        change_member(&mut tx, &f.owner, &f.migrated_org, "owner", None).await,
+        Err(StoreError::Forbidden)
+    ));
+    assert!(
+        recover(&mut tx, &f.outsider, &f.migrated_org, &f.id, "outsider")
+            .await
+            .is_err()
+    );
+    let second = create_org(&mut tx, &f.owner, "Another", "owner")
+        .await
+        .unwrap();
+    assert!(matches!(
+        publish(&mut tx, &f.owner, doc("choose"), None, None, None).await,
+        Err(StoreError::Invalid)
+    ));
+    publish(
+        &mut tx,
+        &f.owner,
+        doc("choose"),
+        None,
+        None,
+        second["id"].as_str(),
+    )
+    .await
+    .unwrap();
+    set_audience(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        Audience {
+            audience: "organization".into(),
+            organization_role: ArtifactRole::Commenter,
+        },
+    )
+    .await
+    .unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, true)
+        .await
+        .unwrap();
+    let caps = authorize(&mut tx, &f.member, &f.id, Action::Manage)
+        .await
+        .unwrap();
+    assert_eq!(caps.role, ArtifactRole::Commenter);
+    assert!(matches!(
+        authorize(&mut tx, &f.member, &f.id, Action::Edit).await,
+        Err(StoreError::Forbidden)
+    ));
+    grant(&mut tx, &f.id, "member", ArtifactRole::Editor, false)
+        .await
+        .unwrap();
+    assert!(
+        authorize(&mut tx, &f.member, &f.id, Action::Edit)
+            .await
+            .is_ok()
+    );
+    assert!(
+        authorize(&mut tx, &f.member, &f.id, Action::Manage)
+            .await
+            .is_err()
+    );
+    tx.commit().await.unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    let attempt = GrantInput {
+        people: vec!["member".into(), "outsider".into()],
+        role: ArtifactRole::Viewer,
+        manage_access: true,
+    };
+    assert!(matches!(
+        add_people(&mut tx, &f.owner, &f.id, attempt).await,
+        Err(StoreError::NotFound)
+    ));
+    tx.rollback().await.unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    assert!(
+        !authorize(&mut tx, &f.member, &f.id, Action::Edit)
+            .await
+            .unwrap()
+            .manage_access
+    );
+    update_grant(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        "member",
+        GrantUpdate {
+            role: None,
+            manage_access: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        authorize(&mut tx, &f.member, &f.id, Action::View)
+            .await
+            .unwrap()
+            .role,
+        ArtifactRole::Commenter
+    );
+    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None)
+        .await
+        .unwrap();
+    assert!(
+        authorize(&mut tx, &f.member, &f.id, Action::View)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn request_status_reports_direct_access_without_a_request() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let nonexistent = Uuid::new_v4().to_string();
+    for review in [&f.id, &nonexistent] {
+        assert_eq!(
+            request_status(&mut tx, &f.member, review).await.unwrap(),
+            json!({"status":"none"})
+        );
+    }
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        request_status(&mut tx, &f.member, &f.id).await.unwrap(),
+        json!({"status":"approved"})
+    );
+}
+
+#[tokio::test]
+async fn email_only_invitation_requires_verified_identity_and_manager_confirmation() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    request_access(&mut tx, &f.outsider, &f.id, "Ordinary request")
+        .await
+        .unwrap();
+    assert_eq!(
+        management(&mut tx, &f.id).await.unwrap()["requests"][0]["invited_role"],
+        Value::Null
+    );
+    let token = invite(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        InviteInput {
+            email: "member@example.org".into(),
+            role: ArtifactRole::Viewer,
+            user_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(redeem(&mut tx, &f.outsider, &f.id, &token).await.is_err());
+    assert_eq!(
+        redeem(&mut tx, &f.member, &f.id, &token).await.unwrap()["status"],
+        "pending"
+    );
+    assert!(
+        authorize(&mut tx, &f.member, &f.id, Action::View)
+            .await
+            .is_err()
+    );
+    let info = management(&mut tx, &f.id).await.unwrap();
+    assert_eq!(info["requests"][1]["invited_role"], "viewer");
+    let req = info["requests"][1]["id"].as_str().unwrap();
+    decide(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        req,
+        Decision {
+            decision: "approve".into(),
+            role: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        authorize(&mut tx, &f.member, &f.id, Action::View)
+            .await
+            .unwrap()
+            .role,
+        ArtifactRole::Viewer
+    );
+    assert_eq!(
+        request_status(&mut tx, &f.member, &f.id).await.unwrap(),
+        json!({"status":"approved"})
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM access_invitations WHERE redeemed_at IS NOT NULL"
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap(),
+        1
+    );
+}
+#[tokio::test]
+async fn concurrent_redemption_of_a_named_invitation_has_one_winner() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let token = invite(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        InviteInput {
+            email: "member@example.org".into(),
+            role: ArtifactRole::Commenter,
+            user_id: Some(f.member.user_id.clone()),
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let claim = || async {
+        let mut tx = f.store.access_tx().await.unwrap();
+        let result = redeem(&mut tx, &f.member, &f.id, &token).await;
+        if result.is_ok() {
+            tx.commit().await.unwrap();
+        }
+        result.is_ok()
+    };
+    let (a, b) = tokio::join!(claim(), claim());
+    assert_ne!(a, b);
+    let mut tx = f.store.access_tx().await.unwrap();
+    assert!(
+        authorize(&mut tx, &f.member, &f.id, Action::Comment)
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM access_audit WHERE event='invite_claim'"
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap(),
+        1
+    );
+}
+#[tokio::test]
+async fn preview_tickets_and_service_credentials_recheck_current_access() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let service = issue_automation(&mut tx, &f.owner, &f.id, ArtifactRole::Viewer, 600)
+        .await
+        .unwrap();
+    let principal = credential(&mut tx, service["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    assert!(
+        authorize(&mut tx, &principal, &f.id, Action::Comment)
+            .await
+            .is_err()
+    );
+    assert!(human(&mut tx, &principal).await.is_err());
+    grant(&mut tx, &f.id, "member", ArtifactRole::Editor, false)
+        .await
+        .unwrap();
+    let url = ticket(
+        &mut tx,
+        &f.member,
+        &f.id,
+        &f.rev,
+        "https://preview.example.org",
+    )
+    .await
+    .unwrap();
+    let token = url.split_once("?ticket=").unwrap().1;
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, "other", token)
+            .await
+            .is_err()
+    );
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, &f.rev, token)
+            .await
+            .unwrap()
+            .0
+            .contains("private")
+    );
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, &f.rev, token)
+            .await
+            .is_err()
+    );
+    let url = ticket(
+        &mut tx,
+        &f.member,
+        &f.id,
+        &f.rev,
+        "https://preview.example.org",
+    )
+    .await
+    .unwrap();
+    let token = url.split_once("?ticket=").unwrap().1;
+    update_grant(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        "member",
+        GrantUpdate {
+            role: None,
+            manage_access: false,
+        },
+    )
+    .await
+    .unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, &f.rev, token)
+            .await
+            .is_err()
+    );
+    revoke_automation(&mut tx, &f.owner, &f.id, &principal.credential_id)
+        .await
+        .unwrap();
+    assert!(matches!(
+        authorize(&mut tx, &principal, &f.id, Action::View).await,
+        Err(StoreError::Unauthorized)
+    ));
+}
+
+struct Http {
+    base: String,
+    client: reqwest::Client,
+    task: tokio::task::JoinHandle<()>,
+}
+impl Drop for Http {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+impl Http {
+    async fn start(f: &Fixture) -> Self {
+        use crate::service::{
+            hosted_access,
+            hosted_auth::{HostedAuth, protected_router},
+        };
+        let store = Store::open_protected(&f._dir.path().join("volume"))
+            .await
+            .unwrap();
+        let app = HostedAuth::test_app(
+            store,
+            "https://app.example.org",
+            "https://preview.example.org",
+        )
+        .unwrap();
+        let router = protected_router(app.clone(), hosted_access::router(app));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        Self {
+            base,
+            client: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .unwrap(),
+            task,
+        }
+    }
+    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .get(format!("{}{path}", self.base))
+            .header("host", "app.example.org")
+    }
+    fn post(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .post(format!("{}{path}", self.base))
+            .header("host", "app.example.org")
+    }
+}
+async fn cli(store: &Store, user: &str) -> String {
+    let token = secret();
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES(?,?,'cli',?,unixepoch()+600)")
+        .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(&store.0).await.unwrap();
+    token
+}
+#[tokio::test]
+async fn private_http_routes_conceal_other_organizations_and_scope_service_actions() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let outsider = cli(&f.store, "outsider").await;
+    let review = format!("/api/reviews/{}", f.id);
+    let list = h
+        .get("/api/reviews")
+        .bearer_auth(&outsider)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(list, json!([]));
+    let thread = Uuid::new_v4();
+    for path in [
+        review.clone(),
+        format!("{review}/export"),
+        format!("{review}/events"),
+        format!("{review}/access"),
+        format!("{review}/access/people?q=owner"),
+        format!("/api/threads/{}/{thread}", f.id),
+    ] {
+        let res = h.get(&path).bearer_auth(&outsider).send().await.unwrap();
+        assert_eq!(res.status(), 404, "{path}");
+    }
+    let attempt = Uuid::new_v4().to_string();
+    let reply = json!({"attempt":attempt,"body":"reply"});
+    let target = json!({"anchor":"intro","label":"Introduction","quote":"","before":"","after":"","truncated":false});
+    let attach = json!({"revision":f.rev,"target":target});
+    let input = json!({"attempt":attempt,"revision":f.rev,"target":target,"body":"comment"});
+    for (path, body) in [
+        (format!("{review}/threads"), input),
+        (format!("{review}/threads/{thread}/attach"), attach),
+        (format!("{review}/threads/{thread}/resolve"), json!({})),
+        (format!("{review}/threads/{thread}/reopen"), json!({})),
+        (format!("{review}/threads/{thread}/replies"), reply.clone()),
+        (
+            format!("/api/threads/{}/{thread}/agent/replies", f.id),
+            reply,
+        ),
+        (
+            format!("{review}/agent/threads"),
+            json!({"attempt":attempt,"body":"text","anchor":"intro"}),
+        ),
+        (
+            format!("{review}/observations/{thread}"),
+            json!({"revision":f.rev,"status":"attached"}),
+        ),
+        (
+            format!("{review}/preview-ticket"),
+            json!({"revision":f.rev}),
+        ),
+        (format!("/api/threads/{}/{thread}", f.id), json!({})),
+        (
+            "/api/publish".into(),
+            json!({"review":f.id,"html":"<!doctype html><html><body>revision</body></html>"}),
+        ),
+    ] {
+        let res = h
+            .post(&path)
+            .bearer_auth(&outsider)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 404, "{path}: {}", res.text().await.unwrap());
+    }
+    let service = h
+        .post(&format!("{review}/automation"))
+        .bearer_auth(&owner)
+        .json(&json!({"role":"viewer","expires_in":600}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let token = service["token"].as_str().unwrap();
+    assert_eq!(
+        h.get(&review)
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert_eq!(
+        h.post(&format!("{review}/agent/threads"))
+            .bearer_auth(token)
+            .json(&json!({"attempt":attempt,"body":"new","anchor":"intro"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let mut stream = h
+        .get(&format!("{review}/events"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("refresh"));
+    let revoke = format!(
+        "{review}/automation/{}/revoke",
+        service["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        h.post(&revoke)
+            .bearer_auth(&owner)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("revoked"));
+    assert!(stream.chunk().await.unwrap().is_none());
+    assert_eq!(
+        h.get(&review)
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}
+
+#[tokio::test]
+async fn event_streams_reject_a_full_credential_and_release_disconnected_slots() {
+    use crate::service::hosted_access::MAX_STREAMS_PER_CREDENTIAL;
+
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let token = cli(&f.store, "owner").await;
+    let path = format!("/api/reviews/{}/events", f.id);
+    let connect = || async { h.get(&path).bearer_auth(&token).send().await.unwrap() };
+    let mut active = Vec::new();
+    for _ in 0..MAX_STREAMS_PER_CREDENTIAL {
+        active.push(connect().await.error_for_status().unwrap());
+    }
+    let denied = connect().await;
+    assert_eq!(denied.status(), 429);
+    assert_eq!(denied.headers()["retry-after"], "1");
+
+    drop(active.pop());
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let response = connect().await;
+            if response.status() == 200 {
+                break;
+            }
+            assert_eq!(response.status(), 429);
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn event_stream_closes_on_a_storage_error_and_reconnects_without_revocation() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let token = cli(&f.store, "owner").await;
+    let review = format!("/api/reviews/{}", f.id);
+    let path = format!("{review}/events");
+    let connect = || async {
+        h.get(&path)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+    };
+    let mut stream = connect().await;
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("refresh"));
+
+    sqlx::query("ALTER TABLE access_observations RENAME TO unavailable_observations")
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    assert!(stream.chunk().await.unwrap().is_none());
+    assert_eq!(
+        h.get(&review)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+
+    sqlx::query("ALTER TABLE unavailable_observations RENAME TO access_observations")
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    let mut recovered = connect().await;
+    assert!(
+        String::from_utf8_lossy(&recovered.chunk().await.unwrap().unwrap()).contains("refresh")
+    );
+}
+
+#[tokio::test]
+async fn event_stream_delivers_an_observation_to_an_authorized_peer() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let token = cli(&f.store, "owner").await;
+    let thread = f
+        .store
+        .comment(
+            &f.id,
+            &Uuid::new_v4().to_string(),
+            "intro".into(),
+            "Review this",
+        )
+        .await
+        .unwrap();
+    let mut stream = h
+        .get(&format!("/api/reviews/{}/events", f.id))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("refresh"));
+
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    let (request, _) = observe_start(&mut tx, &f.member, &f.id, &thread.thread)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let event = stream.chunk().await.unwrap().unwrap();
+    let event = String::from_utf8_lossy(&event);
+    assert!(event.contains("event: observe"));
+    assert!(event.contains(&request));
+    let observer = f
+        .store
+        .hosted_principal(&token, false)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    observe_submit(&mut tx, &observer, &f.id, &request, &f.rev, "attached")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn live_browser_downgrade_then_logout_closes_stream_and_outstanding_preview() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    set_audience(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        Audience {
+            audience: "organization".into(),
+            organization_role: ArtifactRole::Viewer,
+        },
+    )
+    .await
+    .unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Editor, false)
+        .await
+        .unwrap();
+    let token = secret();
+    sqlx::query("UPDATE hosted_credentials SET digest=? WHERE id=?")
+        .bind(hosted_auth::credential_digest(&token))
+        .bind(&f.member.credential_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let cookie = format!("__Host-scena-session={token}");
+    let path = format!("/api/reviews/{}", f.id);
+    let mut stream = h
+        .get(&format!("{path}/events"))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("refresh"));
+    let mut tx = f.store.access_tx().await.unwrap();
+    update_grant(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        "member",
+        GrantUpdate {
+            role: None,
+            manage_access: false,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("event: access")
+    );
+    let snapshot = h
+        .get(&path)
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(snapshot["role"], "viewer");
+    let preview = snapshot["preview"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("https://preview.example.org")
+        .unwrap();
+    let p = f
+        .store
+        .hosted_principal(&token, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let logout = h
+        .post("/api/auth/logout")
+        .header("cookie", &cookie)
+        .header("origin", "https://app.example.org")
+        .header("x-scena-csrf", p.csrf_token().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert!(logout.status().is_success());
+    assert!(
+        String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("event: revoked")
+    );
+    assert!(stream.chunk().await.unwrap().is_none());
+    assert_eq!(
+        h.client
+            .get(format!("{}{preview}", h.base))
+            .header("host", "preview.example.org")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        h.get(&path)
+            .header("cookie", cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}

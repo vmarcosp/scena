@@ -1,8 +1,8 @@
 use crate::store::ReviewSummary;
 use anyhow::{Context, Result, ensure};
-use reqwest::Client;
+use reqwest::{Client, Method, RequestBuilder};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 use url::Url;
 use uuid::Uuid;
 
@@ -10,10 +10,24 @@ use uuid::Uuid;
 pub struct Remote {
     base: String,
     client: Client,
+    credential: Option<String>,
 }
 
 impl Remote {
+    #[cfg(test)]
     pub fn new(raw: &str) -> Result<Self> {
+        Self::connect(raw, None)
+    }
+
+    pub(crate) fn for_profile(raw: &str, profile: &Path) -> Result<Self> {
+        let credential = match std::env::var_os("SCENA_AUTOMATION_TOKEN_FILE") {
+            Some(path) => Some(read_automation_token(Path::new(&path))?),
+            None => crate::hosted_cli::read_credential(profile, raw)?,
+        };
+        Self::connect(raw, credential)
+    }
+
+    fn connect(raw: &str, credential: Option<String>) -> Result<Self> {
         #[allow(
             deprecated,
             reason = "ring keeps the build free of CMake and platform TLS SDKs"
@@ -25,16 +39,60 @@ impl Remote {
             "remote URL must use http:// or https://"
         );
         let base = url.as_str().trim_end_matches('/').to_owned();
-        let client = Client::builder().timeout(Duration::from_secs(30)).build()?;
-        Ok(Self { base, client })
+        let mut builder = Client::builder().timeout(Duration::from_secs(30));
+        if credential.is_some() {
+            ensure!(
+                url.scheme() == "https"
+                    && url.path() == "/"
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.query().is_none()
+                    && url.fragment().is_none(),
+                "hosted credentials require a canonical HTTPS remote origin"
+            );
+            builder = builder
+                .https_only(true)
+                .redirect(reqwest::redirect::Policy::none());
+        }
+        if url.scheme() == "https"
+            && let Some(path) = std::env::var_os("SSL_CERT_FILE")
+        {
+            let pem = std::fs::read(path).context("reading CLI certificate bundle")?;
+            let roots = reqwest::Certificate::from_pem_bundle(&pem)?;
+            ensure!(!roots.is_empty(), "CLI certificate bundle is empty");
+            builder = builder.tls_certs_merge(roots);
+        }
+        Ok(Self {
+            base,
+            client: builder.build()?,
+            credential,
+        })
     }
 
     pub fn base_url(&self) -> &str {
         &self.base
     }
 
-    fn url(&self, path: &str) -> String {
-        format!("{}{}", self.base, path)
+    fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        let request = self.client.request(method, format!("{}{path}", self.base));
+        match &self.credential {
+            Some(credential) => request.bearer_auth(credential),
+            None => request,
+        }
+    }
+
+    pub(crate) async fn operation(
+        &self,
+        method: Method,
+        path: &str,
+        input: Option<Value>,
+    ) -> Result<String> {
+        let request = self.request(method, path);
+        let request = match input {
+            Some(input) => request.json(&input),
+            None => request,
+        };
+        response_text(request.send().await?).await
     }
 
     pub async fn publish(
@@ -42,15 +100,19 @@ impl Remote {
         html: &str,
         title: Option<&str>,
         review: Option<Uuid>,
+        organization: Option<Uuid>,
     ) -> Result<Value> {
+        let mut input = json!({
+            "html": html,
+            "title": title,
+            "review": review,
+        });
+        if let Some(organization) = organization {
+            input["organization_id"] = json!(organization);
+        }
         let res = self
-            .client
-            .post(self.url("/api/publish"))
-            .json(&json!({
-                "html": html,
-                "title": title,
-                "review": review,
-            }))
+            .request(Method::POST, "/api/publish")
+            .json(&input)
             .send()
             .await?;
         let text = response_text(res).await?;
@@ -58,15 +120,14 @@ impl Remote {
     }
 
     pub async fn list(&self) -> Result<Vec<ReviewSummary>> {
-        let res = self.client.get(self.url("/api/reviews")).send().await?;
+        let res = self.request(Method::GET, "/api/reviews").send().await?;
         let text = response_text(res).await?;
         Ok(serde_json::from_str(&text)?)
     }
 
     pub async fn review_snapshot(&self, review: Uuid) -> Result<String> {
         let res = self
-            .client
-            .get(self.url(&format!("/api/reviews/{review}")))
+            .request(Method::GET, &format!("/api/reviews/{review}"))
             .send()
             .await?;
         response_text(res).await
@@ -74,8 +135,7 @@ impl Remote {
 
     pub async fn export(&self, review: Uuid) -> Result<String> {
         let res = self
-            .client
-            .get(self.url(&format!("/api/reviews/{review}/export")))
+            .request(Method::GET, &format!("/api/reviews/{review}/export"))
             .send()
             .await?;
         response_text(res).await
@@ -83,8 +143,7 @@ impl Remote {
 
     pub async fn thread_show(&self, review: Uuid, thread: Uuid) -> Result<String> {
         let res = self
-            .client
-            .post(self.url(&format!("/api/threads/{review}/{thread}")))
+            .request(Method::POST, &format!("/api/threads/{review}/{thread}"))
             .send()
             .await?;
         response_text(res).await
@@ -98,8 +157,10 @@ impl Remote {
         body: &str,
     ) -> Result<String> {
         let res = self
-            .client
-            .post(self.url(&format!("/api/reviews/{review}/agent/threads")))
+            .request(
+                Method::POST,
+                &format!("/api/reviews/{review}/agent/threads"),
+            )
             .json(&json!({
                 "attempt": attempt,
                 "anchor": anchor,
@@ -118,8 +179,10 @@ impl Remote {
         body: &str,
     ) -> Result<String> {
         let res = self
-            .client
-            .post(self.url(&format!("/api/threads/{review}/{thread}/agent/replies")))
+            .request(
+                Method::POST,
+                &format!("/api/threads/{review}/{thread}/agent/replies"),
+            )
             .json(&json!({
                 "attempt": attempt,
                 "body": body,
@@ -129,6 +192,21 @@ impl Remote {
             .await?;
         response_text(res).await
     }
+}
+
+fn read_automation_token(path: &Path) -> Result<String> {
+    let metadata = path
+        .metadata()
+        .context("reading automation token metadata")?;
+    ensure!(
+        metadata.is_file() && metadata.permissions().mode() & 0o077 == 0,
+        "automation token requires a private file"
+    );
+    ensure!(metadata.len() <= 4096, "automation token file is too large");
+    let token = std::fs::read_to_string(path).context("reading automation token")?;
+    let token = token.trim();
+    ensure!(!token.is_empty(), "automation token file is empty");
+    Ok(token.to_owned())
 }
 
 async fn response_text(res: reqwest::Response) -> Result<String> {

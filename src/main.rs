@@ -1,4 +1,6 @@
 mod dispatch;
+mod hosted_cli;
+mod hosted_operations;
 mod owner;
 mod portable;
 mod quick_tunnel;
@@ -82,12 +84,25 @@ enum Operation {
         #[arg(long, requires = "review", value_parser = share_ttl)]
         ttl: Option<i64>,
     },
+    /// Manage hosted organizations and membership.
+    Org {
+        #[command(subcommand)]
+        command: hosted_operations::OrganizationCommand,
+    },
+    /// Issue and revoke review-scoped automation credentials.
+    Automation {
+        #[command(subcommand)]
+        command: hosted_operations::AutomationCommand,
+    },
     /// Publish a portable HTML artifact to a hosted Scena instance.
     Publish {
         file_or_folder: PathBuf,
         /// Publish a new revision to an existing review ID.
         #[arg(long)]
         review: Option<Uuid>,
+        /// Organization for a new authenticated review.
+        #[arg(long, conflicts_with = "review")]
+        organization: Option<Uuid>,
         /// Override the artifact title shown in the catalog.
         #[arg(long)]
         title: Option<String>,
@@ -122,11 +137,85 @@ enum Operation {
         /// Separate origin serving sandboxed HTML previews (or set SCENA_PREVIEW_ORIGIN, for example https://scena-preview.example.com).
         #[arg(long)]
         preview_origin: Option<String>,
+        /// Require OIDC identities and protected hosted storage.
+        #[arg(long)]
+        authenticated: bool,
+        /// JSON file with hosted OIDC provider settings (or set SCENA_AUTH_CONFIG).
+        #[arg(long, requires = "authenticated")]
+        auth_config: Option<PathBuf>,
+    },
+    /// Sign in or manage this profile's credential for one hosted instance.
+    Auth {
+        #[command(subcommand)]
+        command: AuthCommand,
+    },
+    /// Manage a hosted instance's local storage and initial administrator.
+    Hosted {
+        #[command(subcommand)]
+        command: HostedCommand,
     },
     /// Stop the local review service for the current profile.
     Stop,
     /// Update the binary and restart the current profile, interrupting running previews.
     Update,
+}
+
+#[derive(Subcommand)]
+enum AuthCommand {
+    /// Sign in to the instance through the browser.
+    Login {
+        /// Print the URL and wait for sign-in without launching the browser.
+        #[arg(long)]
+        no_browser: bool,
+    },
+    /// Check the saved credential against the instance.
+    Status,
+    /// Revoke the saved credential and remove it from this profile.
+    Logout,
+}
+
+#[derive(Subcommand)]
+enum HostedCommand {
+    /// Initialize an empty authenticated volume.
+    Init {
+        #[arg(long)]
+        data_dir: PathBuf,
+    },
+    /// Back up and migrate a trusted hosted volume.
+    Migrate {
+        #[arg(long)]
+        data_dir: PathBuf,
+        #[arg(long)]
+        organization: String,
+        #[arg(long)]
+        backup: PathBuf,
+    },
+    /// Create a SQLite snapshot at a new path.
+    Backup {
+        #[arg(long)]
+        data_dir: PathBuf,
+        #[arg(long)]
+        backup: PathBuf,
+    },
+    /// Restore a SQLite snapshot and revoke restored credentials.
+    Restore {
+        #[arg(long)]
+        data_dir: PathBuf,
+        #[arg(long)]
+        backup: PathBuf,
+    },
+    /// Issue a short-lived bootstrap code for the first administrator.
+    Bootstrap {
+        #[arg(long)]
+        data_dir: PathBuf,
+    },
+    /// Revoke a browser or CLI credential by ID.
+    Revoke {
+        #[arg(long)]
+        data_dir: PathBuf,
+        #[arg(long)]
+        credential: Uuid,
+    },
 }
 
 #[derive(Subcommand)]
@@ -307,17 +396,19 @@ async fn update(profile: &Path) -> Result<()> {
     Ok(())
 }
 
-fn resolve_remote(cli_remote: Option<String>) -> Result<Option<remote::Remote>> {
+fn resolve_remote(cli_remote: Option<String>, profile: &Path) -> Result<Option<remote::Remote>> {
     let raw = cli_remote.or_else(|| {
         std::env::var("SCENA_REMOTE")
             .ok()
             .filter(|v| !v.trim().is_empty())
     });
-    raw.as_deref().map(remote::Remote::new).transpose()
+    raw.as_deref()
+        .map(|raw| remote::Remote::for_profile(raw, profile))
+        .transpose()
 }
 
-fn require_remote(cli_remote: Option<String>) -> Result<remote::Remote> {
-    resolve_remote(cli_remote)?.context("missing --remote <URL> (or set SCENA_REMOTE)")
+fn require_remote(cli_remote: Option<String>, profile: &Path) -> Result<remote::Remote> {
+    resolve_remote(cli_remote, profile)?.context("missing --remote <URL> (or set SCENA_REMOTE)")
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -348,6 +439,8 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         data_dir,
         public_url,
         preview_origin,
+        authenticated,
+        auth_config,
     } = command
     {
         let listen = listen.or_else(|| {
@@ -355,6 +448,19 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 .ok()
                 .filter(|v| !v.trim().is_empty())
         });
+        let auth_config = auth_config.or_else(|| {
+            std::env::var_os("SCENA_AUTH_CONFIG")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        });
+        anyhow::ensure!(
+            authenticated || auth_config.is_none(),
+            "use --authenticated with SCENA_AUTH_CONFIG"
+        );
+        anyhow::ensure!(
+            listen.is_some() || !authenticated,
+            "authenticated mode requires --listen or SCENA_LISTEN"
+        );
         if let Some(listen) = listen {
             let data_dir = data_dir
                 .or_else(|| {
@@ -377,7 +483,20 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                         .filter(|v| !v.trim().is_empty())
                 })
                 .context("hosted mode requires --preview-origin or SCENA_PREVIEW_ORIGIN")?;
-            service::serve_hosted(&listen, &data_dir, &public_url, &preview_origin).await?;
+            if authenticated {
+                let config = auth_config
+                    .context("authenticated mode requires --auth-config or SCENA_AUTH_CONFIG")?;
+                service::hosted_auth::serve_authenticated(
+                    &listen,
+                    &data_dir,
+                    &public_url,
+                    &preview_origin,
+                    &config,
+                )
+                .await?;
+            } else {
+                service::serve_hosted(&listen, &data_dir, &public_url, &preview_origin).await?;
+            }
             return Ok(());
         }
         let profile = owner::profile()?;
@@ -388,19 +507,83 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         service::serve(&profile, detached).await?;
         return Ok(());
     }
+    if let Operation::Hosted { command } = command {
+        use store::hosted_auth;
+        match command {
+            HostedCommand::Init { data_dir } => {
+                hosted_auth::init(&data_dir).await?;
+                println!("Authenticated volume ready.");
+            }
+            HostedCommand::Migrate {
+                data_dir,
+                organization,
+                backup,
+            } => {
+                hosted_auth::migrate(&data_dir, &organization, &backup).await?;
+                println!(
+                    "Authenticated volume ready. Backup saved to {}",
+                    backup.display()
+                );
+            }
+            HostedCommand::Backup { data_dir, backup } => {
+                hosted_auth::backup(&data_dir, &backup).await?;
+                println!("Backup saved to {}", backup.display());
+            }
+            HostedCommand::Restore { data_dir, backup } => {
+                hosted_auth::restore(&data_dir, &backup).await?;
+                println!("Hosted volume restored.");
+            }
+            HostedCommand::Bootstrap { data_dir } => {
+                let _lock = hosted_auth::lock_volume(&data_dir, false)?;
+                let store = store::Store::open_protected(&data_dir).await?;
+                println!("{}", store.issue_bootstrap().await?);
+            }
+            HostedCommand::Revoke {
+                data_dir,
+                credential,
+            } => {
+                let _lock = hosted_auth::lock_volume(&data_dir, false)?;
+                let store = store::Store::open_protected(&data_dir).await?;
+                anyhow::ensure!(
+                    store.revoke_credential(&credential.to_string()).await?,
+                    "credential is missing or already revoked"
+                );
+                println!("Credential revoked.");
+            }
+        }
+        return Ok(());
+    }
     let profile = owner::profile()?;
     match command {
-        Operation::Serve { .. } => unreachable!(),
+        Operation::Serve { .. } | Operation::Hosted { .. } => unreachable!(),
+        Operation::Auth { command } => {
+            let remote = require_remote(remote_arg, &profile)?;
+            let auth = hosted_cli::AuthRemote::new(remote.base_url())?;
+            match command {
+                AuthCommand::Login { no_browser } => auth.login(&profile, no_browser).await?,
+                AuthCommand::Status => auth.status(&profile).await?,
+                AuthCommand::Logout => auth.logout(&profile).await?,
+            }
+        }
+        Operation::Org { command } => {
+            command.run(&require_remote(remote_arg, &profile)?).await?;
+        }
+        Operation::Automation { command } => {
+            command.run(&require_remote(remote_arg, &profile)?).await?;
+        }
         Operation::Publish {
             file_or_folder,
             review,
+            organization,
             title,
             json,
         } => {
-            let remote = require_remote(remote_arg)?;
+            let remote = require_remote(remote_arg, &profile)?;
             let path = portable::registration_path(&file_or_folder)?;
             let doc = portable::load(&path)?;
-            let published = remote.publish(&doc.html, title.as_deref(), review).await?;
+            let published = remote
+                .publish(&doc.html, title.as_deref(), review, organization)
+                .await?;
             if json {
                 println!("{published}");
             } else {
@@ -427,7 +610,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::List { json } => {
-            let remote = require_remote(remote_arg)?;
+            let remote = require_remote(remote_arg, &profile)?;
             let reviews = remote.list().await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&reviews)?);
@@ -474,7 +657,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::Export { review, output } => {
-            let remote = require_remote(remote_arg)?;
+            let remote = require_remote(remote_arg, &profile)?;
             let html = remote.export(review).await?;
             if let Some(path) = output {
                 std::fs::write(&path, html.as_bytes())?;
@@ -489,7 +672,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::Threads { command } => {
-            let remote = resolve_remote(remote_arg)?;
+            let remote = resolve_remote(remote_arg, &profile)?;
             let result = match command {
                 ThreadCommand::List { review, json } => {
                     let snapshot = if let Some(remote) = &remote {

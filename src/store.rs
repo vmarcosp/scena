@@ -1,3 +1,6 @@
+pub(crate) mod hosted_access;
+pub(crate) mod hosted_auth;
+pub(crate) mod hosted_publication;
 pub mod invites;
 
 use crate::portable::Document;
@@ -31,6 +34,9 @@ pub struct Store(SqlitePool);
 #[derive(Debug)]
 pub enum StoreError {
     NotFound,
+    Forbidden,
+    Unauthorized,
+    RateLimited,
     Stale,
     LifecycleChanged,
     Conflict,
@@ -41,6 +47,9 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Forbidden => f.write_str("permission denied"),
+            Self::Unauthorized => f.write_str("sign in required"),
+            Self::RateLimited => f.write_str("try again shortly"),
             Self::NotFound => f.write_str("review or thread not found"),
             Self::Stale => f.write_str("revision changed; select a target again"),
             Self::LifecycleChanged => f.write_str("thread status changed"),
@@ -69,6 +78,16 @@ impl IntoResponse for StoreError {
     fn into_response(self) -> Response {
         let code = match self {
             Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::RateLimited => {
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [("retry-after", "1")],
+                    self.to_string(),
+                )
+                    .into_response();
+            }
             Self::Stale | Self::LifecycleChanged => StatusCode::CONFLICT,
             Self::Conflict => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Invalid => StatusCode::BAD_REQUEST,
@@ -264,6 +283,8 @@ pub struct Actor {
     name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     invite_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    principal_id: Option<String>,
 }
 
 impl Actor {
@@ -286,6 +307,7 @@ impl Actor {
             role: Role::Agent,
             name: None,
             invite_id: None,
+            principal_id: None,
         }
     }
 
@@ -303,11 +325,15 @@ impl Actor {
             role,
             name,
             invite_id: None,
+            principal_id: None,
         })
     }
 
     fn matches_retry(&self, previous: Option<&Self>) -> bool {
         match previous {
+            Some(previous) if self.principal_id.is_some() => {
+                self.principal_id == previous.principal_id && self.role == previous.role
+            }
             Some(previous) => self == previous,
             // Old rows accepted only the unnamed browser write payload.
             None => self.role == Role::Author && self.name.is_none(),
@@ -438,10 +464,15 @@ impl Store {
             !directory.join("hosted.json").try_exists()?,
             "refusing to open hosted storage as a local Scena profile"
         );
-        Self::init_database(directory, false).await
+        Self::init_database(directory, "local").await
     }
 
     pub(super) async fn open_hosted(directory: &Path) -> anyhow::Result<Self> {
+        Self::hosted_directory(directory)?;
+        Self::init_database(directory, "hosted").await
+    }
+
+    fn hosted_directory(directory: &Path) -> anyhow::Result<()> {
         let mut local_candidates = Vec::new();
         if let Some(p) = std::env::var_os("SCENA_PROFILE") {
             local_candidates.push(PathBuf::from(p));
@@ -474,16 +505,21 @@ impl Store {
             metadata.is_dir() && metadata.uid() == rustix::process::geteuid().as_raw(),
             "hosted storage directory must be owned by the running user"
         );
-        Self::init_database(directory, true).await
+        Ok(())
     }
 
-    async fn init_database(directory: &Path, hosted: bool) -> anyhow::Result<Self> {
+    fn database_options(
+        directory: &Path,
+        create: bool,
+        private: bool,
+    ) -> anyhow::Result<SqliteConnectOptions> {
         let path = directory.join("reviews.sqlite3");
         let database = OpenOptions::new()
             .read(true)
             .write(true)
-            .create(true)
+            .create(create)
             .truncate(false)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
             .mode(0o600)
             .open(&path)?;
         let metadata = database.metadata()?;
@@ -491,29 +527,40 @@ impl Store {
             path.symlink_metadata()?.is_file()
                 && metadata.is_file()
                 && metadata.nlink() == 1
-                && (hosted || metadata.mode() & 0o077 == 0)
+                && (!private || metadata.mode() & 0o077 == 0)
                 && metadata.uid() == rustix::process::geteuid().as_raw(),
             "review database must be a private, owner-owned regular file"
         );
-        let options = SqliteConnectOptions::new()
+        Ok(SqliteConnectOptions::new()
             .filename(path)
-            .foreign_keys(true);
+            .foreign_keys(true))
+    }
+
+    async fn init_database(directory: &Path, mode: &str) -> anyhow::Result<Self> {
+        let options = Self::database_options(directory, true, mode != "hosted")?;
         // A single owner connection serializes read/modify/write transactions.
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await?;
+        let store = Self(
+            SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(options)
+                .await?,
+        );
+        store.initialize_schema(directory, mode).await?;
+        Ok(store)
+    }
+
+    async fn initialize_schema(&self, directory: &Path, mode: &str) -> anyhow::Result<()> {
+        let hosted = mode != "local";
         // Claim the mode in the same write transaction as schema initialization.
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS storage_mode (
                  id INTEGER PRIMARY KEY CHECK(id = 1),
-                 mode TEXT NOT NULL CHECK(mode IN ('local', 'hosted'))
+                 mode TEXT NOT NULL CHECK(mode IN ('local', 'hosted', 'authenticated'))
              )",
         )
         .execute(&mut *tx)
         .await?;
-        let mode = if hosted { "hosted" } else { "local" };
         let stored_mode: Option<String> =
             sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id = 1")
                 .fetch_optional(&mut *tx)
@@ -550,6 +597,9 @@ impl Store {
                 .bind(mode)
                 .execute(&mut *tx)
                 .await?;
+            if mode == "authenticated" {
+                sqlx::raw_sql(hosted_auth::SCHEMA).execute(&mut *tx).await?;
+            }
         }
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
         // Pre-Inspect databases keep their original attempt payload untouched.
@@ -623,7 +673,7 @@ impl Store {
             }
         }
         tx.commit().await?;
-        Ok(Self(pool))
+        Ok(())
     }
 
     pub async fn paths(&self) -> Result<Vec<(String, PathBuf)>> {
@@ -681,6 +731,18 @@ impl Store {
         review_id: Option<&str>,
         title: Option<&str>,
     ) -> Result<(String, String, i64, String, bool)> {
+        let mut tx = self.0.begin().await?;
+        let result = Self::publish_in(&mut tx, doc, review_id, title).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn publish_in(
+        tx: &mut SqliteConnection,
+        doc: Document,
+        review_id: Option<&str>,
+        title: Option<&str>,
+    ) -> Result<(String, String, i64, String, bool)> {
         let explicit_title = match title {
             Some(raw) => {
                 let trimmed = raw.trim();
@@ -693,7 +755,6 @@ impl Store {
         };
         let revision = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
         let extracted_title = crate::portable::extract_title(&doc.html);
-        let mut tx = self.0.begin().await?;
         let (artifact, review, version, resolved_title, changed) = if let Some(id) = review_id {
             let row = sqlx::query(
                 "SELECT artifact, title, revision, version FROM registrations WHERE review=?",
@@ -756,7 +817,6 @@ impl Store {
         .bind(doc.bridge_offset as i64)
         .execute(&mut *tx)
         .await?;
-        tx.commit().await?;
         Ok((review, revision, version, resolved_title, changed))
     }
 
@@ -881,6 +941,17 @@ impl Store {
     }
 
     async fn create_thread(&self, review: &str, input: NewThread<'_>) -> Result<Thread> {
+        let mut tx = self.0.begin().await?;
+        let result = Self::create_thread_in(&mut tx, review, input).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    async fn create_thread_in(
+        tx: &mut SqliteConnection,
+        review: &str,
+        input: NewThread<'_>,
+    ) -> Result<Thread> {
         let NewThread {
             attempt,
             expected_revision,
@@ -897,7 +968,6 @@ impl Store {
             return Err(StoreError::Invalid);
         }
         target.validate()?;
-        let mut tx = self.0.begin().await?;
         if let Some(row) = sqlx::query("SELECT * FROM threads WHERE review=? AND attempt=?")
             .bind(review)
             .bind(attempt)
@@ -913,7 +983,6 @@ impl Store {
             {
                 return Err(StoreError::Conflict);
             }
-            tx.commit().await?;
             return Ok(previous);
         }
         let revision: String =
@@ -939,8 +1008,7 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         let thread = thread_from(&row)?;
-        bump_version(&mut tx, review).await?;
-        tx.commit().await?;
+        bump_version(tx, review).await?;
         Ok(thread)
     }
 
@@ -991,11 +1059,25 @@ impl Store {
         actor: Actor,
         acknowledge: bool,
     ) -> Result<(Reply, bool)> {
+        let mut tx = self.0.begin().await?;
+        let result = Self::reply_in(&mut tx, review, id, attempt, body, actor, acknowledge).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn reply_in(
+        tx: &mut SqliteConnection,
+        review: &str,
+        id: &str,
+        attempt: &str,
+        body: &str,
+        actor: Actor,
+        acknowledge: bool,
+    ) -> Result<(Reply, bool)> {
         let attempt = canonical_attempt(attempt)?;
         if !valid_body(body) {
             return Err(StoreError::Invalid);
         }
-        let mut tx = self.0.begin().await?;
         let inserted = sqlx::query(
             "INSERT INTO replies(review,thread,id,attempt,body,actor)
             SELECT review,thread,?,?,?,? FROM threads WHERE review=? AND thread=?
@@ -1010,7 +1092,7 @@ impl Store {
         .fetch_optional(&mut *tx)
         .await?;
         let (reply, added) = if let Some(row) = inserted {
-            bump_version(&mut tx, review).await?;
+            bump_version(tx, review).await?;
             (reply_from(&row)?, true)
         } else {
             let row = sqlx::query(
@@ -1041,16 +1123,26 @@ impl Store {
                 return Err(StoreError::NotFound);
             }
         }
-        tx.commit().await?;
         Ok((reply, added))
     }
 
     pub async fn attach(&self, review: &str, id: &str, input: Attachment) -> Result<Thread> {
+        let mut tx = self.0.begin().await?;
+        let result = Self::attach_in(&mut tx, review, id, input).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn attach_in(
+        tx: &mut SqliteConnection,
+        review: &str,
+        id: &str,
+        input: Attachment,
+    ) -> Result<Thread> {
         input.target.validate()?;
         if !valid_revision(&input.revision) {
             return Err(StoreError::Invalid);
         }
-        let mut tx = self.0.begin().await?;
         let revision: String = sqlx::query_scalar(
             "SELECT r.revision FROM registrations r JOIN threads t USING (review)
              WHERE r.review=? AND t.thread=?",
@@ -1074,8 +1166,7 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         let thread = thread_from(&row)?;
-        bump_version(&mut tx, review).await?;
-        tx.commit().await?;
+        bump_version(tx, review).await?;
         Ok(thread)
     }
 
@@ -1087,12 +1178,26 @@ impl Store {
         actor: Actor,
         if_status_version: Option<i64>,
     ) -> Result<(Thread, bool)> {
+        let mut tx = self.0.begin().await?;
+        let result =
+            Self::lifecycle_in(&mut tx, review, id, state, actor, if_status_version).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn lifecycle_in(
+        tx: &mut SqliteConnection,
+        review: &str,
+        id: &str,
+        state: &str,
+        actor: Actor,
+        if_status_version: Option<i64>,
+    ) -> Result<(Thread, bool)> {
         if !matches!(state, "open" | "resolved")
             || if_status_version.is_some_and(|version| version < 0)
         {
             return Err(StoreError::Invalid);
         }
-        let mut tx = self.0.begin().await?;
         let updated = sqlx::query(
             "UPDATE threads SET lifecycle=?,status_actor=?,status_version=status_version+1,
              updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -1116,16 +1221,21 @@ impl Store {
             .await?;
         let thread = thread_from(&row)?;
         if changed {
-            bump_version(&mut tx, review).await?;
+            bump_version(tx, review).await?;
         } else if if_status_version.is_some_and(|version| version != thread.status_version) {
             return Err(StoreError::LifecycleChanged);
         }
-        tx.commit().await?;
         Ok((thread, changed))
     }
 
     pub async fn lookup(&self, review: &str, id: &str) -> Result<Value> {
         let mut tx = self.0.begin().await?;
+        let result = Self::lookup_in(&mut tx, review, id).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn lookup_in(tx: &mut SqliteConnection, review: &str, id: &str) -> Result<Value> {
         let row = sqlx::query(
             "SELECT t.*,r.path,r.source_status,r.version AS review_version,r.revision AS current_revision
             FROM threads t JOIN registrations r USING (review) WHERE t.review=? AND thread=?",
@@ -1143,7 +1253,6 @@ impl Store {
         .fetch_all(&mut *tx)
         .await?;
         let replies = rows.iter().map(reply_from).collect::<Result<Vec<_>>>()?;
-        tx.commit().await?;
         let path: Vec<u8> = row.try_get("path")?;
         let mut value = json!({
             "schema_version":1,"review":review,"thread":id,"lifecycle":thread.lifecycle,"status_version":thread.status_version,

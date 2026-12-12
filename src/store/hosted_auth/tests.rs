@@ -1,0 +1,435 @@
+use super::*;
+use crate::{portable, store::Actor};
+
+fn identity(issuer: &str, subject: &str) -> Identity {
+    Identity {
+        issuer: issuer.to_owned(),
+        subject: subject.to_owned(),
+        email: Some("reviewer@example.test".to_owned()),
+        display_name: "Fixture reviewer".to_owned(),
+    }
+}
+
+fn created<T>(result: PendingLogin<T>) -> T {
+    match result {
+        PendingLogin::Created(value) => value,
+        PendingLogin::AtCapacity { .. } => panic!("the test login is within capacity"),
+    }
+}
+
+async fn sign_in(store: &Store, issuer: &str, subject: &str) -> (String, Principal) {
+    let credential = store
+        .complete_oidc_login(identity(issuer, subject), None, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    let principal = store
+        .hosted_principal(&credential, true)
+        .await
+        .unwrap()
+        .unwrap();
+    (credential, principal)
+}
+
+#[tokio::test]
+async fn login_state_binds_browser_and_provider_and_can_only_be_consumed_once() {
+    let directory = tempfile::tempdir().unwrap();
+    init(directory.path()).await.unwrap();
+    let store = Store::open_protected(directory.path()).await.unwrap();
+    let login = Login {
+        nonce: "nonce".to_owned(),
+        verifier: "verifier".to_owned(),
+        return_to: "/reviews/existing?panel=discussion".to_owned(),
+        cli_flow: None,
+    };
+    store
+        .create_oidc_login("state", "first browser", "local", &login)
+        .await
+        .unwrap();
+    for (state, browser, provider) in [
+        ("wrong state", "first browser", "local"),
+        ("state", "other browser", "local"),
+        ("state", "first browser", "other"),
+    ] {
+        assert!(
+            store
+                .take_oidc_login(state, browser, provider)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    let (a, b) = tokio::join!(
+        store.take_oidc_login("state", "first browser", "local"),
+        store.take_oidc_login("state", "first browser", "local")
+    );
+    let mut successes = [a.unwrap(), b.unwrap()].into_iter().flatten();
+    let consumed = successes.next().expect("one callback consumed the state");
+    assert!(successes.next().is_none());
+    assert_eq!(consumed.return_to, login.return_to);
+    assert_eq!(consumed.nonce, login.nonce);
+    assert_eq!(consumed.verifier, login.verifier);
+    store
+        .create_oidc_login("expired", "first browser", "local", &login)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE hosted_oidc_login SET expires_at = unixepoch()")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    assert!(
+        store
+            .take_oidc_login("expired", "first browser", "local")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn same_subject_keeps_an_identity_and_bootstrap_has_one_winner() {
+    let directory = tempfile::tempdir().unwrap();
+    init(directory.path()).await.unwrap();
+    let store = Store::open_protected(directory.path()).await.unwrap();
+    let (_, first) = sign_in(&store, "https://issuer-a.test", "subject").await;
+    let (_, again) = sign_in(&store, "https://issuer-a.test", "subject").await;
+    let (other_token, other) = sign_in(&store, "https://issuer-b.test", "subject").await;
+    assert_eq!(first.user_id, again.user_id);
+    assert_ne!(first.credential_id, again.credential_id);
+    assert_ne!(first.user_id, other.user_id);
+    assert!(
+        store
+            .hosted_principal(&other_token, false)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let previous = store.issue_bootstrap().await.unwrap();
+    let current = store.issue_bootstrap().await.unwrap();
+    assert!(!store.redeem_bootstrap(&first, &previous).await.unwrap());
+    let (a, b) = tokio::join!(
+        store.redeem_bootstrap(&first, &current),
+        store.redeem_bootstrap(&other, &current)
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_ne!(a, b);
+    assert_eq!(
+        store
+            .hosted_user(&first.user_id)
+            .await
+            .unwrap()
+            .instance_admin,
+        a
+    );
+    assert_eq!(
+        store
+            .hosted_user(&other.user_id)
+            .await
+            .unwrap()
+            .instance_admin,
+        b
+    );
+    assert!(store.issue_bootstrap().await.is_err());
+}
+
+#[tokio::test]
+async fn cli_handoff_and_restore_revoke_all_credentials() {
+    let directory = tempfile::tempdir().unwrap();
+    let data = directory.path().join("active");
+    let restored_volume = directory.path().join("restored");
+    let version = directory.path().join("protected.sqlite3");
+    init(&data).await.unwrap();
+    let store = Store::open_protected(&data).await.unwrap();
+    let (browser_token, browser) = sign_in(&store, "https://issuer.test", "subject").await;
+    let callback = "http://127.0.0.1:8123/auth/callback";
+    let verifier = random_token().unwrap();
+    let flow = created(
+        store
+            .create_cli_login(callback, &cli_challenge(&verifier))
+            .await
+            .unwrap(),
+    );
+    let completion = store
+        .complete_oidc_login(
+            identity("https://issuer.test", "subject"),
+            Some(&flow),
+            Some(&browser_token),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(completion.browser_token.is_none());
+    let (destination, code) = completion.cli_redirect.unwrap();
+    assert_eq!(destination, callback);
+    assert!(
+        store
+            .hosted_principal(&browser_token, true)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        store
+            .exchange_cli_login(&flow, &code, "wrong verifier")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (first, second) = tokio::join!(
+        store.exchange_cli_login(&flow, &code, &verifier),
+        store.exchange_cli_login(&flow, &code, &verifier)
+    );
+    let mut accepted = [first.unwrap(), second.unwrap()].into_iter().flatten();
+    let cli_token = accepted.next().expect("one CLI exchange");
+    assert!(accepted.next().is_none());
+    let cli = store
+        .hosted_principal(&cli_token, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cli.kind, CredentialKind::Cli);
+    assert_eq!(cli.user_id, browser.user_id);
+    assert!(
+        store
+            .hosted_principal(&cli_token, true)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let automation_token = random_token().unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    insert_credential(
+        &mut tx,
+        &browser.user_id,
+        CredentialKind::Automation,
+        &automation_token,
+        3600,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        store
+            .hosted_principal(&automation_token, false)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let bootstrap = store.issue_bootstrap().await.unwrap();
+    let retained_flow = created(
+        store
+            .create_cli_login(callback, &cli_challenge(&verifier))
+            .await
+            .unwrap(),
+    );
+    backup(&data, &version).await.unwrap();
+    let active = lock_volume(&data, false).unwrap();
+    assert!(restore(&data, &version).await.is_err());
+    drop(active);
+    store.pool().close().await;
+    let existing = std::fs::read(data.join(DATABASE)).unwrap();
+    assert!(restore(&data, &version).await.is_err());
+    assert_eq!(std::fs::read(data.join(DATABASE)).unwrap(), existing);
+    restore(&restored_volume, &version).await.unwrap();
+    let restored = Store::open_protected(&restored_volume).await.unwrap();
+    for (token, cookie) in [
+        (&browser_token, true),
+        (&cli_token, false),
+        (&automation_token, false),
+    ] {
+        assert!(
+            restored
+                .hosted_principal(token, cookie)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert!(!restored.cli_login_pending(&retained_flow).await.unwrap());
+    let (_, new) = sign_in(&restored, "https://issuer.test", "subject").await;
+    assert_eq!(new.user_id, browser.user_id);
+    assert!(!restored.redeem_bootstrap(&new, &bootstrap).await.unwrap());
+}
+
+#[tokio::test]
+async fn migration_requires_an_existing_trusted_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("missing");
+    let backup = dir.path().join("backup.sqlite3");
+    assert!(migrate(&data, "Product", &backup).await.is_err());
+    assert!(!data.exists());
+    assert!(!backup.exists());
+
+    std::fs::create_dir(&data).unwrap();
+    assert!(migrate(&data, "Product", &backup).await.is_err());
+    assert!(!data.join(DATABASE).exists());
+    assert!(!backup.exists());
+
+    init(&data).await.unwrap();
+    assert!(migrate(&data, "Product", &backup).await.is_err());
+    assert!(!backup.exists());
+    assert!(Store::open_protected(&data).await.is_ok());
+}
+
+#[tokio::test]
+async fn trusted_upgrade_preserves_revision_bytes_and_discussion() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let snapshot = dir.path().join("trusted.sqlite3");
+    let rollback = dir.path().join("rollback");
+    let store = Store::open_hosted(&data).await.unwrap();
+    assert!(init(&data).await.is_err());
+    let original =
+        "<!doctype html><html><body><h1 data-scena-anchor=\"title\">Version one</h1></body></html>";
+    let updated = original.replace("Version one", "Version two");
+    let doc = |html: &str| {
+        portable::validate_html(html.as_bytes().to_vec(), "fixture.html".into()).unwrap()
+    };
+    let (review, revision, _, _, _) = store.publish(doc(original), None, None).await.unwrap();
+    let thread = store
+        .comment(
+            &review,
+            &Uuid::new_v4().to_string(),
+            "title".to_owned(),
+            "Review this section",
+        )
+        .await
+        .unwrap();
+    let (reply, _) = store
+        .reply(
+            &review,
+            &thread.thread,
+            &Uuid::new_v4().to_string(),
+            "History is retained",
+            Actor::reviewer(Some("Legacy reviewer".to_owned())).unwrap(),
+            false,
+        )
+        .await
+        .unwrap();
+    let (_, current_revision, _, _, _) = store
+        .publish(doc(&updated), Some(&review), None)
+        .await
+        .unwrap();
+    let artifacts_before: Vec<(String, String, Vec<u8>)> =
+        sqlx::query_as("SELECT artifact, digest, html FROM revisions ORDER BY digest")
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+    let expected_thread = store.lookup(&review, &thread.thread).await.unwrap();
+    assert_ne!(current_revision, revision);
+    store.pool().close().await;
+
+    migrate(&data, "Migrated organization", &snapshot)
+        .await
+        .unwrap();
+    assert!(Store::open_hosted(&data).await.is_err());
+    let upgraded = Store::open_protected(&data).await.unwrap();
+    let artifacts_after: Vec<(String, String, Vec<u8>)> =
+        sqlx::query_as("SELECT artifact, digest, html FROM revisions ORDER BY digest")
+            .fetch_all(upgraded.pool())
+            .await
+            .unwrap();
+    assert_eq!(artifacts_after, artifacts_before);
+    assert_eq!(
+        upgraded.lookup(&review, &thread.thread).await.unwrap(),
+        expected_thread
+    );
+    let organization: String = sqlx::query_scalar(
+        "SELECT org.name FROM hosted_migrated_artifacts mapped
+        JOIN hosted_organizations org ON org.id = mapped.organization_id
+        JOIN registrations data ON data.artifact = mapped.artifact WHERE data.review = ?",
+    )
+    .bind(&review)
+    .fetch_one(upgraded.pool())
+    .await
+    .unwrap();
+    assert_eq!(organization, "Migrated organization");
+    let attribution: String = sqlx::query_scalar("SELECT actor FROM replies WHERE id = ?")
+        .bind(&reply.id)
+        .fetch_one(upgraded.pool())
+        .await
+        .unwrap();
+    assert!(attribution.contains("Legacy reviewer"));
+
+    restore(&rollback, &snapshot).await.unwrap();
+    assert!(Store::open_protected(&rollback).await.is_err());
+    let restored = Store::open_hosted(&rollback).await.unwrap();
+    assert_eq!(
+        restored.lookup(&review, &thread.thread).await.unwrap(),
+        expected_thread
+    );
+}
+
+#[tokio::test]
+async fn pending_login_caps_are_atomic_across_store_connections() {
+    let directory = tempfile::tempdir().unwrap();
+    init(directory.path()).await.unwrap();
+    let store = Store::open_protected(directory.path()).await.unwrap();
+    let other = Store::open_protected(directory.path()).await.unwrap();
+    let login = Login {
+        nonce: "nonce".to_owned(),
+        verifier: "verifier".to_owned(),
+        return_to: "/".to_owned(),
+        cli_flow: None,
+    };
+    sqlx::query("WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < ?)
+        INSERT INTO hosted_oidc_login(state_digest,browser_digest,provider,nonce,verifier,return_to,expires_at)
+        SELECT 'state-' || n, 'browser', 'local', 'n', 'v', '/', unixepoch() + 300 FROM sequence")
+        .bind(MAX_PENDING_OIDC - 1).execute(store.pool()).await.unwrap();
+    sqlx::query(
+        "WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < ?)
+        INSERT INTO hosted_cli_login(id,callback,challenge,expires_at)
+        SELECT 'flow-' || n, 'callback', 'challenge', unixepoch() + 300 FROM sequence",
+    )
+    .bind(MAX_PENDING_CLI - 1)
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let (a, b) = tokio::join!(
+        store.create_oidc_login("a", "browser", "local", &login),
+        other.create_oidc_login("b", "browser", "local", &login)
+    );
+    assert_one_created(a.unwrap(), b.unwrap());
+    let (a, b) = tokio::join!(
+        store.create_cli_login("callback", "challenge"),
+        other.create_cli_login("callback", "challenge")
+    );
+    assert_one_created(a.unwrap(), b.unwrap());
+
+    sqlx::query(
+        "UPDATE hosted_oidc_login SET expires_at = unixepoch() WHERE state_digest = 'state-1'",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE hosted_cli_login SET expires_at = unixepoch() WHERE id = 'flow-1'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    created(
+        store
+            .create_oidc_login("reclaimed", "browser", "local", &login)
+            .await
+            .unwrap(),
+    );
+    created(
+        other
+            .create_cli_login("callback", "challenge")
+            .await
+            .unwrap(),
+    );
+}
+
+fn assert_one_created<T>(a: PendingLogin<T>, b: PendingLogin<T>) {
+    match (a, b) {
+        (PendingLogin::Created(_), PendingLogin::AtCapacity { retry_after })
+        | (PendingLogin::AtCapacity { retry_after }, PendingLogin::Created(_)) => {
+            assert!((1..=300).contains(&retry_after))
+        }
+        _ => panic!("one login must be created and the other limited"),
+    }
+}

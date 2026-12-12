@@ -1,4 +1,7 @@
 import { Menu } from '@base-ui/react/menu'
+import { roleLabels } from '../access/hosted-api'
+import type { Role } from '../access/hosted-api'
+import type { HostedAccount } from '../access/hosted-app'
 import type { RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
 import { buttonClass, Icon, IconButton } from '../ui/review-controls'
@@ -27,6 +30,10 @@ type ReviewToolbarProps = {
   canWrite: boolean
   canPick: boolean
   hasDraft: boolean
+  account?: HostedAccount
+  role?: Role
+  canManageAccess: boolean
+  onAccess: () => void
   onExpand: () => void
   onThreads: () => void
   onIdentity: () => void
@@ -51,8 +58,9 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
                                 threadsButton, optionsButton, drawer, composing, openCount, canWrite, canPick, hasDraft,
+                                account, role, canManageAccess, onAccess,
                                 onExpand, onThreads, onIdentity, onInspect, onText, onResume }: ReviewToolbarProps) {
-  const { theme, choose } = useReviewTheme()
+  const { theme, automatic, choose } = useReviewTheme()
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const inspecting = bridge.mode !== 'browse'
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
@@ -80,11 +88,15 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           <Menu.Portal>
             <Menu.Positioner side="top" align="end" sideOffset={6} className="z-20">
               <Menu.Popup className={menuPopup}>
-                {!canWrite && <div className="px-2.5 py-1 text-xs text-muted">{readOnly ? 'Read-only access' : 'Reviewer access'}</div>}
-                <Menu.Item className={menuItem} onClick={() => choose(nextTheme)}>
+                {account ? <div className="access-menu-account">
+                  <strong>{account.session.user.name || account.session.user.email}</strong>
+                  {role && <span>{roleLabels[role]}</span>}
+                </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{readOnly ? 'Read-only access' : 'Reviewer access'}</div>}
+                {canManageAccess && <Menu.Item className={menuItem} onClick={onAccess}>Manage access</Menu.Item>}
+                {!automatic && <Menu.Item className={menuItem} onClick={() => choose(nextTheme)}>
                   {nextTheme === 'dark' ? 'Dark controls' : 'Light controls'}
-                </Menu.Item>
-                {!guest && !readOnly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
+                </Menu.Item>}
+                {!account && !guest && !readOnly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
                 {hosted && <Menu.Item className={menuItem} onClick={() => { location.href = '/' }}>All reviews</Menu.Item>}
                 {hosted && <Menu.Item className={menuItem} onClick={() => { location.href = '/api' + location.pathname + '/export' }}>Download HTML</Menu.Item>}
                 <Menu.Item className={menuItem} onClick={bridge.reload}>
@@ -96,6 +108,8 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                 {revision && <div className="px-2.5 py-1 text-xs text-muted" title={revision}>
                   Revision <span aria-hidden="true">{revision.slice(0, 8)}</span><span className="sr-only">{revision}</span>
                 </div>}
+                {account && <Menu.Separator className="mx-1 border-0 border-t border-solid border-border" />}
+                {account && <Menu.Item className={menuItem} onClick={account.onSignOut}>Sign out</Menu.Item>}
               </Menu.Popup>
             </Menu.Positioner>
           </Menu.Portal>

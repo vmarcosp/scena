@@ -1,5 +1,9 @@
 mod guest;
 mod hosted;
+pub(crate) mod hosted_access;
+pub(crate) mod hosted_auth;
+mod hosted_publication;
+mod rate_limit;
 
 pub use hosted::serve_hosted;
 
@@ -90,7 +94,7 @@ impl TailnetLink {
 }
 
 type App = Arc<Service>;
-const SHELL_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const SHELL_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const PREVIEW_POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 const BRIDGE: &str = include_str!("preview-bridge.html");
 

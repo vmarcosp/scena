@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { HostedAccount } from '../access/hosted-app'
+import { isRecord } from '../preview/preview-protocol'
 import { ReviewButton } from '../ui/review-controls'
 import { BrandBar } from '../ui/review-theme'
 
@@ -23,27 +25,50 @@ function formatTime(iso: string) {
   })
 }
 
-export function CatalogApp() {
+function validReviewSummary(value: unknown): value is ReviewSummary {
+  return isRecord(value) && typeof value.review === 'string' && typeof value.title === 'string' &&
+    typeof value.revision === 'string' && typeof value.version === 'number' &&
+    typeof value.open_threads === 'number' && typeof value.total_threads === 'number' &&
+    typeof value.updated_at === 'string'
+}
+
+export function CatalogApp({ account }: { account?: HostedAccount }) {
   const [reviews, setReviews] = useState<ReviewSummary[]>()
   const [error, setError] = useState('')
   const [publishing, setPublishing] = useState(false)
+  const authenticated = !!account
+  const sessionEnded = useEffectEvent(() => account?.onSessionEnded())
   const fileInput = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
     try {
       const response = await fetch('/api/reviews', { signal: AbortSignal.timeout(5000) })
+      if (authenticated && response.status === 401) {
+        setReviews(undefined)
+        sessionEnded()
+        return
+      }
       if (!response.ok) throw Error(`HTTP ${response.status}`)
-      const data = await response.json() as ReviewSummary[]
+      const data: unknown = await response.json()
+      if (!Array.isArray(data) || !data.every(validReviewSummary)) throw Error('Failed to load reviews')
       setReviews(data)
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load reviews')
     }
-  }, [])
+  }, [authenticated])
 
   useEffect(() => {
     void load()
-  }, [load])
+    if (!authenticated) return
+    const reload = () => { if (document.visibilityState === 'visible') void load() }
+    const timer = window.setInterval(reload, 5000)
+    document.addEventListener('visibilitychange', reload)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', reload)
+    }
+  }, [authenticated, load])
 
   async function handleFile(file: File | undefined) {
     if (!file) return
@@ -75,17 +100,22 @@ export function CatalogApp() {
 
   return (
     <div className="h-dvh overflow-y-auto bg-frame text-ink">
-      <BrandBar />
+      <BrandBar compact={authenticated}>
+        {account && <div className="flex min-w-0 items-center gap-3">
+          <span className="truncate text-sm text-muted">{account.session.user.name || account.session.user.email}</span>
+          <ReviewButton className="shrink-0 text-sm" onClick={account.onSignOut}>Sign out</ReviewButton>
+        </div>}
+      </BrandBar>
       <main className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-solid border-border pb-5">
           <div>
             <h1 className="review-heading m-0 text-ink">Reviews</h1>
             <p className="mt-1 mb-0 text-sm text-muted">
-              Hosted artifact reviews on private network
-              {reviews ? ` · ${reviews.length} ${reviews.length === 1 ? 'review' : 'reviews'}` : ''}
+              {authenticated ? null : 'Hosted artifact reviews on private network'}
+              {reviews ? `${authenticated ? '' : ' · '}${reviews.length} ${reviews.length === 1 ? 'review' : 'reviews'}` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          {!account && <div className="flex items-center gap-2">
             <input
               ref={fileInput}
               type="file"
@@ -97,9 +127,10 @@ export function CatalogApp() {
               className="px-4 text-sm">
               {publishing ? 'Publishing…' : 'Publish HTML'}
             </ReviewButton>
-          </div>
+          </div>}
         </header>
 
+        {account?.signOutError && <p role="alert" className="text-sm text-accent">Could not sign out. Try again.</p>}
         {error && (
           <div role="alert" className="rounded-surface border border-solid border-border bg-panel px-4 py-3 text-sm text-accent">
             {error}
@@ -114,13 +145,15 @@ export function CatalogApp() {
 
         {reviews && reviews.length === 0 && (
           <div className="rounded-surface border border-solid border-border bg-panel p-6">
-            <h2 className="review-heading m-0 text-ink">No artifacts published yet</h2>
+            <h2 className="review-heading m-0 text-ink">{authenticated ? 'No reviews available' : 'No artifacts published yet'}</h2>
+            {authenticated ? <p className="mt-2 mb-0 text-sm text-muted">Open a review link to request access.</p> : <>
             <p className="mt-2 mb-4 text-sm text-muted">
               Upload a standalone HTML file with the button above, or publish from your workspace CLI:
             </p>
             <pre className="m-0 overflow-x-auto rounded-control border border-solid border-border bg-field p-3 text-xs text-ink">
               {`scena publish ./artifact.html --remote ${origin}`}
             </pre>
+            </>}
           </div>
         )}
 

@@ -2,3 +2,7 @@ target/
 .git/
 web/node_modules/
 .qa/
+handoff.md
+deploy/authenticated/.env
+deploy/authenticated/auth.json
+deploy/authenticated/secrets/

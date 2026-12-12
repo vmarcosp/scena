@@ -12,6 +12,11 @@ Start with a local instance. The author capability and the verified owner CLI au
 
 In hosted mode, the author explicitly publishes an immutable revision to the server. That instance owns the published revisions and shared threads. The editable artifact stays with the author. Start with one server, SQLite, a dedicated persistent volume, and a separate preview origin. The first hosted release relies on a trusted private network. Team sign-in and permission checks follow.
 
+The authenticated hosted design keeps this review authority and adds
+[OIDC and Scena sessions](0010-hosted-oidc-and-sessions.md),
+[organization and artifact access](0011-organization-artifact-access.md),
+and [public revision approval](0012-hosted-preview-and-publication.md).
+
 When moving a review, transfer its conversation and the revisions that comments reference. The local instance relinquishes the review after it verifies the server's receipt. Later publications add an immutable revision to the same hosted review and preserve its threads.
 
 ## Consequences

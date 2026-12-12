@@ -33,6 +33,9 @@ The release is ready when a team can open the review and comment with the author
 
 Let the operator configure their identity provider. The CLI opens the browser for sign-in and saves a connection to that instance. The server applies the team's permissions to publishing, review, preview, and downloads. Document backup and restore alongside setup.
 
+See the [authenticated self-hosting RFC](self-hosting-design.md) and the
+[five-Forge delivery plan](../misc/howto-deliver-authenticated-self-hosting.md).
+
 ## 5. Transfer a local review
 
 Publish an existing local review with its comments, replies, and the versions they reference. The local instance holds the review until it verifies the server receipt. The server then owns the conversation. The author continues editing the original file and can publish later revisions to the same link. An export can carry the published HTML and review history together.

@@ -89,9 +89,9 @@ fn parse_origin(raw: &str) -> Result<(String, String)> {
     Ok((origin, authority))
 }
 
-fn shell_html(preview_origin: &str) -> Html<String> {
+pub(super) fn shell_html(access: &str, preview_origin: &str) -> Html<String> {
     let meta = format!(
-        "<head><meta name=\"scena-access\" content=\"hosted\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
+        "<head><meta name=\"scena-access\" content=\"{access}\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
     );
     Html(include_str!("../../web/dist/index.html").replacen("<head>", &meta, 1))
 }
@@ -171,6 +171,7 @@ pub async fn serve_hosted(
     public_url: &str,
     preview_origin: &str,
 ) -> Result<()> {
+    let _lock = crate::store::hosted_auth::lock_volume(data_dir, false)?;
     let app = build_hosted_app(
         Store::open_hosted(data_dir).await?,
         public_url,
@@ -218,7 +219,7 @@ fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Res
         "--preview-origin must be a different host/origin from --public-url"
     );
     let shell_csp = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
     let preview_csp = format!("{PREVIEW_BASE_POLICY}; frame-ancestors {app_origin}");
     let (shutdown, _) = watch::channel(false);
@@ -248,11 +249,11 @@ fn hosted_router(app: HostedApp) -> Router {
         .route("/healthz", get(async || "ok"))
         .route(
             "/",
-            get(async |State(app): State<HostedApp>| shell_html(&app.preview_origin)),
+            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
         )
         .route(
             "/reviews/{id}",
-            get(async |State(app): State<HostedApp>| shell_html(&app.preview_origin)),
+            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
         )
         .route("/assets/{name}", get(asset))
         .route("/preview/{artifact}/{revision}", get(preview))
@@ -343,7 +344,7 @@ async fn list_reviews(State(app): State<HostedApp>) -> Response {
     }
 }
 
-fn sanitize_filename(title: &str) -> String {
+pub(super) fn sanitize_filename(title: &str) -> String {
     let mut out = String::new();
     for ch in title.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
@@ -786,7 +787,7 @@ mod tests {
         );
 
         let html = "<!doctype html><html><head><title>Test Doc</title></head><body><h1 data-scena-anchor=\"hero\">Hi</h1></body></html>";
-        let published = remote.publish(html, None, None).await.unwrap();
+        let published = remote.publish(html, None, None, None).await.unwrap();
         let review_id = published["review_id"].as_str().unwrap().to_owned();
         let review_uuid = Uuid::parse_str(&review_id).unwrap();
         let revision = published["revision"].as_str().unwrap().to_owned();
@@ -905,7 +906,7 @@ mod tests {
         let html_v2 = "<!doctype html><html><head><title>Test Doc</title></head><body><h1 data-scena-anchor=\"hero\">Updated</h1></body></html>";
         let expected_rev2 = format!("{:x}", Sha256::digest(html_v2.as_bytes()));
         let republished = remote
-            .publish(html_v2, None, Some(review_uuid))
+            .publish(html_v2, None, Some(review_uuid), None)
             .await
             .unwrap();
         assert_eq!(republished["review_id"], review_id);

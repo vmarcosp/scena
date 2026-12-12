@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "id": "google",
+      "label": "Google",
+      "preset": "google",
+      "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+      "client_secret_file": "/secrets/google-client-secret"
+    }
+  ]
+}

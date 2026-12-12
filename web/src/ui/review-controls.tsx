@@ -64,3 +64,16 @@ export function UnconfirmedLocation() {
     <Icon name="locationUnconfirmed" />
   </span>
 }
+
+export function PanelFilters<Value extends string>({ label, options, current, onChange, className = '' }: {
+  label: string, options: ReadonlyArray<{ value: Value, label: string, count: number }>,
+  current: Value, onChange: (value: Value) => void, className?: string,
+}) {
+  return <div role="group" aria-label={label}
+    className={'flex items-center gap-3 border-0 border-b border-solid border-border ' + className}>
+    {options.map(option => <ReviewButton key={option.value} className="inbox-filter rounded-b-none px-1"
+      aria-pressed={current === option.value} onClick={() => onChange(option.value)}>
+      {option.label} <span className="ml-1 text-xs tabular-nums text-muted">{option.count}</span>
+    </ReviewButton>)}
+  </div>
+}

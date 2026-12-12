@@ -10,7 +10,8 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
 COPY --from=web /app/web/dist ./web/dist
-RUN cargo build --release --locked
+ARG CARGO_BUILD_JOBS=2
+RUN cargo build --release --locked --jobs "$CARGO_BUILD_JOBS"
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

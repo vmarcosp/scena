@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "id": "local",
+      "label": "Local account",
+      "issuer": "https://login.example.org/realms/reviews",
+      "client_id": "scena",
+      "client_secret_file": "/secrets/oidc-client-secret"
+    }
+  ]
+}

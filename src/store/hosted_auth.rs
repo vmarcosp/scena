@@ -1,0 +1,623 @@
+use super::Store;
+use anyhow::{Context, Result, ensure};
+use rustix::fs::{FlockOperation, OFlags, flock};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use sqlx::{
+    FromRow, Sqlite, SqlitePool, Transaction,
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+};
+use std::{
+    fs::{File, OpenOptions},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::Path,
+};
+use tempfile::NamedTempFile;
+use uuid::Uuid;
+
+const DATABASE: &str = "reviews.sqlite3";
+const AUTHENTICATED: &str = "authenticated";
+pub(super) const SCHEMA: &str = "
+CREATE TABLE hosted_users (
+    id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL,
+    email TEXT, display_name TEXT NOT NULL, instance_admin INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(issuer, subject)
+);
+CREATE TABLE hosted_organizations (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE hosted_migrated_artifacts (
+    artifact TEXT PRIMARY KEY REFERENCES registrations(artifact),
+    organization_id TEXT NOT NULL REFERENCES hosted_organizations(id)
+);
+CREATE TABLE hosted_credentials (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES hosted_users(id),
+    kind TEXT NOT NULL CHECK(kind IN ('browser', 'cli', 'automation')),
+    digest TEXT UNIQUE NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER
+);
+CREATE TABLE hosted_bootstrap (
+    id INTEGER PRIMARY KEY CHECK(id = 1), digest TEXT NOT NULL, expires_at INTEGER NOT NULL
+);
+CREATE TABLE hosted_cli_login (
+    id TEXT PRIMARY KEY, callback TEXT NOT NULL, challenge TEXT NOT NULL,
+    expires_at INTEGER NOT NULL, user_id TEXT REFERENCES hosted_users(id), code_digest TEXT
+);
+CREATE TABLE hosted_oidc_login (
+    state_digest TEXT PRIMARY KEY, browser_digest TEXT NOT NULL, provider TEXT NOT NULL,
+    nonce TEXT NOT NULL, verifier TEXT NOT NULL, return_to TEXT NOT NULL,
+    cli_flow TEXT, expires_at INTEGER NOT NULL
+);
+CREATE INDEX hosted_oidc_login_expiry ON hosted_oidc_login(expires_at);
+CREATE INDEX hosted_cli_login_expiry ON hosted_cli_login(expires_at);";
+
+pub(crate) const LOGIN_TTL: i64 = 600;
+pub(crate) const BROWSER_TTL: i64 = 12 * 3600;
+const CLI_TTL: i64 = 30 * 86400;
+const MAX_PENDING_OIDC: i64 = 512;
+const MAX_PENDING_CLI: i64 = 256;
+
+pub(crate) enum PendingLogin<T> {
+    Created(T),
+    AtCapacity { retry_after: i64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "lowercase")]
+pub(crate) enum CredentialKind {
+    Browser,
+    Cli,
+    Automation,
+}
+
+#[derive(Clone, FromRow)]
+pub(crate) struct Principal {
+    pub user_id: String,
+    pub credential_id: String,
+    pub kind: CredentialKind,
+    pub expires_at: i64,
+    #[sqlx(skip)]
+    pub(super) csrf_token: Option<String>,
+}
+
+impl Principal {
+    pub(crate) fn csrf_token(&self) -> Option<&str> {
+        self.csrf_token.as_deref()
+    }
+}
+
+#[derive(FromRow, Serialize)]
+pub(crate) struct HostedUser {
+    pub id: String,
+    #[serde(rename = "name")]
+    pub display_name: String,
+    pub email: Option<String>,
+    pub instance_admin: bool,
+}
+
+pub(crate) struct Identity {
+    pub issuer: String,
+    pub subject: String,
+    pub email: Option<String>,
+    pub display_name: String,
+}
+
+#[derive(FromRow)]
+pub(crate) struct Login {
+    pub nonce: String,
+    pub verifier: String,
+    pub return_to: String,
+    pub cli_flow: Option<String>,
+}
+
+pub(crate) struct CompletedLogin {
+    pub browser_token: Option<String>,
+    pub cli_redirect: Option<(String, String)>,
+}
+
+pub(crate) fn random_token() -> Result<String> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).context("generating authentication credential")?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+pub(crate) fn valid_token(token: &str) -> bool {
+    token.len() == 64
+        && token
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+pub(crate) fn credential_digest(token: &str) -> String {
+    digest("credential", token)
+}
+
+pub(crate) fn cli_challenge(token: &str) -> String {
+    digest("cli-exchange", token)
+}
+
+fn digest(domain: &str, token: &str) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(format!("scena-hosted/{domain}/{token}"))
+    )
+}
+
+pub(crate) fn lock_volume(directory: &Path, exclusive: bool) -> Result<File> {
+    Store::hosted_directory(directory)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(OFlags::NOFOLLOW.bits() as i32)
+        .open(directory.join("hosted.lock"))?;
+    let metadata = lock.metadata()?;
+    ensure!(
+        metadata.is_file()
+            && metadata.nlink() == 1
+            && metadata.mode() & 0o077 == 0
+            && metadata.uid() == rustix::process::geteuid().as_raw(),
+        "hosted storage lock must be a private, owner-owned regular file"
+    );
+    let operation = if exclusive {
+        FlockOperation::NonBlockingLockExclusive
+    } else {
+        FlockOperation::NonBlockingLockShared
+    };
+    flock(&lock, operation).context("hosted volume is in use; stop Scena before maintenance")?;
+    Ok(lock)
+}
+
+fn require_protected_directory(directory: &Path) -> Result<()> {
+    ensure!(
+        directory.symlink_metadata()?.mode() & 0o022 == 0,
+        "authenticated storage directory cannot allow group or other users to write"
+    );
+    Ok(())
+}
+
+async fn database_mode(pool: &SqlitePool) -> Result<String> {
+    sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id = 1")
+        .fetch_one(pool)
+        .await
+        .context("database has no Scena hosted storage marker")
+}
+
+async fn snapshot(pool: &SqlitePool, destination: &Path) -> Result<()> {
+    sqlx::query("VACUUM INTO ?")
+        .bind(
+            destination
+                .to_str()
+                .context("SQLite backup path must be UTF-8")?,
+        )
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+fn backup_parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+async fn write_backup(pool: &SqlitePool, destination: &Path) -> Result<()> {
+    let parent = backup_parent(destination);
+    let temp = NamedTempFile::new_in(parent)?;
+    snapshot(pool, temp.path()).await?;
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(destination)
+        .context("creating backup; choose an unused backup path")?;
+    File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
+pub(crate) async fn init(directory: &Path) -> Result<()> {
+    let _lock = lock_volume(directory, true)?;
+    require_protected_directory(directory)?;
+    let database = directory.join(DATABASE);
+    match database.symlink_metadata() {
+        Ok(metadata) if metadata.is_file() && metadata.len() == 0 => (),
+        Ok(_) => {
+            Store::open_protected(directory)
+                .await
+                .context("init requires a new or already authenticated volume")?;
+            return Ok(());
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error.into()),
+    }
+    let store = Store::init_database(directory, AUTHENTICATED).await?;
+    store.0.close().await;
+    Ok(())
+}
+
+pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path) -> Result<()> {
+    let organization = organization.trim();
+    ensure!(
+        !organization.is_empty()
+            && organization.len() <= 200
+            && !organization.chars().any(char::is_control),
+        "use an organization name with 1 to 200 bytes and no control characters"
+    );
+    ensure!(!backup.try_exists()?, "choose an unused backup path");
+    let options = Store::database_options(directory, false, true)
+        .context("migrate requires an existing trusted hosted database; use scena hosted init for a new volume")?;
+    let _lock = lock_volume(directory, true)?;
+    require_protected_directory(directory)?;
+    let store = Store(
+        SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await?,
+    );
+    let mode = database_mode(&store.0).await?;
+    ensure!(
+        mode == "hosted",
+        "migrate requires trusted hosted storage, found {mode} storage"
+    );
+    write_backup(&store.0, backup).await?;
+    store.initialize_schema(directory, "hosted").await?;
+
+    let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::raw_sql(
+        "ALTER TABLE storage_mode RENAME TO old_storage_mode;
+        CREATE TABLE storage_mode (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            mode TEXT NOT NULL CHECK(mode IN ('local', 'hosted', 'authenticated'))
+        );
+        INSERT INTO storage_mode VALUES (1, 'authenticated');
+        DROP TABLE old_storage_mode;",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+    let organization_id = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO hosted_organizations(id, name) VALUES (?, ?)")
+        .bind(&organization_id)
+        .bind(organization)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO hosted_migrated_artifacts(artifact, organization_id)
+        SELECT artifact, ? FROM registrations",
+    )
+    .bind(organization_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(crate) async fn backup(directory: &Path, destination: &Path) -> Result<()> {
+    let _lock = lock_volume(directory, false)?;
+    let store = Store::open_protected(directory).await?;
+    write_backup(store.pool(), destination).await
+}
+
+pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
+    let _lock = lock_volume(directory, true)?;
+    require_protected_directory(directory)?;
+    let target = directory.join(DATABASE);
+    match target.symlink_metadata() {
+        Ok(_) => anyhow::bail!(
+            "restore requires a fresh volume; choose a directory without an existing database"
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error.into()),
+    }
+    let metadata = backup.symlink_metadata()?;
+    ensure!(
+        metadata.is_file() && metadata.mode() & 0o077 == 0,
+        "SQLite backup must be a private regular file"
+    );
+    let source =
+        SqlitePool::connect_with(SqliteConnectOptions::new().filename(backup).read_only(true))
+            .await?;
+    let mode = database_mode(&source).await?;
+    ensure!(
+        mode == AUTHENTICATED || mode == "hosted",
+        "backup must contain hosted Scena storage"
+    );
+    let temp = NamedTempFile::new_in(directory)?;
+    snapshot(&source, temp.path()).await?;
+    source.close().await;
+
+    let staged = SqlitePool::connect_with(
+        SqliteConnectOptions::new()
+            .filename(temp.path())
+            .foreign_keys(true),
+    )
+    .await?;
+    let check: String = sqlx::query_scalar("PRAGMA quick_check")
+        .fetch_one(&staged)
+        .await?;
+    ensure!(check == "ok", "SQLite backup failed its integrity check");
+    if mode == AUTHENTICATED {
+        let mut tx = staged.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::raw_sql(
+            "UPDATE hosted_credentials SET revoked_at = coalesce(revoked_at, unixepoch());
+            DELETE FROM hosted_cli_login;
+            DELETE FROM hosted_oidc_login;
+            DELETE FROM hosted_bootstrap;",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
+    staged.close().await;
+
+    for suffix in ["-wal", "-shm", "-journal"] {
+        ensure!(
+            !directory.join(format!("{DATABASE}{suffix}")).try_exists()?,
+            "unexpected SQLite journal in the destination volume"
+        );
+    }
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(target)
+        .context("installing restored database into a fresh volume")?;
+    File::open(directory)?.sync_all()?;
+    Ok(())
+}
+
+impl Store {
+    pub(crate) fn pool(&self) -> &SqlitePool {
+        &self.0
+    }
+
+    pub(crate) async fn open_protected(directory: &Path) -> Result<Self> {
+        Self::hosted_directory(directory)?;
+        require_protected_directory(directory)?;
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                Self::database_options(directory, false, true)
+                    .context("initialize the volume with scena hosted init or convert it with scena hosted migrate")?,
+            )
+            .await?;
+        let stored_mode = database_mode(&pool).await?;
+        ensure!(
+            stored_mode == AUTHENTICATED,
+            "refusing to open {stored_mode} storage in authenticated mode; run scena hosted migrate first"
+        );
+        Ok(Self(pool))
+    }
+
+    pub(crate) async fn issue_bootstrap(&self) -> Result<String> {
+        let token = random_token()?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let bootstrapped: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        ensure!(!bootstrapped, "instance administrator is already assigned");
+        sqlx::query("INSERT INTO hosted_bootstrap(id, digest, expires_at) VALUES (1, ?, unixepoch() + ?)
+            ON CONFLICT(id) DO UPDATE SET digest = excluded.digest, expires_at = excluded.expires_at")
+            .bind(digest("bootstrap", &token)).bind(LOGIN_TTL).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(token)
+    }
+
+    pub(crate) async fn redeem_bootstrap(
+        &self,
+        principal: &Principal,
+        token: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let deleted = sqlx::query("DELETE FROM hosted_bootstrap WHERE id = 1 AND digest = ? AND expires_at > unixepoch()
+            AND NOT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)
+            AND EXISTS(SELECT 1 FROM hosted_credentials WHERE id = ? AND user_id = ? AND kind = 'browser'
+                AND revoked_at IS NULL AND expires_at > unixepoch())")
+            .bind(digest("bootstrap", token)).bind(&principal.credential_id).bind(&principal.user_id)
+            .execute(&mut *tx).await?;
+        if deleted.rows_affected() == 0 {
+            return Ok(false);
+        }
+        sqlx::query("UPDATE hosted_users SET instance_admin = 1 WHERE id = ?")
+            .bind(&principal.user_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    pub(crate) async fn create_oidc_login(
+        &self,
+        state: &str,
+        browser: &str,
+        provider: &str,
+        login: &Login,
+    ) -> Result<PendingLogin<()>, sqlx::Error> {
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("DELETE FROM hosted_oidc_login WHERE expires_at <= unixepoch()")
+            .execute(&mut *tx)
+            .await?;
+        let retry_after: Option<i64> = sqlx::query_scalar(
+            "SELECT max(1, min(expires_at) - unixepoch()) FROM hosted_oidc_login HAVING count(*) >= ?",
+        ).bind(MAX_PENDING_OIDC).fetch_optional(&mut *tx).await?;
+        if let Some(retry_after) = retry_after {
+            tx.commit().await?;
+            return Ok(PendingLogin::AtCapacity { retry_after });
+        }
+        sqlx::query("INSERT INTO hosted_oidc_login(state_digest, browser_digest, provider, nonce, verifier, return_to, cli_flow, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)")
+            .bind(digest("state", state)).bind(digest("browser-flow", browser)).bind(provider)
+            .bind(&login.nonce).bind(&login.verifier).bind(&login.return_to).bind(&login.cli_flow)
+            .bind(LOGIN_TTL).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(PendingLogin::Created(()))
+    }
+
+    pub(crate) async fn take_oidc_login(
+        &self,
+        state: &str,
+        browser: &str,
+        provider: &str,
+    ) -> Result<Option<Login>, sqlx::Error> {
+        sqlx::query_as("DELETE FROM hosted_oidc_login WHERE state_digest = ? AND browser_digest = ? AND provider = ?
+            AND expires_at > unixepoch() RETURNING nonce, verifier, return_to, cli_flow")
+            .bind(digest("state", state)).bind(digest("browser-flow", browser)).bind(provider)
+            .fetch_optional(&self.0).await
+    }
+
+    pub(crate) async fn complete_oidc_login(
+        &self,
+        identity: Identity,
+        cli_flow: Option<&str>,
+        old_browser_token: Option<&str>,
+    ) -> Result<Option<CompletedLogin>> {
+        let token = random_token()?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let user_id: String = sqlx::query_scalar("INSERT INTO hosted_users(id, issuer, subject, email, display_name)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT(issuer, subject) DO UPDATE SET email = excluded.email, display_name = excluded.display_name
+            RETURNING id")
+            .bind(Uuid::new_v4().to_string()).bind(identity.issuer).bind(identity.subject)
+            .bind(identity.email).bind(identity.display_name).fetch_one(&mut *tx).await?;
+        let mut completion = CompletedLogin {
+            browser_token: None,
+            cli_redirect: None,
+        };
+        if let Some(flow) = cli_flow {
+            let callback: Option<String> = sqlx::query_scalar(
+                "UPDATE hosted_cli_login SET user_id = ?, code_digest = ?
+                WHERE id = ? AND expires_at > unixepoch() AND user_id IS NULL RETURNING callback",
+            )
+            .bind(user_id)
+            .bind(digest("cli-code", &token))
+            .bind(flow)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(callback) = callback else {
+                return Ok(None);
+            };
+            completion.cli_redirect = Some((callback, token));
+        } else {
+            insert_credential(
+                &mut tx,
+                &user_id,
+                CredentialKind::Browser,
+                &token,
+                BROWSER_TTL,
+            )
+            .await?;
+            if let Some(old) = old_browser_token {
+                sqlx::query(
+                    "UPDATE hosted_credentials SET revoked_at = unixepoch()
+                    WHERE digest = ? AND kind = 'browser' AND revoked_at IS NULL",
+                )
+                .bind(credential_digest(old))
+                .execute(&mut *tx)
+                .await?;
+            }
+            completion.browser_token = Some(token);
+        }
+        tx.commit().await?;
+        Ok(Some(completion))
+    }
+
+    pub(crate) async fn hosted_principal(
+        &self,
+        token: &str,
+        browser: bool,
+    ) -> Result<Option<Principal>, sqlx::Error> {
+        if !valid_token(token) {
+            return Ok(None);
+        }
+        let mut principal: Option<Principal> = sqlx::query_as(
+            "SELECT id AS credential_id, user_id, kind, expires_at
+            FROM hosted_credentials WHERE digest = ? AND (kind = 'browser') = ?
+            AND expires_at > unixepoch() AND revoked_at IS NULL",
+        )
+        .bind(credential_digest(token))
+        .bind(browser)
+        .fetch_optional(&self.0)
+        .await?;
+        if browser && let Some(principal) = &mut principal {
+            principal.csrf_token = Some(digest("csrf", token));
+        }
+        Ok(principal)
+    }
+
+    pub(crate) async fn hosted_user(&self, id: &str) -> Result<HostedUser, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT id, email, display_name, instance_admin FROM hosted_users WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(&self.0)
+        .await
+    }
+
+    pub(crate) async fn revoke_credential(&self, id: &str) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query("UPDATE hosted_credentials SET revoked_at = unixepoch() WHERE id = ? AND revoked_at IS NULL")
+            .bind(id).execute(&self.0).await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub(crate) async fn create_cli_login(
+        &self,
+        callback: &str,
+        challenge: &str,
+    ) -> Result<PendingLogin<String>> {
+        let flow = random_token()?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("DELETE FROM hosted_cli_login WHERE expires_at <= unixepoch()")
+            .execute(&mut *tx)
+            .await?;
+        let retry_after: Option<i64> = sqlx::query_scalar(
+            "SELECT max(1, min(expires_at) - unixepoch()) FROM hosted_cli_login HAVING count(*) >= ?",
+        ).bind(MAX_PENDING_CLI).fetch_optional(&mut *tx).await?;
+        if let Some(retry_after) = retry_after {
+            tx.commit().await?;
+            return Ok(PendingLogin::AtCapacity { retry_after });
+        }
+        sqlx::query("INSERT INTO hosted_cli_login(id, callback, challenge, expires_at) VALUES (?, ?, ?, unixepoch() + ?)")
+            .bind(&flow).bind(callback).bind(challenge).bind(LOGIN_TTL).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(PendingLogin::Created(flow))
+    }
+
+    pub(crate) async fn cli_login_pending(&self, flow: &str) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hosted_cli_login WHERE id = ? AND expires_at > unixepoch() AND user_id IS NULL)")
+            .bind(flow).fetch_one(&self.0).await
+    }
+
+    pub(crate) async fn exchange_cli_login(
+        &self,
+        flow: &str,
+        code: &str,
+        verifier: &str,
+    ) -> Result<Option<String>> {
+        let token = random_token()?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let user: Option<String> = sqlx::query_scalar(
+            "DELETE FROM hosted_cli_login
+            WHERE id = ? AND code_digest = ? AND challenge = ? AND expires_at > unixepoch()
+            AND user_id IS NOT NULL RETURNING user_id",
+        )
+        .bind(flow)
+        .bind(digest("cli-code", code))
+        .bind(cli_challenge(verifier))
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(user) = user else { return Ok(None) };
+        insert_credential(&mut tx, &user, CredentialKind::Cli, &token, CLI_TTL).await?;
+        tx.commit().await?;
+        Ok(Some(token))
+    }
+}
+
+async fn insert_credential(
+    tx: &mut Transaction<'_, Sqlite>,
+    user: &str,
+    kind: CredentialKind,
+    token: &str,
+    ttl: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO hosted_credentials(id, user_id, kind, digest, expires_at) VALUES (?, ?, ?, ?, unixepoch() + ?)")
+        .bind(Uuid::new_v4().to_string()).bind(user).bind(kind).bind(credential_digest(token)).bind(ttl)
+        .execute(&mut **tx).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
