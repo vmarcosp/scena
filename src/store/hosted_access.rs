@@ -345,13 +345,22 @@ pub(crate) async fn request_status(
     p: &Principal,
     id: &str,
 ) -> Result<Value> {
-    let status: Option<String> =
+    let record: Option<String> =
         sqlx::query_scalar("SELECT status FROM access_requests WHERE review=? AND user_id=?")
             .bind(id)
             .bind(&p.user_id)
-            .fetch_optional(conn)
+            .fetch_optional(&mut *conn)
             .await?;
-    Ok(json!({"status":status.unwrap_or_else(||"none".into())}))
+    let Some(status) = record else {
+        return Ok(json!({"status":"none"}));
+    };
+    let effective = match authorize(conn, p, id, Action::View).await {
+        Ok(_) => "approved",
+        Err(StoreError::NotFound) if status == "approved" => "revoked",
+        Err(StoreError::NotFound) => status.as_str(),
+        Err(e) => return Err(e),
+    };
+    Ok(json!({"status":effective}))
 }
 pub(crate) async fn request_access(
     conn: &mut SqliteConnection,
@@ -744,21 +753,8 @@ pub(crate) async fn agent_comment(
 }
 
 async fn credential(conn: &mut SqliteConnection, id: &str) -> Result<Principal> {
-    use super::hosted_auth::CredentialKind;
-    let (user_id,kind,expires_at):(String,String,i64)=sqlx::query_as("SELECT user_id,kind,expires_at FROM hosted_credentials WHERE id=? AND revoked_at IS NULL AND expires_at>unixepoch()")
-        .bind(id).fetch_optional(conn).await?.ok_or(StoreError::NotFound)?;
-    let kind = match kind.as_str() {
-        "browser" => CredentialKind::Browser,
-        "cli" => CredentialKind::Cli,
-        "automation" => CredentialKind::Automation,
-        _ => return Err(StoreError::NotFound),
-    };
-    Ok(Principal {
-        user_id,
-        credential_id: id.into(),
-        kind,
-        expires_at,
-    })
+    sqlx::query_as("SELECT user_id,id AS credential_id,kind,expires_at FROM hosted_credentials WHERE id=? AND revoked_at IS NULL AND expires_at>unixepoch()")
+        .bind(id).fetch_optional(conn).await?.ok_or(StoreError::NotFound)
 }
 pub(crate) async fn ticket(
     conn: &mut SqliteConnection,
@@ -961,3 +957,6 @@ pub(crate) async fn observe_finish(
     }
     Ok(value)
 }
+
+#[cfg(test)]
+mod tests;
