@@ -6,3 +6,6 @@ handoff.md
 deploy/authenticated/.env
 deploy/authenticated/auth.json
 deploy/authenticated/secrets/
+
+site/node_modules/
+site/dist/

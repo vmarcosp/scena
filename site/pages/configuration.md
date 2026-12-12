@@ -1,0 +1,39 @@
+# Configuration
+
+Scena reads flags and environment variables. Use a local profile for desktop reviews, a remote URL for hosted client commands, and a dedicated data directory for a hosted server.
+
+## Local reviews
+
+| Variable | Effect |
+| --- | --- |
+| `SCENA_PROFILE` | Selects the private directory for local review state. |
+| `XDG_STATE_HOME` | Places the default profile at `$XDG_STATE_HOME/scena` when the value is an absolute path. |
+| `SCENA_NO_BROWSER` | Suppresses desktop launch when set, like `scena open --no-browser`. |
+| `NO_COLOR` | Turns off terminal color when set to a nonempty value. |
+
+Use the same profile for the terminal, agent, and service. See [profiles](/docs/profiles/) for its default location and contents.
+
+## Hosted service and client
+
+Pass these flags to `scena serve` or set their environment equivalents. An explicit flag takes precedence.
+
+| Flag | Environment variable | Effect |
+| --- | --- | --- |
+| `--listen` | `SCENA_LISTEN` | Binds the server to a socket address, such as `0.0.0.0:8787`. |
+| `--data-dir` | `SCENA_DATA_DIR` | Stores published artifacts and threads on a dedicated persistent volume. |
+| `--public-url` | `SCENA_PUBLIC_URL` | Sets the app URL used by the browser and CLI. |
+| `--preview-origin` | `SCENA_PREVIEW_ORIGIN` | Sets the separate origin that serves sandboxed previews. |
+
+A listen address selects hosted mode, which requires the other three values. Use separate hostnames for the app and preview in a network deployment. See [self-hosting](/docs/self-hosting/) for network and proxy setup.
+
+On the client, set `SCENA_REMOTE` to the app URL. Use `--remote URL` to override it for an individual command.
+
+## Installer
+
+| Variable | Effect |
+| --- | --- |
+| `SCENA_BIN_DIR` | Overrides the binary destination. The installer defaults to `$HOME/.local/bin`. |
+| `SCENA_SKILLS_DIR` | Overrides the skills parent directory when using `--with-skill`. The default is `$HOME/.agents/skills`. |
+| `SCENA_REF` | Selects a release tag. The default, `latest`, selects the latest stable release. |
+
+Use absolute destination paths. See [installation](/docs/install/) and [updates](/docs/update/) for how the installer handles the binary and skill.
