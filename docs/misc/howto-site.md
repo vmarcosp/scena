@@ -79,3 +79,5 @@ For the first deployment, run `npx wrangler login` and verify the account with `
 | Build environment | `NODE_VERSION=24` and `SITE_URL=https://scena-site.marcosoliveira.workers.dev` |
 
 GitHub Actions runs the site tests separately. Workers Builds publishes on push without waiting for the GitHub Actions result. After a push, check the commit SHA in the Worker’s Builds tab and confirm that the Site workflow passed on GitHub.
+
+If a push starts GitHub Actions but no Cloudflare build appears, check the changed paths first. Then open [Installed GitHub Apps](https://github.com/settings/installations) and select **Configure** next to **Cloudflare Workers & Pages**. Under **Repository access**, confirm that the app can access `vmarcosp/scena`. A successful manual build alone does not verify push delivery.
