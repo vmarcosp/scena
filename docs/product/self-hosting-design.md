@@ -16,7 +16,7 @@ The [operator and review prototypes](self-hosting-prototypes/readme.md)
 capture the user journeys. The [security RFC](../architecture/rfc/0002-hosted-security.md)
 defines the server behavior and the
 [Forge plan](../misc/howto-deliver-authenticated-self-hosting.md) defines the
-implementation order.
+implementation order within the cumulative PR.
 
 ## Install and connect an identity provider
 
