@@ -65,9 +65,9 @@ Open the local URL that Wrangler prints. Check the documentation, the 404 page, 
 
 For the first deployment, run `npx wrangler login` and verify the account with `npx wrangler whoami`. Run `npx wrangler deploy` from `site/` to publish the build. Set `SITE_URL` to the production origin for subsequent builds.
 
-### Connect GitHub
+### Automatic deployments
 
-In [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), connect the existing `scena-site` Worker to `vmarcosp/scena`. Grant the Cloudflare GitHub App access to this repository.
+[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) publishes [the Scena site](https://scena-site.marcosoliveira.workers.dev/) from `vmarcosp/scena`. Pushes to `main` update production. Other branches get a preview URL. Both use the watch paths below.
 
 | Setting | Value |
 | --- | --- |
@@ -77,6 +77,6 @@ In [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), co
 | Production deploy command | `npx wrangler deploy` |
 | Preview command | `npx wrangler preview` |
 | Build watch paths | `site/*`, `docs/*`, `CHANGELOG.md` |
-| Build environment | `NODE_VERSION=24` and the production `SITE_URL` |
+| Build environment | `NODE_VERSION=24` and `SITE_URL=https://scena-site.marcosoliveira.workers.dev` |
 
-GitHub Actions runs the site tests separately. Workers Builds publishes on push without waiting for the GitHub Actions result.
+GitHub Actions runs the site tests separately. Workers Builds publishes on push without waiting for the GitHub Actions result. After a push, check the commit SHA in the Worker’s Builds tab and confirm that the Site workflow passed on GitHub.
