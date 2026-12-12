@@ -1,6 +1,6 @@
 # Authentication
 
-Scena's access model depends on how you open the review. Local reviews use a private launcher for the author. Guest links use an invite. Hosted reviews rely on a trusted private network.
+Authors open local reviews through a private launcher. Guests use an invite. On a hosted instance, access depends on the server configuration.
 
 ## Local access
 
@@ -16,13 +16,11 @@ On Tailscale, reachability gives read access to the exposed review. The private 
 
 ## Hosted access
 
-Clients that can reach a hosted instance share permission to read, publish, comment, resolve threads, and download HTML. Restrict access to a trusted private network. See [self-hosting](/docs/self-hosting/).
+On a [trusted-network instance](/docs/self-hosting/), anyone who can reach the server can read, publish, comment, resolve threads, and download HTML. Keep the server on a private network.
 
-Scena v0.3.0 supports trusted networks. The [authenticated deployment](/docs/authenticated-hosting/) adds Google sign-in and organization SSO.
+Scena v0.3.0 supports only trusted-network hosting. For Google sign-in or organization SSO, build the CLI and server from the same source revision. Follow the [authenticated hosting guide](/docs/authenticated-hosting/).
 
 ## Google and single sign-on
-
-> **Version note.** The trusted-network server does not enforce the roles below. Keep it on a trusted private network.
 
 The authenticated deployment runs Scena behind Caddy. It uses two HTTPS origins, a dedicated SQLite volume, and an OpenID Connect provider. Google uses a provider preset. You can also configure your organization's OIDC issuer.
 

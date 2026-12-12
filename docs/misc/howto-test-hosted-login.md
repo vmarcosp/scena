@@ -75,16 +75,3 @@ credential. All three should fail.
 
 Google release qualification needs a registered client and real account.
 Capture that result separately from the generic issuer run.
-
-## Prototype baseline
-
-Chromium and Playwright MCP verified the approved prototype at 390 × 844 and
-1440 × 940. The mobile flow used the keyboard to open the sign-in button,
-checked the denied view and reload, sent a request, and signed out. The
-desktop flow signed in again, approved the request from a second tab, then
-reloaded and removed access while the original tab was still open.
-The browser removed the fixture iframe when access changed.
-
-The prototype signs in a fixture user and stores requests and grants in the
-browser. These results cover the versioned interface baseline. Use the fixture
-above to exercise actual identity and server sessions.

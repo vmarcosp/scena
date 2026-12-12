@@ -1,45 +1,27 @@
 # Scena roadmap
 
-The first release should make one review work from start to finish. An author asks their coding agent for a technical proposal, opens it, leaves a comment, and asks the agent to address it. From there, we can bring a peer into the same review and give teams a place to keep reviews online. [Product vision](vision.md)
+Scena started with the local review loop. An author opens an interactive HTML
+file, comments on an element or passage, then gives the thread reference to
+their agent. The browser updates when the agent edits the file.
 
-## 1. Review a proposal locally
+## Available workflows
 
-Ship one Rust binary that runs the CLI and serves the React review UI. Start with two editable HTML starters. Use the interactive starter for the first end-to-end example, then run the same workflow on an artifact the agent wrote without Scena anchors. [Starter and skill design](artifact-authoring.md)
+| Workflow | Status | Guide |
+| --- | --- | --- |
+| Local review | Shipped in v0.1.0. Local threads persist across restarts. | [Local review](../misc/howto-local-review.md) |
+| Share one review | Invite a guest while your local Scena process runs. Revoke the invite when the review ends. | [Sharing](https://scena-site.marcosoliveira.workers.dev/docs/sharing/) |
+| Publish on a private network | Use a team instance with SQLite and a dedicated preview origin. The review stays online when the author leaves. | [Trusted-network hosting](../misc/howto-hosted-review.md) |
+| Authenticated team hosting | Available from the source checkout. v0.3.0 supports trusted-network hosting. | [Authenticated hosting](../misc/howto-authenticated-hosting.md) |
 
-1. The Scena skill copies a starter into a repo or a temporary folder. The author’s agent edits an ordinary `index.html` with CSS and optional JavaScript.
-2. Scena opens the artifact in a sandboxed browser preview. Start by attaching comments to marked elements. Add Inspect to select ordinary rendered elements and text ranges for the local release. SQLite keeps threads across restarts.
-3. The author asks the agent to address the thread. The CLI returns the comment, the displayed revision, the anchor, and a source hint.
-4. The agent edits the file. The preview updates and leaves the comment panel and any draft in place. A target that moves can keep its thread when its identity carries across the change. An ambiguous or removed target leaves the thread visible with its original context.
+## Open work
 
-This milestone is ready when an author completes that loop on a real proposal using their usual agent, can comment on an unmarked element and a passage, and can copy the resulting HTML and use its main interaction offline. [Review interface](review-ui.md) · [Architecture](../architecture/readme.md)
+An author should be able to transfer a local review with its threads and the
+revisions they reference. The team instance takes ownership after the local
+instance verifies receipt. The author keeps the editable HTML and can publish
+new revisions to the same review.
 
-The local review workflow shipped in v0.1.0. Try it with [the example artifact](../../README.md#start-a-review).
+The [backlog](../../BACKLOG.md) tracks organization dashboards and reply
+notifications. More starters, multi-file artifacts, optional MCP tools, and
+managed hosting are later candidates.
 
-## 2. Share one review by link
-
-Give the author a revocable invite for a single review. A peer opens the link in their browser, sees the current preview, and can comment. A tunnel forwards a guest listener. The author keeps a private interface for the CLI and sharing controls. Both use the review data on the author’s machine.
-
-This milestone is ready when a peer can comment, see the agent’s next edit, and reopen their thread. The author can revoke the invite. A browser can keep checking for updates over HTTP when the tunnel cannot carry an event stream.
-
-Verify that comments refresh when the HTML stays the same. Test reconnect and conditional polling, invite redemption over HTTPS, and revocation of active sessions and streams. Guest responses must omit the author’s local paths.
-
-## 3. Publish to an instance on a private network
-
-Run the same binary on a server with SQLite, a dedicated persistent volume, and a separate preview origin. The author publishes a portable HTML file from the CLI. The instance hosts the catalog and conversation. Clients on the trusted private network share the same permissions. [Hosted review guide](../misc/howto-hosted-review.md)
-
-The release is ready when a team can open the review and comment with the author offline. The author can publish a new revision to the same link, keep the comments, and download the current HTML. A restart preserves the revision and conversation.
-
-## 4. Add team sign-in and a saved CLI connection
-
-Let the operator configure their identity provider. The CLI opens the browser for sign-in and saves a connection to that instance. The server applies the team's permissions to publishing, review, preview, and downloads. Document backup and restore alongside setup.
-
-See the [authenticated self-hosting RFC](self-hosting-design.md) and the
-[five-Forge delivery plan](../misc/howto-deliver-authenticated-self-hosting.md).
-
-## 5. Transfer a local review
-
-Publish an existing local review with its comments, replies, and the versions they reference. The local instance holds the review until it verifies the server receipt. The server then owns the conversation. The author continues editing the original file and can publish later revisions to the same link. An export can carry the published HTML and review history together.
-
-## Later candidates
-
-A richer library of starters, multi-file artifact bundles, and optional MCP tools can follow real authoring needs. Managed hosting can follow how teams choose to run Scena.
+[Product vision](vision.md)

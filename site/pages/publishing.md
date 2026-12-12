@@ -4,7 +4,9 @@ Publish portable HTML to a Scena server when reviewers need access while your ma
 
 ## Publish a new review
 
-Use the app URL from your [self-hosted instance](/docs/self-hosting/). Set it once in your shell or pass `--remote` on an individual command.
+These commands target a [trusted-network instance](/docs/self-hosting/). If your server requires sign-in, follow [Sign in and publish](/docs/authentication/#sign-in-and-publish) to choose an organization.
+
+Set the app URL in your shell or pass `--remote` on an individual command.
 
 ```sh
 export SCENA_REMOTE=https://scena.example.lan

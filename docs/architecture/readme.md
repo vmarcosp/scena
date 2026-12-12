@@ -1,6 +1,6 @@
 # Scena architecture
 
-We’re starting with a Rust application that serves a browser review UI and previews ordinary HTML. The author’s coding agent edits the artifact in a repo or a temporary folder. The same review service can run locally, share one review through a tunnel, or store published artifacts on a team server.
+Scena is a Rust application that serves a browser review UI and previews ordinary HTML. The author’s coding agent edits the artifact in a repository or a temporary folder. The same application runs locally, shares one review through a tunnel, or serves published reviews on a team instance.
 
 ```text
 Author and agent
@@ -23,7 +23,7 @@ Workspace ------------> Rust review service <----> SQLite
 | CLI | Clap and Serde | One binary can expose commands such as `scena open` and `scena threads show --json`. The skill can use stable JSON responses. |
 | HTTP server | Axum and Tokio | Serve the SPA, preview, JSON API, and revision events in one process. The CLI and browser use the same review operations. |
 | Review UI | React, TypeScript, Vite, and CSS | The SPA owns navigation, the composer, and review state. Vite builds static assets for the Rust release to serve. |
-| Persistence | SQLite and SQLx | Store threads, replies, and review metadata locally and apply schema migrations. The first single-node team instance can use the same database engine. |
+| Persistence | SQLite and SQLx | SQLite stores threads, replies, and review metadata in both local and hosted modes. SQLx applies schema migrations. |
 | Changes | Notify, a short debounce, and SSE | Watch the directory to catch file replacement on save. Tell open reviews about the new revision and let them fetch the current state. |
 | Preview response | HTML rewriting with `lol_html` | Add the browser bridge to the response while preserving the original artifact bytes on disk. |
 
@@ -61,12 +61,16 @@ The service assigns message attribution from the author capability or verified o
 | --- | --- | --- |
 | **Local** | The author starts Scena on their computer and opens the review in a browser. File saves drive preview updates. | Editable files in the workspace. Threads and review metadata in local app data. |
 | **Peer link** | The same process adds a guest listener for a specific review. A tunnel forwards that listener. A revocable invite grants view and comment access while the author’s instance runs. The owner session and CLI stay on the private interface. | The author’s machine remains responsible for the review and its comments. |
-| **Team instance** | One server serves a trusted private network. The CLI explicitly publishes an immutable artifact revision. The instance keeps serving it with the author offline. Team sign-in and roles follow. | The author keeps the editable source. The team instance owns the published revisions and shared threads. Start with SQLite and a persistent file volume. |
+| **Team instance** | One server keeps published reviews available when the author is offline. Trusted-network hosting grants access through network reachability. Authenticated hosting adds OIDC and roles. | The author keeps the editable source. The server stores published revisions and shared threads on a persistent volume. |
 
-Treat a review as having one server responsible for its state. The same preview, revision, and thread operations carry across the modes. Hosted mode serves executable HTML from a dedicated preview origin.
+One server owns the state of each review. The same preview, revision, and thread operations carry across modes. Hosted mode serves executable HTML from a dedicated preview origin.
 
-## Evidence and open work
+[Trusted-network hosting](../misc/howto-hosted-review.md) · [Authenticated hosting](../misc/howto-authenticated-hosting.md)
 
-The installed skill and CLI passed a real two-conversation Codex walkthrough. Chromium covered general element and text picking. The implementation record captures the operator review and the remaining Safari device checks. Peer invites and private-network publishing are available. Team sign-in and local review transfer are the next milestones. [Roadmap](../product/roadmap.md)
+## Verification
+
+The development guide covers local and Tailscale reviews. The hosted fixture uses two accounts to check login, migration, and access on a separate instance.
+
+[Development and QA](../misc/howto-develop-and-test.md) · [Hosted login QA](../misc/howto-test-hosted-login.md)
 
 See the [architecture decisions](adr/readme.md) and the [local review guide](../misc/howto-local-review.md).

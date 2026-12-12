@@ -1,17 +1,17 @@
 # Develop and publish the Scena site
 
-Astro generates the public site in `site/dist/`. The review interface in `web/` has a separate build. Use Node.js 24 with npm to match CI. Run the following commands from the repository root.
+The public site runs on Cloudflare at [scena-site.marcosoliveira.workers.dev](https://scena-site.marcosoliveira.workers.dev/). Astro builds the home page, examples, and docs into `site/dist/`. The Scena review app in `web/` has its own build.
 
-## Preview the site
+## Run it locally
+
+Use Node.js 24 and npm to match CI. Run these commands from the repository root.
 
 ```sh
 npm --prefix site ci
 npm --prefix site run dev
 ```
 
-Open [the home page](http://localhost:4184/) or [the documentation](http://localhost:4184/docs/). Astro reloads the page when you edit a source file. Set `PORT` to choose a different port.
-
-Stop the development server before using the same port for a production preview.
+Open [the local home page](http://localhost:4184/) or [the local docs](http://localhost:4184/docs/). Set `PORT` to use another port. Stop the dev server before running a production preview on the same port.
 
 ```sh
 npm --prefix site run dev -- stop
@@ -19,13 +19,17 @@ npm --prefix site run dev -- stop
 
 ## Edit content
 
-- Edit the home page in `site/src/pages/index.astro` and its components in `site/src/components/`. The demo, gallery, and downloads share the markup in `site/src/samples/` and copy in `site/content.ts`. Test all three formats after changing it.
-- Edit site guides under `site/pages/`. Keep one top-level title and use unique section headings. Register new pages in the ordered groups in `site/guides.ts`.
-- The build imports selected repository guides and the changelog directly. The `imported` map in `site/guides.ts` identifies their sources. Update those files when product behavior changes.
-- Use Tailwind utilities with the `tw:` prefix in Astro templates. Keep the typography, responsive layouts, and motion in the page stylesheets. The site supplies its own reset.
-- Keep fonts and artwork in `site/public/assets/`. Include the font license alongside each family.
+| Content | Source |
+| --- | --- |
+| Home | `site/src/pages/index.astro` and `site/src/components/` |
+| Demo, gallery, and downloads | Shared markup in `site/src/samples/` and copy in `site/content.ts` |
+| Guides and navigation | `site/pages/` and the ordered groups in `site/guides.ts` |
+| Imported guides | Files under `docs/` and `CHANGELOG.md`, listed in the `imported` map in `site/guides.ts` |
+| Fonts and artwork | `site/public/assets/`, including font licenses |
 
-## Verify the production build
+Keep guide headings unique within each page. Test all three artifacts after changing shared markup. Use the `tw:` prefix for Tailwind utilities. Keep typography, responsive layout rules, and motion in the page stylesheets.
+
+## Verify a build
 
 ```sh
 npm --prefix site exec -- playwright install chromium
@@ -33,51 +37,46 @@ npm --prefix site test
 npm --prefix site run preview
 ```
 
-Use `CHROMIUM_PATH` to select an existing Chromium executable. The tests launch a temporary server on loopback, visit every page, and check internal links, navigation, search, theme persistence, copy controls, and interactive examples. The preview command serves the last build on loopback. To share it on a tailnet, set `HOST` to the machine's Tailscale IP when you run `npm --prefix site run preview`. Anyone who can reach that address and port can read the site.
+The test suite builds the site, checks links and browser flows, then runs `wrangler deploy --dry-run`. Set `CHROMIUM_PATH` to use an existing Chromium executable. The preview serves the built files on loopback. Set `HOST` to the machine's Tailscale IP to share them with devices that can reach that address and port.
 
-## Publish static files
+For a local check of Cloudflare routing, run `npx wrangler dev --local` from `site/` and open the URL Wrangler prints. Check the home page, a direct docs link, search, the 404 page, and a download. Cloudflare may redirect `artifact.html` to an extensionless URL. The browser should still save an HTML file that opens offline.
 
-Set `SITE_URL` to the final HTTPS origin to generate canonical links, the social image URL, and the sitemap. Replace the example hostname before building.
+## Automatic deployments
 
-```sh
-SITE_URL=https://scena.example.org npm --prefix site run build
-```
+[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) watches `vmarcosp/scena`. A matching push to `main` publishes production. A matching push to another branch publishes a branch preview. GitHub Actions runs the Site tests separately.
 
-Publish the contents of `site/dist/` at the root of a static host. Serve directory indexes and return `404.html` with status 404 for unknown paths. Enable compression for HTML, CSS, JS, JSON, Markdown, and SVG. The JS and CSS filenames include content hashes. Revalidate HTML and files with stable names on each deployment.
-
-Check a direct link to `/docs/quickstart/`, open search, then download an example and open it without a network connection. No application server or external font service is required.
-
-## Deploy to Cloudflare Workers
-
-The Worker serves static files from `site/dist/`. Keep the repository checkout intact because Astro also reads `docs/` and `CHANGELOG.md`.
-
-Start at the repository root. The test suite ends with a Wrangler dry run that checks the deployment configuration without uploading files.
-
-```sh
-cd site
-npm ci
-npm test
-npx wrangler dev --local
-```
-
-Open the local URL that Wrangler prints. Check the documentation, the 404 page, and all three downloads. Cloudflare redirects each `artifact.html` request to a URL without the extension. The browser should still save an HTML file.
-
-For the first deployment, run `npx wrangler login` and verify the account with `npx wrangler whoami`. Run `npx wrangler deploy` from `site/` to publish the build. Set `SITE_URL` to the production origin for subsequent builds.
-
-### Automatic deployments
-
-[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) publishes [the Scena site](https://scena-site.marcosoliveira.workers.dev/) from `vmarcosp/scena`. Pushes to `main` update production. Other branches get a preview URL. Both use the watch paths below.
+The worker configuration lives in [`site/wrangler.jsonc`](../../site/wrangler.jsonc). Keep its `previews` block for branch previews. Set the repository connection and build settings in the worker's **Settings → Build** panel.
 
 | Setting | Value |
 | --- | --- |
+| Worker name | `scena-site` |
 | Production branch | `main` |
 | Root directory | `site` |
 | Build command | `npm run build` |
 | Production deploy command | `npx wrangler deploy` |
 | Preview command | `npx wrangler preview` |
-| Build watch paths | `site/*`, `docs/*`, `CHANGELOG.md` |
-| Build environment | `NODE_VERSION=24` and `SITE_URL=https://scena-site.marcosoliveira.workers.dev` |
+| Watch paths for both | `site/*`, `docs/*`, `CHANGELOG.md` |
+| Build environment | `NODE_VERSION=24`, `SITE_URL=https://scena-site.marcosoliveira.workers.dev` |
 
-GitHub Actions runs the site tests separately. Workers Builds publishes on push without waiting for the GitHub Actions result. After a push, check the commit SHA in the Worker’s Builds tab and confirm that the Site workflow passed on GitHub.
+Keep the full repository checkout available to the build so Astro can read the imported guides and changelog. Configure the deploy token in Cloudflare. Never commit its value.
 
-If a push starts GitHub Actions but no Cloudflare build appears, check the changed paths first. Then open [Installed GitHub Apps](https://github.com/settings/installations) and select **Configure** next to **Cloudflare Workers & Pages**. Under **Repository access**, confirm that the app can access `vmarcosp/scena`. A successful manual build alone does not verify push delivery.
+After a push, check the commit SHA and result in **Builds**. Open the production URL or the branch URL from **Previews**. Check the Site workflow on GitHub separately. Workers Builds can publish before those tests finish.
+
+If GitHub Actions starts and Workers Builds has no entry, first check the changed paths. Then open [Installed GitHub Apps](https://github.com/settings/installations) and select **Configure** next to **Cloudflare Workers & Pages**. Under **Repository access**, confirm the app can access `vmarcosp/scena`. Verify the fix with a matching push and look for that SHA in **Builds**.
+
+## Publish or roll back manually
+
+An operator can deploy the current checkout using the following commands from the repository root. Confirm that the account owns `scena-site` before deploying.
+
+```sh
+cd site
+npm ci
+npx wrangler login
+npx wrangler whoami
+SITE_URL=https://scena-site.marcosoliveira.workers.dev npm run build
+npx wrangler deploy
+```
+
+To roll back production, open **Workers & Pages → scena-site → Deployments** and select **Rollback** on the last known good version. Check the live site and fix or revert the faulty commit on `main` before the next automatic deployment. [Cloudflare rollback guide](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+
+To publish on a different static host, set `SITE_URL` to its HTTPS origin before building. Serve `site/dist/` at the root with directory indexes and use `404.html` for missing routes.

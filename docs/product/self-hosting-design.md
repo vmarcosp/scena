@@ -1,6 +1,6 @@
 # RFC 0001 — Authenticated self-hosting
 
-**Status** Approved direction, pending implementation.
+**Status** Historical design. Authenticated hosting landed in [PR #25](https://github.com/vmarcosp/scena/pull/25). See the [authenticated hosting guide](../misc/howto-authenticated-hosting.md) for setup and commands.
 
 A team runs Scena on its server. An author publishes from the CLI, invites an
 external reviewer, and keeps the review online when their computer is off. After
@@ -12,11 +12,7 @@ permissions. A private installation can use the same policy as an
 Internet-facing installation. Private network routing adds another boundary.
 [Current hosted mode](../misc/howto-hosted-review.md)
 
-The [operator and review prototypes](self-hosting-prototypes/readme.md)
-capture the user journeys. The [security RFC](../architecture/rfc/0002-hosted-security.md)
-defines the server behavior and the
-[Forge plan](../misc/howto-deliver-authenticated-self-hosting.md) defines the
-implementation order within the cumulative PR.
+The [security RFC](../architecture/rfc/0002-hosted-security.md) records the server requirements. The [hosted login QA guide](../misc/howto-test-hosted-login.md) covers the implemented flows.
 
 ## Install and connect an identity provider
 

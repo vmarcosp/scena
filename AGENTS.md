@@ -16,6 +16,7 @@ installation, and first use. Put operational how-to guides in `docs/misc/howto-*
 | Change installation, updates, destinations, or skill distribution | [Installation guide](docs/misc/howto-install.md) and `install.sh` |
 | Open a review, use thread references, or manage a profile | [Local review guide](docs/misc/howto-local-review.md) |
 | Build, package, or run CLI and browser tests | [Development and QA guide](docs/misc/howto-develop-and-test.md) |
+| Edit, test, or deploy the public site | [Site guide](docs/misc/howto-site.md) |
 | Run browser QA as an agent | [Scena QA skill](.agents/skills/scena-qa/SKILL.md) |
 
 When changing installation behavior, update the README examples and installation guide together.

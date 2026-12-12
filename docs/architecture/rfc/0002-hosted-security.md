@@ -1,7 +1,6 @@
 # RFC 0002 — Hosted security and rollout
 
-**Status** Proposed implementation contract for the approved
-[self-hosting design](../../product/self-hosting-design.md).
+**Status** Historical implementation contract for the [self-hosting design](../../product/self-hosting-design.md). See [ADRs 0010 through 0012](../adr/readme.md) for the accepted identity, access, and publication decisions.
 
 ## Context
 

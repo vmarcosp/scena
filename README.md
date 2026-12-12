@@ -12,7 +12,8 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#start-a-review">Try the example</a> ·
-  <a href="docs/readme.md">Documentation</a> ·
+  <a href="https://scena-site.marcosoliveira.workers.dev/">Website</a> ·
+  <a href="https://scena-site.marcosoliveira.workers.dev/docs/">Documentation</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -71,4 +72,5 @@ review server for the current profile. Reopen your reviews after the restart.
 
 [Local reviews](docs/misc/howto-local-review.md) ·
 [Hosted reviews](docs/misc/howto-hosted-review.md) ·
+[Repository documentation](docs/readme.md) ·
 [MIT license](LICENSE)
