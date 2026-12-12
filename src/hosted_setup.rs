@@ -13,6 +13,7 @@ use std::{
 use url::Url;
 
 mod deployment;
+mod recipes;
 
 const CA_FILE: &str = "secrets/issuer-ca.pem";
 
@@ -25,6 +26,8 @@ const GOOGLE_ISSUER: &str = "https://accounts.google.com";
 
 #[derive(Args)]
 pub struct Setup {
+    #[command(flatten)]
+    recipe: recipes::Options,
     /// App DNS hostname.
     #[arg(long, value_name = "HOSTNAME")]
     app: Option<String>,
@@ -68,6 +71,7 @@ pub struct Setup {
 
 #[derive(Serialize)]
 struct Plan {
+    target: &'static str,
     output: PathBuf,
     app_url: String,
     preview_origin: String,
@@ -85,6 +89,7 @@ struct Plan {
 }
 
 struct Bundle {
+    recipe: recipes::Recipe,
     plan: Plan,
     env: String,
     auth: Value,
@@ -158,6 +163,12 @@ impl Bundle {
                 || args.issuer.is_none()
                 || args.client_id.is_none()
                 || args.output.is_none());
+        let recipe = args.recipe.resolve(guided, interactive)?;
+        let compose = matches!(recipe, recipes::Recipe::Compose);
+        ensure!(
+            compose || (!args.deploy && !args.external_proxy && args.bind_ip.is_none()),
+            "--deploy, --external-proxy and --bind-ip require the Compose target"
+        );
         let app = hostname(
             &input(args.app, "app", "App DNS hostname", interactive)?,
             "app",
@@ -198,10 +209,10 @@ impl Bundle {
         };
         check_destination(&output)?;
 
-        if guided && !args.external_proxy && args.bind_ip.is_none() {
+        if guided && compose && !args.external_proxy && args.bind_ip.is_none() {
             args.external_proxy = choose("Proxy (1. Caddy, 2. Existing proxy) [1]")?;
         }
-        if guided && !args.deploy {
+        if guided && compose && !args.deploy {
             args.deploy = choose("Action (1. Generate files, 2. Deploy with Docker Compose) [1]")?;
         }
         if interactive && args.deploy && !args.dry_run && args.secret_file.is_none() {
@@ -316,23 +327,27 @@ impl Bundle {
             "For a new organization, run scena hosted first-review --create-organization Product."
                 .to_owned(),
         ]);
+        let mut plan = Plan {
+            target: "compose",
+            output,
+            app_url,
+            preview_origin: format!("https://{preview}"),
+            callback_url,
+            proxy,
+            image,
+            bind_ip,
+            project_name,
+            files,
+            secret_file,
+            next_steps,
+            dry_run: args.dry_run,
+            deploy: args.deploy,
+            status: "planned",
+        };
+        recipe.configure(&mut plan, &mut auth);
         Ok(Self {
-            plan: Plan {
-                output,
-                app_url,
-                preview_origin: format!("https://{preview}"),
-                callback_url,
-                proxy,
-                image,
-                bind_ip,
-                project_name,
-                files,
-                secret_file,
-                next_steps,
-                dry_run: args.dry_run,
-                deploy: args.deploy,
-                status: "planned",
-            },
+            plan,
+            recipe,
             env,
             auth,
             secret_source: args.secret_file,
@@ -348,15 +363,7 @@ impl Bundle {
             .tempdir_in(output_parent(destination))
             .context("staging deployment bundle")?;
         let root = staging.path();
-        write_file(&root.join("compose.yaml"), COMPOSE.as_bytes())?;
-        write_file(&root.join("Caddyfile"), CADDYFILE.as_bytes())?;
-        if self.plan.proxy == "external" {
-            write_file(
-                &root.join("compose.external.yaml"),
-                EXTERNAL_COMPOSE.as_bytes(),
-            )?;
-        }
-        write_file(&root.join(".env"), self.env.as_bytes())?;
+        self.recipe.write(root, &self.plan, &self.env)?;
         write_file(&root.join(".gitignore"), GITIGNORE.as_bytes())?;
         write_file(
             &root.join("auth.json"),
@@ -508,6 +515,7 @@ mod tests {
 
     fn setup(output: &Path) -> Setup {
         Setup {
+            recipe: recipes::Options::default(),
             app: Some("Reviews.example.org".to_owned()),
             preview: Some("preview.example.org".to_owned()),
             issuer: Some("https://login.example.org/realms/reviews".to_owned()),
