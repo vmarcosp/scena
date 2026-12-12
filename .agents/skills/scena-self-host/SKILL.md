@@ -39,12 +39,19 @@ trusted server into a public endpoint. Migration is a separate operation.
 3. Follow the generated permission steps. The image runs as 568:568. Point
    both names at the proxy. Preserve Host and stream events without buffering.
    Caddy binds to loopback until the operator chooses a reachable interface.
-4. For manual Compose deployment, run from the generated directory `docker compose config --quiet`, `docker compose pull`
-   and `docker compose up -d`. Check `docker compose ps`. Keep port 8787 private.
+4. For manual Compose deployment, run `docker compose config --quiet` and
+   `docker compose up -d --pull missing --wait` in the generated directory.
+   Check `docker compose ps`. Keep port 8787 private.
 
 ## Verify the first review
 
-Run `docker compose exec -T scena scena hosted doctor --data-dir /data --json`.
+Run server checks as the service user. For Compose, use
+`docker compose exec -T scena scena hosted doctor --data-dir /data --json`.
+For Portainer, run `scena hosted doctor --data-dir /data --json` in the
+container console. For Fly.io, run it over SSH with `--data-dir /mnt/scena/data`.
+Use the same console and data directory for bootstrap, backup and restore.
+The Compose examples below apply only to Compose projects.
+
 From the client network run `scena hosted doctor --public-url "https://$APP_HOST" --preview-origin "https://$PREVIEW_HOST" --json`.
 Report failed checks with their suggested fixes. Check DNS, TLS, and Host
 routing when the container is healthy but the remote checks fail.
@@ -60,8 +67,10 @@ Set `SCENA_REMOTE` to the app URL. Use `scena auth login` and
 one, use `scena org list` and `scena hosted first-review --organization "$ORG_ID"`.
 Open the printed URL. Repeat the remote doctor command with `--review "$REVIEW_ID"`
 to test event streaming. This sends the CLI credential to the app origin.
-Add `--auth-config "$AUTH_JSON"` to check issuer discovery from a client
-that can read the config and its CA. Have another account comment and
+For issuer discovery, repeat the remote check without `--review` inside the
+server container. Add `--auth-config /config/auth.json` for Compose and
+Portainer or `--auth-config /mnt/scena/config/auth.json` on Fly.io. The
+probe needs the configured secret and CA. Keep them on the server. Have another account comment and
 verify delivery without a reload. Revoke the grant and verify the open tab.
 
 ## Maintain and recover

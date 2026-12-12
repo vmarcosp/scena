@@ -118,8 +118,9 @@ warning. Use `scena hosted doctor --backup FILE` to check an exported snapshot.
 
 Remote checks cover TLS, readiness, host roles, version compatibility,
 anonymous login options and rejection of app requests on the preview host.
-Add `--auth-config PATH` on a machine that can read the provider files
-to verify OIDC discovery and print the expected callbacks. This cannot
+Repeat the remote check in the serving container with `--auth-config PATH`
+to verify OIDC discovery and print the expected callbacks. Use the same
+config, secret and CA as the running service. This cannot
 verify the OAuth client's registered redirects or replace a real login.
 
 Add `--review ID` after login to test event delivery with the saved CLI

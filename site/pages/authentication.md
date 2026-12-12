@@ -18,8 +18,6 @@ On Tailscale, reachability gives read access to the exposed review. The private 
 
 On a [trusted-network instance](/docs/self-hosting/), anyone who can reach the server can read, publish, comment, resolve threads, and download HTML. Keep the server on a private network.
 
-For Google sign-in or organization SSO, use the same Scena version for the CLI and server. Follow the [authenticated hosting guide](/docs/authenticated-hosting/).
-
 ## Google and single sign-on
 
 For Google or another OpenID Connect provider, follow the [authenticated hosting guide](/docs/authenticated-hosting/). Use matching CLI and server versions.
@@ -37,7 +35,9 @@ scena auth status
 scena org list
 ```
 
-Set `ORG_ID` to the target organization's ID, then publish as an editor.
+For a new team, an administrator can run `scena hosted first-review --create-organization Product` to create the organization and publish a sample.
+
+For an existing team, set `ORG_ID` to the target organization's ID, then publish as an editor.
 
 ```sh
 scena publish ./proposal.html --organization "$ORG_ID"
