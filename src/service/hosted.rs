@@ -343,7 +343,7 @@ async fn list_reviews(State(app): State<HostedApp>) -> Response {
     }
 }
 
-fn sanitize_filename(title: &str) -> String {
+pub(super) fn sanitize_filename(title: &str) -> String {
     let mut out = String::new();
     for ch in title.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {

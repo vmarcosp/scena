@@ -1,3 +1,4 @@
+pub(crate) mod hosted_access;
 pub mod invites;
 
 use crate::portable::Document;

@@ -1,0 +1,639 @@
+use super::{
+    AgentComment, AgentReply, BRIDGE, LifecycleInput, LifecycleResult, Observation,
+    hosted_auth::HostedAuth,
+};
+use crate::{
+    portable,
+    store::{
+        self, Attachment, Attempt, ReplyAttempt, Store, StoreError,
+        hosted_access::{self as db, AccessResult, Action, ArtifactRole, Capabilities, Tx},
+        hosted_auth::Principal,
+    },
+};
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State},
+    http::{HeaderMap, StatusCode, header, request::Parts},
+    response::{
+        Html, IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
+    routing::{get, post},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{convert::Infallible, path::PathBuf, sync::Arc, time::Duration};
+use uuid::Uuid;
+
+type App = Arc<HostedAuth>;
+struct Signed(Principal);
+impl FromRequestParts<App> for Signed {
+    type Rejection = StoreError;
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> AccessResult<Self> {
+        let p = app
+            .authenticate(&parts.headers)
+            .await?
+            .ok_or(StoreError::Unauthorized)?;
+        Ok(Self(p))
+    }
+}
+async fn guarded(
+    app: &App,
+    p: &Principal,
+    id: &str,
+    action: Action,
+) -> AccessResult<(Tx, Capabilities)> {
+    let mut tx = app.store.access_tx().await?;
+    let caps = db::authorize(&mut tx, p, id, action).await?;
+    Ok((tx, caps))
+}
+async fn human(app: &App, p: &Principal) -> AccessResult<Tx> {
+    let mut tx = app.store.access_tx().await?;
+    db::human(&mut tx, p).await?;
+    Ok(tx)
+}
+async fn done(tx: Tx) -> AccessResult<StatusCode> {
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) fn router(app: App) -> Router {
+    let review = Router::new()
+        .route("/api/reviews", get(list))
+        .route("/api/reviews/{id}", get(snapshot))
+        .route("/api/reviews/{id}/export", get(export))
+        .route("/api/reviews/{id}/events", get(events))
+        .route("/api/reviews/{id}/preview-ticket", post(ticket))
+        .route("/preview/{artifact}/{revision}", get(preview))
+        .route("/api/reviews/{id}/threads", post(create_thread))
+        .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
+        .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
+        .route(
+            "/api/reviews/{id}/threads/{thread}/{action}",
+            post(lifecycle),
+        )
+        .route("/api/reviews/{id}/agent/threads", post(agent_comment))
+        .route(
+            "/api/threads/{id}/{thread}/agent/replies",
+            post(agent_reply),
+        )
+        .route("/api/threads/{id}/{thread}", get(lookup).post(lookup))
+        .route("/api/reviews/{id}/observations/{request}", post(observed))
+        .route("/api/reviews/{id}/access", get(management))
+        .route("/api/reviews/{id}/access/people", get(directory))
+        .route(
+            "/api/reviews/{id}/access/request",
+            get(request_status).post(request_access),
+        )
+        .route("/api/reviews/{id}/access/grants", post(grants))
+        .route(
+            "/api/reviews/{id}/access/grants/{person}",
+            post(update_grant),
+        )
+        .route(
+            "/api/reviews/{id}/access/requests/{request}",
+            post(decision),
+        )
+        .route("/api/reviews/{id}/access/invitations", post(invite))
+        .route(
+            "/api/reviews/{id}/access/invitations/{invitation}",
+            post(revoke_invite),
+        )
+        .route("/api/reviews/{id}/access/redeem", post(redeem))
+        .route("/api/reviews/{id}/access/audience", post(audience))
+        .route("/api/reviews/{id}/automation", post(issue_automation))
+        .route(
+            "/api/reviews/{id}/automation/{credential}/revoke",
+            post(revoke_automation),
+        )
+        .route("/api/organizations", get(organizations).post(create_org))
+        .route("/api/organizations/{org}/members", get(roster))
+        .route(
+            "/api/organizations/{org}/members/{person}",
+            post(change_member),
+        )
+        .route("/api/organizations/{org}/recover/{review}", post(recover))
+        .layer(DefaultBodyLimit::max(128 * 1024));
+    let upload = Router::new()
+        .route("/api/publish", post(publish))
+        .layer(DefaultBodyLimit::max(6 * 1024 * 1024));
+    review.merge(upload).with_state(app)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Publish {
+    html: String,
+    title: Option<String>,
+    review: Option<Uuid>,
+    organization_id: Option<String>,
+}
+async fn publish(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Json(input): Json<Publish>,
+) -> AccessResult<Json<Value>> {
+    let doc = portable::validate_html(input.html.into_bytes(), PathBuf::from("published.html"))
+        .map_err(|_| StoreError::Invalid)?;
+    let mut tx = app.store.access_tx().await?;
+    let id = input.review.map(|u| u.to_string());
+    let (review, revision, version, title, _) = db::publish(
+        &mut tx,
+        &p,
+        doc,
+        id.as_deref(),
+        input.title.as_deref(),
+        input.organization_id.as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(
+        json!({"schema_version":1,"review_id":review,"revision":revision,"version":version,"title":title,"review_url":format!("{}/reviews/{review}",app.app_origin)}),
+    ))
+}
+async fn list(
+    State(app): State<App>,
+    Signed(p): Signed,
+) -> AccessResult<Json<Vec<store::ReviewSummary>>> {
+    let mut tx = app.store.access_tx().await?;
+    Ok(Json(db::list(&mut tx, &p).await?))
+}
+async fn snapshot(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+) -> AccessResult<Json<Value>> {
+    let (mut tx, c) = guarded(&app, &p, &id, Action::View).await?;
+    let result = db::snapshot(&mut tx, &p, &id, &c, &app.preview_origin).await?;
+    tx.commit().await?;
+    Ok(Json(result))
+}
+#[derive(Deserialize)]
+struct Revision {
+    revision: String,
+}
+async fn ticket(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<Revision>,
+) -> AccessResult<Json<Value>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
+    let url = db::ticket(&mut tx, &p, &id, &input.revision, &app.preview_origin).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"url":url})))
+}
+#[derive(Deserialize)]
+struct Ticket {
+    ticket: String,
+}
+async fn preview(
+    State(app): State<App>,
+    Path((artifact, rev)): Path<(String, String)>,
+    Query(input): Query<Ticket>,
+    headers: HeaderMap,
+) -> AccessResult<Response> {
+    if headers.get("sec-fetch-dest").is_some_and(|d| d != "iframe") {
+        return Err(StoreError::Forbidden);
+    }
+    let mut tx = app.store.access_tx().await?;
+    let (mut html, offset) = db::consume_ticket(&mut tx, &artifact, &rev, &input.ticket).await?;
+    tx.commit().await?;
+    if portable::has_declarative_shadow(&html) {
+        html.insert_str(
+            offset as usize,
+            &BRIDGE.replacen("<script>", "<script data-opaque-composition>", 1),
+        );
+    } else {
+        html.insert_str(offset as usize, BRIDGE);
+    }
+    Ok(Html(html).into_response())
+}
+#[derive(Deserialize)]
+struct Export {
+    revision: Option<String>,
+}
+async fn export(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Query(input): Query<Export>,
+) -> AccessResult<Response> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
+    let (title, html) = db::export(&mut tx, &id, input.revision.as_deref()).await?;
+    let filename = super::hosted::sanitize_filename(&title);
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8".into()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}.html\""),
+            ),
+        ],
+        html,
+    )
+        .into_response())
+}
+async fn create_thread(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<Attempt>,
+) -> AccessResult<Json<store::Thread>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Comment).await?;
+    let t = db::create_thread(&mut tx, &p, &id, input).await?;
+    tx.commit().await?;
+    Ok(Json(t))
+}
+async fn agent_comment(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<AgentComment>,
+) -> AccessResult<Json<store::Thread>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Comment).await?;
+    let t = db::agent_comment(&mut tx, &p, &id, &input.attempt, input.anchor, &input.body).await?;
+    tx.commit().await?;
+    Ok(Json(t))
+}
+async fn attach(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, thread)): Path<(String, String)>,
+    Json(input): Json<Attachment>,
+) -> AccessResult<Json<store::Thread>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Edit).await?;
+    let t = Store::attach_in(&mut tx, &id, &thread, input).await?;
+    tx.commit().await?;
+    Ok(Json(t))
+}
+async fn reply(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, thread)): Path<(String, String)>,
+    Json(input): Json<ReplyAttempt>,
+) -> AccessResult<Json<store::Reply>> {
+    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body).await
+}
+async fn agent_reply(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, thread)): Path<(String, String)>,
+    Json(input): Json<AgentReply>,
+) -> AccessResult<Json<store::Reply>> {
+    if input.acknowledge {
+        return Err(StoreError::Invalid);
+    }
+    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body).await
+}
+async fn save_reply(
+    app: &App,
+    p: &Principal,
+    id: &str,
+    thread: &str,
+    attempt: &str,
+    body: &str,
+) -> AccessResult<Json<store::Reply>> {
+    let (mut tx, _) = guarded(app, p, id, Action::Comment).await?;
+    let actor = db::actor(&mut tx, p).await?;
+    let (r, _) = Store::reply_in(&mut tx, id, thread, attempt, body, actor, false).await?;
+    tx.commit().await?;
+    Ok(Json(r))
+}
+async fn lifecycle(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, thread, action)): Path<(String, String, String)>,
+    body: Bytes,
+) -> AccessResult<Json<LifecycleResult>> {
+    let state = match action.as_str() {
+        "resolve" => "resolved",
+        "reopen" => "open",
+        _ => return Err(StoreError::NotFound),
+    };
+    let input: LifecycleInput = if body.is_empty() {
+        LifecycleInput::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|_| StoreError::Invalid)?
+    };
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Edit).await?;
+    let actor = db::actor(&mut tx, &p).await?;
+    let (thread, changed) =
+        Store::lifecycle_in(&mut tx, &id, &thread, state, actor, input.if_status_version).await?;
+    tx.commit().await?;
+    Ok(Json(LifecycleResult { thread, changed }))
+}
+
+async fn lookup(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, thread)): Path<(String, String)>,
+) -> AccessResult<Json<Value>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
+    let (request, _) = db::observe_start(&mut tx, &p, &id, &thread).await?;
+    tx.commit().await?;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
+    let v = db::observe_finish(&mut tx, &p, &id, &thread, &request).await?;
+    tx.commit().await?;
+    Ok(Json(v))
+}
+
+async fn observed(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, request)): Path<(String, String)>,
+    Json(input): Json<Observation>,
+) -> AccessResult<StatusCode> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
+    let status = serde_json::to_value(input.status)?;
+    db::observe_submit(
+        &mut tx,
+        &p,
+        &id,
+        &request,
+        &input.revision,
+        status.as_str().ok_or(StoreError::Invalid)?,
+    )
+    .await?;
+    done(tx).await
+}
+
+struct Subscription {
+    app: App,
+    p: Principal,
+    id: String,
+    version: i64,
+    caps: Capabilities,
+    ended: bool,
+}
+async fn events(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+) -> AccessResult<Response> {
+    let (tx, caps) = guarded(&app, &p, &id, Action::View).await?;
+    tx.commit().await?;
+    let state = Subscription {
+        app,
+        p,
+        id,
+        version: -1,
+        caps,
+        ended: false,
+    };
+    let stream = futures_util::stream::unfold(state, |mut s| async move {
+        if s.ended {
+            return None;
+        }
+        loop {
+            if s.version >= 0 {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            let check = stream_event(&mut s).await;
+            match check {
+                Ok(Some(event)) => return Some((Ok::<_, Infallible>(event), s)),
+                Ok(None) => continue,
+                Err(_) => {
+                    s.ended = true;
+                    return Some((Ok(Event::default().event("revoked").data("refresh")), s));
+                }
+            }
+        }
+    });
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response())
+}
+async fn stream_event(s: &mut Subscription) -> AccessResult<Option<Event>> {
+    let (mut tx, c) = guarded(&s.app, &s.p, &s.id, Action::View).await?;
+    let version: i64 = sqlx::query_scalar("SELECT version FROM registrations WHERE review=?")
+        .bind(&s.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let event = if c != s.caps {
+        s.caps = c;
+        Some(Event::default().event("access").data("refresh"))
+    } else if version != s.version {
+        s.version = version;
+        Some(Event::default().data("refresh"))
+    } else if let Some(q) = db::next_observation(&mut tx, &s.p, &s.id).await? {
+        Some(Event::default().event("observe").data(q.to_string()))
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok(event)
+}
+
+async fn management(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+) -> AccessResult<Json<Value>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    Ok(Json(db::management(&mut tx, &id).await?))
+}
+#[derive(Deserialize)]
+struct Search {
+    #[serde(default)]
+    q: String,
+}
+async fn directory(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Query(input): Query<Search>,
+) -> AccessResult<Json<Value>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    Ok(Json(db::directory(&mut tx, &id, &input.q).await?))
+}
+async fn audience(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<db::Audience>,
+) -> AccessResult<StatusCode> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    db::set_audience(&mut tx, &p, &id, input).await?;
+    done(tx).await
+}
+async fn grants(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<db::GrantInput>,
+) -> AccessResult<StatusCode> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    db::add_people(&mut tx, &p, &id, input).await?;
+    done(tx).await
+}
+async fn update_grant(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, person)): Path<(String, String)>,
+    Json(input): Json<db::GrantUpdate>,
+) -> AccessResult<StatusCode> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    db::update_grant(&mut tx, &p, &id, &person, input).await?;
+    done(tx).await
+}
+async fn decision(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, request)): Path<(String, String)>,
+    Json(input): Json<db::Decision>,
+) -> AccessResult<StatusCode> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    db::decide(&mut tx, &p, &id, &request, input).await?;
+    done(tx).await
+}
+async fn invite(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<db::InviteInput>,
+) -> AccessResult<Json<Value>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    let token = db::invite(&mut tx, &p, &id, input).await?;
+    tx.commit().await?;
+    Ok(Json(
+        json!({"url":format!("{}/reviews/{id}?invite={token}",app.app_origin)}),
+    ))
+}
+#[derive(Deserialize)]
+struct InviteAction {
+    action: String,
+}
+async fn revoke_invite(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, invite)): Path<(String, String)>,
+    Json(input): Json<InviteAction>,
+) -> AccessResult<StatusCode> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
+    if input.action != "revoke" {
+        return Err(StoreError::Invalid);
+    }
+    db::revoke_invite(&mut tx, &p, &id, &invite).await?;
+    done(tx).await
+}
+#[derive(Deserialize)]
+struct Token {
+    token: String,
+}
+async fn redeem(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<Token>,
+) -> AccessResult<Json<Value>> {
+    let mut tx = human(&app, &p).await?;
+    let value = db::redeem(&mut tx, &p, &id, &input.token).await?;
+    tx.commit().await?;
+    Ok(Json(value))
+}
+async fn request_status(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+) -> AccessResult<Json<Value>> {
+    let mut tx = human(&app, &p).await?;
+    Ok(Json(db::request_status(&mut tx, &p, &id).await?))
+}
+#[derive(Deserialize)]
+struct RequestMessage {
+    #[serde(default)]
+    message: String,
+}
+async fn request_access(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<RequestMessage>,
+) -> AccessResult<Json<Value>> {
+    let mut tx = human(&app, &p).await?;
+    let value = db::request_access(&mut tx, &p, &id, &input.message).await?;
+    tx.commit().await?;
+    Ok(Json(value))
+}
+#[derive(Deserialize)]
+struct Automation {
+    role: ArtifactRole,
+    expires_in: i64,
+}
+async fn issue_automation(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+    Json(input): Json<Automation>,
+) -> AccessResult<Json<Value>> {
+    let mut tx = human(&app, &p).await?;
+    let value = db::issue_automation(&mut tx, &p, &id, input.role, input.expires_in).await?;
+    tx.commit().await?;
+    Ok(Json(value))
+}
+async fn revoke_automation(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, credential)): Path<(String, String)>,
+) -> AccessResult<StatusCode> {
+    let mut tx = human(&app, &p).await?;
+    db::revoke_automation(&mut tx, &p, &id, &credential).await?;
+    done(tx).await
+}
+async fn organizations(State(app): State<App>, Signed(p): Signed) -> AccessResult<Json<Value>> {
+    let mut tx = human(&app, &p).await?;
+    Ok(Json(db::organizations(&mut tx, &p).await?))
+}
+#[derive(Deserialize)]
+struct Organization {
+    name: String,
+    owner_id: String,
+}
+async fn create_org(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Json(input): Json<Organization>,
+) -> AccessResult<Json<Value>> {
+    let mut tx = human(&app, &p).await?;
+    let value = db::create_org(&mut tx, &p, &input.name, &input.owner_id).await?;
+    tx.commit().await?;
+    Ok(Json(value))
+}
+async fn roster(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(org): Path<String>,
+) -> AccessResult<Json<Value>> {
+    let mut tx = human(&app, &p).await?;
+    Ok(Json(db::roster(&mut tx, &p, &org).await?))
+}
+#[derive(Deserialize)]
+struct Membership {
+    role: Option<String>,
+}
+async fn change_member(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((org, user)): Path<(String, String)>,
+    Json(input): Json<Membership>,
+) -> AccessResult<StatusCode> {
+    let mut tx = human(&app, &p).await?;
+    db::change_member(&mut tx, &p, &org, &user, input.role.as_deref()).await?;
+    done(tx).await
+}
+#[derive(Deserialize)]
+struct Person {
+    user_id: String,
+}
+async fn recover(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((org, review)): Path<(String, String)>,
+    Json(input): Json<Person>,
+) -> AccessResult<StatusCode> {
+    let mut tx = human(&app, &p).await?;
+    db::recover(&mut tx, &p, &org, &review, &input.user_id).await?;
+    done(tx).await
+}
