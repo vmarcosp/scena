@@ -34,6 +34,22 @@ Install the optional [operator skill](howto-self-host.md) separately with
 `npx skills add vmarcosp/scena --skill scena-self-host`. The release archive
 includes it under `skills/scena-self-host`. The installer leaves it alone.
 
+## Open your first review
+
+After you load the Scena skill, ask your coding agent to open a sample review.
+If you installed only the skill, the agent can install the CLI as part of that
+request. Give it a file path to review your own HTML. Mention if someone needs
+to open the link from another device.
+
+From a terminal, run `scena start` for the built-in sample or
+`scena start ./proposal.html` for your own file. The wizard lets you choose
+where the review runs. For scripts, run `scena start --local --headless --no-browser --json`
+for the sample and read the review URL in the output. Use
+`scena start --help` for the private-link and server options.
+
+For a shared server by IP or an instance with HTTPS sign-in, see the
+[deployment guide](howto-self-host.md).
+
 ## Inspect or configure the installer
 
 ```sh

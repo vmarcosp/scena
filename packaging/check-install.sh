@@ -16,7 +16,7 @@ export SCENA_PROFILE="$work/profile"
 export SCENA_TEST_TAG="v$version"
 export SCENA_TEST_ASSET="$archive_name"
 export SCENA_TEST_RELEASE="$work/release"
-unset SCENA_REF
+unset SCENA_REF SCENA_REMOTE
 
 cleanup() {
   if [[ -x "$SCENA_BIN_DIR/scena" ]]; then
@@ -72,7 +72,9 @@ install_scena() {
   PATH="$work/mock:$PATH" NO_COLOR=1 bash ./install.sh "$@"
 }
 
-install_scena
+install_scena > "$work/binary-only-install"
+grep -Fq 'npx skills add vmarcosp/scena --skill scena' "$work/binary-only-install"
+grep -Fq 'scena start' "$work/binary-only-install"
 test "$("$SCENA_BIN_DIR/scena" --version)" = "scena $version"
 test -L "$SCENA_SKILLS_DIR/scena"
 test -f "$work/managed/keep"
@@ -99,12 +101,20 @@ cp "$work/good-checksums" "$SCENA_TEST_RELEASE/SHA256SUMS"
 rm -- "$SCENA_SKILLS_DIR/scena"
 mkdir "$SCENA_SKILLS_DIR/scena"
 touch "$SCENA_SKILLS_DIR/scena/obsolete"
-SCENA_REF="$SCENA_TEST_TAG" install_scena --with-skill
+SCENA_REF="$SCENA_TEST_TAG" install_scena --with-skill > "$work/skill-install"
+grep -Fq 'ask it to open a sample Scena review' "$work/skill-install"
 test ! -e "$SCENA_SKILLS_DIR/scena/obsolete"
 test -f "$SCENA_SKILLS_DIR/other/keep"
 test -f "$SCENA_SKILLS_DIR/scena-self-host/keep"
 skill="$SCENA_SKILLS_DIR/scena"
 diff -r .agents/skills/scena "$skill"
+test -f "$skill/references/first-review.md"
+test -f "$skill/assets/document/index.html"
+test -f "$skill/assets/interactive/index.html"
+
+"$SCENA_BIN_DIR/scena" start --local --headless --no-browser --json > "$work/start"
+grep -q '"review_id"' "$work/start"
+grep -Eq '"review_url"[[:space:]]*:[[:space:]]*"http://127\.0\.0\.1:[0-9]+/reviews/' "$work/start"
 
 cp tests/fixtures/proposal.html "$work/proposal.html"
 "$SCENA_BIN_DIR/scena" open "$work/proposal.html" --no-browser > "$work/open"

@@ -1,27 +1,49 @@
 ---
 name: scena-self-host
-description: Set up, diagnose, upgrade, or recover an authenticated Scena server with Compose, Portainer or Fly.io, Google or OIDC, and isolated HTML previews.
+description: Set up, diagnose, upgrade, or recover a private or authenticated Scena server with Compose, Portainer, or Fly.io and a separate preview origin.
 ---
 
 # Run a Scena instance
 
 Use the installed CLI as the source of truth. Run `scena --version` and
-`scena hosted setup --help`. If setup is missing, install a matching release
-with a hosting archive before continuing. For other platforms, use the
+`scena hosted setup --help`. If setup is missing, install the current CLI with the [installer](https://github.com/vmarcosp/scena#install). For other platforms, use the
 [deployment guides](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-self-host.md).
 
 ## Inspect first
 
-Confirm the target host, Docker Compose version, disk space, existing volumes,
-proxy and two distinct DNS names. Ask for the missing choices only. Check
-whether this is a new installation, maintenance or recovery. Preserve the
-existing Compose project name, configuration and data. Never turn a private
-trusted server into a public endpoint. Migration is a separate operation.
+Confirm the target host, Docker Compose version, disk space, and existing
+volumes. Check whether this is a new installation, maintenance, or recovery.
+Preserve the existing Compose project name, configuration, and data. For local
+or temporary shares, use the Scena skill’s first-review guide.
 
-## Prepare a new instance
+## Set up a server on a trusted network
 
-1. Run `scena hosted setup --app "$APP_HOST" --preview "$PREVIEW_HOST" --issuer "$ISSUER" --client-id "$CLIENT_ID" --output "$NEW_DIR" --dry-run --json`.
-   Use hostnames without schemes. Google uses `https://accounts.google.com`.
+Confirm a private IPv4 address on the Docker host. Tell the operator that
+anyone who can reach the HTTP service can read, publish, edit, and download all
+reviews. Keep both published ports inside the trusted LAN or VPN. Get the
+operator’s agreement before passing `--accept-full-access`.
+
+Run on the Docker host. Add `--dry-run` for the plan. Set `--app-port` and
+`--preview-port` if the default ports are in use.
+
+```sh
+scena hosted setup --headless --private-ip "$PRIVATE_IP" --accept-full-access \
+  --output "$NEW_DIR" --deploy --json
+```
+
+From the client network, check that the app opens. Publish the built-in sample
+with `scena start --remote "$APP_URL" --headless --json` or add the operator’s
+HTML path. Open the review and verify that the preview loads and accepts a
+comment. Return the URL and the saved deployment directory. If startup fails,
+check the Compose project in the saved directory and recover it there.
+
+## Prepare an authenticated instance
+
+Confirm the proxy and two distinct HTTPS names. A provider can assign these
+names when the operator has no domain of their own. Use `scena hosted setup`
+for the terminal wizard. Run the headless flow yourself from an agent shell.
+
+1. Preview the deployment. Use hostnames without schemes. Google uses `https://accounts.google.com`.
    Add `--external-proxy` for an existing proxy on the host. For Caddy,
    choose a local interface with `--bind-ip`. Use `--ca-file` for a private
    issuer and `--image` for a trusted local build or a release digest.
@@ -29,6 +51,12 @@ trusted server into a public endpoint. Migration is a separate operation.
    For Fly.io use `--target fly --fly-app "$FLY_APP" --region "$REGION"`.
    Follow the corresponding deployment guide after generation. These
    targets only write files.
+
+   ```sh
+   scena hosted setup --headless --app "$APP_HOST" --preview "$PREVIEW_HOST" \
+     --issuer "$ISSUER" --client-id "$CLIENT_ID" --output "$NEW_DIR" --dry-run --json
+   ```
+
 2. Show the callback from the plan. The operator registers the web client.
    If authorized to start local Compose, repeat without `--dry-run` and add
    `--deploy --secret-file "$PRIVATE_FILE"`. The operator must own that
@@ -43,7 +71,7 @@ trusted server into a public endpoint. Migration is a separate operation.
    `docker compose up -d --pull missing --wait` in the generated directory.
    Check `docker compose ps`. Keep port 8787 private.
 
-## Verify the first review
+## Verify the first authenticated review
 
 Run server checks as the service user. For Compose, use
 `docker compose exec -T scena scena hosted doctor --data-dir /data --json`.

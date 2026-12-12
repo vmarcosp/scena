@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="#start-a-review">Try the example</a> ·
+  <a href="#start-a-review">Start a review</a> ·
   <a href="https://scena.marcos.id/">Website</a> ·
   <a href="https://scena.marcos.id/docs/">Documentation</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -31,13 +31,13 @@ Scena is experimental. Commands and storage formats may change.
 ## Install
 
 Scena ships prebuilt binaries for Linux and macOS on x86-64 and ARM64.
-Install the CLI and the agent skill together:
+Install the CLI and the agent skill together.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash -s -- --with-skill
 ```
 
-For the CLI alone:
+To install the CLI on its own, run the installer without `--with-skill`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash
@@ -46,32 +46,40 @@ curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | ba
 The binary goes in `~/.local/bin`. With `--with-skill`, the skill goes in
 `~/.agents/skills/scena`. Add `~/.local/bin` to `PATH` if prompted.
 
-To install only the public Scena skill with the Skills CLI:
+If you manage skills with the Skills CLI, install `scena` there.
 
 ```sh
 npx skills add vmarcosp/scena --skill scena
 ```
 
-See the [installation guide](docs/misc/howto-install.md) for platform requirements and skill options.
+Restart your agent to load the skill.
+[Platform requirements and skill options](docs/misc/howto-install.md)
 
 ## Start a review
 
-Open an HTML file you already have, or download the example, *The River Returns*.
+Ask your coding agent “Open a sample Scena review on this computer.”
+For your own HTML, give it the file path and say who needs to open the review.
+The Scena skill gives the agent the commands to reach the first review. It can
+also [install the CLI](docs/misc/howto-install.md) if you installed only the skill.
+
+To choose where the review runs yourself, open the terminal wizard.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/vmarcosp/scena/main/docs/examples/the-river-returns.html
-scena open ./the-river-returns.html
+scena start
 ```
 
-Try the controls in the artifact. Use the bottom chevron to expand the toolbar
-if it is collapsed. Choose **Comment** and select a target. Copy the thread reference and send it to your agent
-with the change you want. Restart your agent after installing the Scena skill
-so it can look up the thread.
+The wizard uses a built-in sample. Pass a path, such as
+`scena start ./proposal.html`, to review a file. Choose this computer, a private LAN or VPN link, or a hosted
+instance. A hosted instance keeps reviews online while your computer is off.
+
+In the review, choose **Comment** and select a target. Copy the thread reference
+and send it to your agent with the change you want. Use the bottom chevron to
+expand the toolbar if it is collapsed.
 
 Run `scena update` to update the CLI. The command restarts a running local
 review server for the current profile. Reopen your reviews after the restart.
 
 [Local reviews](docs/misc/howto-local-review.md) ·
-[Hosted reviews](docs/misc/howto-hosted-review.md) ·
+[Deploy a team instance](docs/misc/howto-self-host.md) ·
 [Repository documentation](docs/readme.md) ·
 [MIT license](LICENSE)
