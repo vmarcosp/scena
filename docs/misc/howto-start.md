@@ -34,11 +34,13 @@ that matter. Keep your source files on your laptop.
 ### Home server without a domain
 
 1. Install Scena and Docker Compose on the server. Run `scena hosted setup`
-   and choose **Private network**. For Tailscale, use the server's Tailscale IPv4 address.
+   and choose **Private network**. Use the arrow keys to select the LAN or VPN interface.
+   Press **E** on the summary to edit ports or the directory. To see address suggestions
+   from an agent shell, run `scena hosted interfaces --json`.
 2. Check who can connect before accepting. **Everyone who can reach this
    service has full access to every review.** Keep both HTTP ports private.
 3. Deploy and keep the generated directory. On your laptop, connect to the
-   same network and [check both ports](howto-hosted-review.md#check-from-a-reviewers-network).
+   same network and [check both ports](howto-hosted-review.md#check-from-the-reader-network).
 4. Run `scena start` on your laptop, choose **Existing server** and enter
    the app URL. The default app port is 8787. Your browser uses 8788 for previews.
 5. Open the printed review URL and post a comment. Close the SSH session

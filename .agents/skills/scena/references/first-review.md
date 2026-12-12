@@ -44,17 +44,24 @@ only on this machine. Never guess which network is trusted.
 
 Run `scena start --local --headless --no-browser --json` for the sample. Add the
 HTML path for an existing file. Use `launcher_url` to open the author view in
-the user's browser on this machine. Keep that URL private. An older CLI can run
-`scena open ./proposal.html --json`.
+the user's browser on this machine. Keep that URL private. If the CLI lacks `start`, use `scena open` with the user's file. For a sample,
+set `SKILL_DIR` to the directory containing this skill's SKILL.md and copy
+the bundled starter first. Keep the copy while the review is active.
+
+```sh
+sample_dir=$(mktemp -d)
+cp "$SKILL_DIR/assets/document/index.html" "$sample_dir/proposal.html"
+scena open "$sample_dir/proposal.html" --no-browser --json
+```
 
 ## From another device on a private network
 
 Use `scena start ./proposal.html --ip 192.168.1.2 --headless --json` with a
 private IP assigned to the Scena host. For Tailscale, use `--tailscale` in
-place of `--ip 192.168.1.2`. Add `--write` when the author requests a link that
-accepts comments. The Scena process and source stay on the author's machine.
+place of `--ip 192.168.1.2`. Use `--write` only for the author's own device.
+Anyone with that link can act as the author. Use a named invite for guests. The Scena process and source stay on the author's machine.
 
-With an older CLI, run `scena open ./proposal.html --json`, then run
+With an older CLI, open the source or the starter copy as above, then run
 `scena tailnet <review-id>` for Tailscale. Check `scena tailnet --help` for
 `--ip` before using another VPN or LAN address. Send the full review URL to
 its intended recipient. Keep write links private. Confirm that the recipient

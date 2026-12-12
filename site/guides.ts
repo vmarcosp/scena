@@ -17,7 +17,7 @@ export const stripped = (s: string) =>
     .replaceAll("&gt;", ">")
     .trim();
 const groups: Record<string, string[]> = {
-  "Get started": ["introduction", "quickstart", "install", "update"],
+  "Get started": ["introduction", "quickstart", "start", "install", "update"],
   Create: ["agents", "artifacts", "tastes", "portability"],
   "Local reviews": ["local", "profiles", "review", "threads", "delivery"],
   Collaborate: [
@@ -42,6 +42,7 @@ const groups: Record<string, string[]> = {
   ],
 };
 const imported: Record<string, [string, string]> = {
+  start: ["docs/misc/howto-start.md", "Choose a review setup"],
   review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
   deploy: ["docs/misc/howto-self-host.md", "Self-hosting"],

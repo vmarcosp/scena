@@ -75,6 +75,7 @@ impl Start {
             "--organization requires a remote instance"
         );
         let mut selected_node = None;
+        let mut authenticated_deploy = false;
         if !self.local && !sharing && remote.is_none() {
             ensure!(
                 interactive,
@@ -157,6 +158,9 @@ impl Start {
                 }
                 Some(3) => {
                     remote = hosted_setup::guided()?;
+                    authenticated_deploy = remote
+                        .as_ref()
+                        .is_some_and(|url| url.starts_with("https://"));
                     if remote.is_none() {
                         return Ok(None);
                     }
@@ -212,20 +216,34 @@ impl Start {
                 "use HTTPS or a private HTTP IPv4 address"
             );
             if interactive {
-                let Some(0) = choose(
-                    &format!("Publish to {url}?"),
-                    &[
-                        (
-                            "Publish review",
-                            "This sends the HTML to the server and stores it there.",
-                        ),
-                        ("Cancel", "Leave the server unchanged."),
-                    ],
-                )?
-                else {
-                    return Ok(None);
+                let mut choices = vec![
+                    (
+                        if secure {
+                            "Sign in and publish"
+                        } else {
+                            "Publish review"
+                        },
+                        "This sends the HTML to the server and stores it there.",
+                    ),
+                    ("Cancel", "Leave the server unchanged."),
+                ];
+                if secure && !authenticated_deploy && self.organization.is_none() {
+                    choices.push(("Existing private HTTPS server without sign-in",
+                        "Only for a trusted legacy server. Everyone who can connect has full access."));
+                }
+                let login = match choose(&format!("Publish to {url}?"), &choices)? {
+                    Some(0) => secure,
+                    Some(2) => {
+                        ensure!(
+                            hosted_cli::read_credential(profile, url)?.is_none()
+                                && std::env::var_os("SCENA_AUTOMATION_TOKEN_FILE").is_none(),
+                            "this server has a saved credential. Use the sign-in option"
+                        );
+                        false
+                    }
+                    _ => return Ok(None),
                 };
-                if secure {
+                if login {
                     let auth = hosted_cli::AuthRemote::new(url)?;
                     if !auth.signed_in(profile).await? {
                         auth.login(profile, self.no_browser).await?;

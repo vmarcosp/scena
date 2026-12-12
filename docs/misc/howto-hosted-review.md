@@ -44,7 +44,7 @@ ports are busy, choose two distinct ports with `--app-port` and
 `--preview-port`. For a source build, pass `--image scena:local`.
 [Build from a checkout](howto-self-host.md#build-from-a-checkout)
 
-## Check from a reviewer's network
+## Check from the reader network
 
 Use the two URLs printed by setup. Confirm both listeners respond and the
 preview rejects app API requests with HTTP 404.
@@ -93,6 +93,11 @@ export SCENA_REMOTE=http://127.0.0.1:8787
 ```
 
 ### Behind a reverse proxy on a private network
+
+For an existing trusted HTTPS installation without sign-in, choose
+**Existing server** in `scena start`, enter the app URL and select the private
+HTTPS option. To publish a file directly, run `scena publish ./proposal.html --remote https://scena.example.lan`.
+Keep the proxy private. TLS alone gives no access control.
 
 Point both hostnames at a reverse proxy on the Docker host with certificates trusted by browsers and the CLI. Route both names to `127.0.0.1:8787`. Preserve the original `Host` and strip client-supplied `X-Forwarded-Host`, or replace it with the original host at the proxy. Forward event streams as they arrive so open reviews can refresh.
 

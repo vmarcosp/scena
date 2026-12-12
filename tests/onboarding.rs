@@ -199,3 +199,21 @@ fn start_sample_and_share_one_review_without_exposing_the_owner() {
     run(&["stop"]);
     result.unwrap();
 }
+
+#[test]
+fn interface_discovery_only_suggests_private_ipv4() {
+    let output = cli()
+        .args(["hosted", "interfaces", "--json"])
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let choices: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    for item in choices {
+        let ip: std::net::Ipv4Addr = item["ip"].as_str().unwrap().parse().unwrap();
+        assert!(
+            ip.is_loopback() || ip.is_private() || matches!(ip.octets(), [100, 64..=127, _, _])
+        );
+        assert!(!item["name"].as_str().unwrap().is_empty());
+    }
+}

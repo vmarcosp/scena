@@ -44,7 +44,9 @@ to open the link from another device.
 From a terminal, run `scena start` for the built-in sample or
 `scena start ./proposal.html` for your own file. The wizard lets you choose
 where the review runs. For scripts, run `scena start --local --headless --no-browser --json`
-for the sample and read the review URL in the output. Use
+for the sample. Open the private `launcher_url` on the same computer to
+comment as the author. Keep it private. The local `review_url` is read-only.
+Use
 `scena start --help` for the private-link and server options.
 
 For a shared server by IP or an instance with HTTPS sign-in, see the

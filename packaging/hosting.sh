@@ -28,7 +28,7 @@ install -Dm 644 deploy/fly/fly-prepare.toml "$root/deploy/fly/fly-prepare.toml"
 install -Dm 644 deploy/portainer/compose.yaml "$root/deploy/portainer/compose.yaml"
 install -Dm 644 deploy/private/compose.yaml "$root/deploy/private/compose.yaml"
 mkdir -p "$root/docs/misc"
-install -m 644 docs/misc/howto-{authenticated-hosting,fly,hosted-review,install,portainer,self-host,test-hosted-login}.md "$root/docs/misc"
+install -m 644 docs/misc/howto-{authenticated-hosting,fly,hosted-review,install,local-review,start,portainer,self-host,test-hosted-login}.md "$root/docs/misc"
 install -Dm 644 docs/architecture/adr/0003-isolated-preview.md "$root/docs/architecture/adr/0003-isolated-preview.md"
 
 sed -i "s|^SCENA_IMAGE=.*|SCENA_IMAGE=$image|" "$root/.env.example"
